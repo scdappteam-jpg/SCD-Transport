@@ -4832,7 +4832,49 @@ function openCargoTransferModal() {
     const driverField = document.getElementById("ctfDriver");
     if (driverField && !driverField.value) driverField.value = state.user?.name || "";
     modal.style.display = "flex";
+    renderCtfPermitFields();
     updateCtfPreview();
+}
+
+// Weight slip: one "Customs Permit No" box per Master on the Load Plan, prefilled
+// from what was saved on its Houses. Saved again when the slip is printed.
+function ctfPlanJobs() {
+    const jobs = state.dashboard?.jobs || [];
+    return (state.loadPlan?.rows || []).map(r => jobs.find(j => j.houseNumber === r.houseNumber)).filter(Boolean);
+}
+function ctfPermitGroups(jobs) {
+    const groups = new Map();
+    for (const job of jobs) {
+        const key = String(job.mawbNumber || "").trim() || `house:${job.houseNumber}`;
+        if (!groups.has(key)) groups.set(key, { key, label: job.mawbNumber ? `MAWB ${job.mawbNumber}` : `House ${job.houseNumber}`, jobs: [] });
+        groups.get(key).jobs.push(job);
+    }
+    return [ ...groups.values() ];
+}
+function renderCtfPermitFields() {
+    const box = document.getElementById("ctfPermitList");
+    if (!box) return;
+    const groups = ctfPermitGroups(ctfPlanJobs());
+    box.innerHTML = groups.map(g => {
+        const saved = [ ...new Set(g.jobs.map(j => String(j.customsPermitNo || "").trim()).filter(Boolean)) ].join(", ");
+        return `<label class="ctf-permit-row">${escapeAttr(g.label)}<input type="text" maxlength="60" autocomplete="off" data-permit-key="${escapeAttr(g.key)}" value="${escapeAttr(saved)}" placeholder="เลขที่ใบขน (ถ้ามี)"></label>`;
+    }).join("") || "<small>ยังไม่มีงานใน Load Plan</small>";
+}
+async function saveCtfPermits(groups) {
+    const inputs = [ ...document.querySelectorAll("#ctfPermitList input[data-permit-key]") ];
+    const failed = [];
+    for (const input of inputs) {
+        const group = groups.find(g => g.key === input.dataset.permitKey);
+        if (!group) continue;
+        const value = input.value.trim();
+        const saved = [ ...new Set(group.jobs.map(j => String(j.customsPermitNo || "").trim()).filter(Boolean)) ].join(", ");
+        if (value === saved) continue;
+        try {
+            await api("/api/jobs/customs-permit", { houseNumbers: group.jobs.map(j => j.houseNumber), customsPermitNo: value });
+            for (const job of group.jobs) job.customsPermitNo = value;
+        } catch (error) { failed.push(`${group.label}: ${error.message}`); }
+    }
+    if (failed.length) toast(`บันทึกเลขที่ใบขนไม่สำเร็จ ${failed.join(" · ")}`, "error");
 }
 
 // Export Weight Slip: one A4 per Master for the jobs on the current Load Plan.
@@ -4842,9 +4884,16 @@ function printWeightSlips() {
     const picked = rows.map(r => jobs.find(j => j.houseNumber === r.houseNumber)).filter(Boolean);
     if (!picked.length) return toast("ไม่มีงานใน Load Plan — import CSV หรือแท็กงานก่อน", "error");
     if (!window.WeightSlip) return toast("โหลดแบบฟอร์มใบขอชั่งไม่สำเร็จ ลองรีเฟรชหน้า", "error");
+    const groups = ctfPermitGroups(picked);
+    const permitOf = new Map();
+    for (const input of document.querySelectorAll("#ctfPermitList input[data-permit-key]")) {
+        const group = groups.find(g => g.key === input.dataset.permitKey);
+        if (group) for (const job of group.jobs) permitOf.set(job.houseNumber, input.value.trim());
+    }
+    void saveCtfPermits(groups);
     const plate = document.getElementById("ctfPlate")?.value || "";
     const driver = document.getElementById("ctfDriver")?.value || "";
-    const filled = picked.map(j => ({ ...j, aotVehiclePlate: j.aotVehiclePlate || plate, vehiclePlate: j.vehiclePlate || plate, driverName: driver || j.driverName }));
+    const filled = picked.map(j => ({ ...j, customsPermitNo: permitOf.has(j.houseNumber) ? permitOf.get(j.houseNumber) : j.customsPermitNo, aotVehiclePlate: j.aotVehiclePlate || plate, vehiclePlate: j.vehiclePlate || plate, driverName: driver || j.driverName }));
     const frame = document.createElement("iframe");
     frame.title = "Export Weight Slip Print";
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";

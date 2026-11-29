@@ -41,7 +41,7 @@ test('cargo type boxes',()=>{
     assert.equal(ws.cargoKinds([house('A',{productType:'AVI'})]).avi,true);
 });
 
-test('printed page escapes data and never fills identity or permit fields',()=>{
+test('printed page escapes data, leaves identity fields and an unknown permit blank',()=>{
     const out=ws.documentHtml([house('<b>9</b>',{driverName:'driver-a'})]);
     assert.ok(!out.includes('<b>9</b>,')&&out.includes('&lt;b&gt;9&lt;/b&gt;'));
     assert.match(out,/618-69590135/);
@@ -66,4 +66,24 @@ test('unlinked Pickup Onhand and Consol House for the same HAWB count once',()=>
     assert.deepEqual(s.houses,['4840814312','4840814681']);
     assert.equal(s.pcs,13);
     assert.equal(s.kgs,157);
+});
+
+test('Customs Permit No comes from the saved job value, one list per Master',()=>{
+    const [s]=ws.buildSlips([house('A',{customsPermitNo:'A0011234567890'}),house('B',{customsPermitNo:'A0011234567890'}),house('C',{customsPermitNo:' A0019999 '})]);
+    assert.equal(s.permit,'A0011234567890, A0019999');
+    const out=ws.slipHtml(s);
+    assert.match(out,/<span>Customs Permit No<\/span><b>A0011234567890, A0019999<\/b>/);
+    assert.match(ws.slipHtml(ws.buildSlips([house('D',{customsPermitNo:'<x>'})])[0]),/&lt;x&gt;/);
+});
+
+test('Customs Permit No: typed per Master in Cargo Transfer and saved per House',()=>{
+    const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
+    assert.match(html,/id="ctfPermitList"/);
+    assert.match(app,/renderCtfPermitFields\(\);\n    updateCtfPreview\(\);/);
+    assert.match(app,/api\("\/api\/jobs\/customs-permit", \{ houseNumbers: group\.jobs\.map/);
+    const route=api.slice(api.indexOf('pathname === "/api/jobs/customs-permit"'),api.indexOf('pathname === "/api/loadplan/tag"'));
+    assert.match(route,/requireSessionRole\(db, req, \[ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport", "CS" \]\)/);
+    assert.match(route,/permit\.length > 60/);
+    assert.match(route,/activityType: "CustomsPermitNoSet"/);
+    assert.ok(!/EI_Customer|Driver/.test(route));
 });
