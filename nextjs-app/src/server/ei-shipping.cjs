@@ -7,6 +7,7 @@
 //            WH3 lead, who decides whether to hold the goods.
 //  outbound  goods picked for export, waiting for EI approval
 "use strict";
+const eiScope = require("./ei-scope.cjs");
 
 const VIEW_ROLES = ["Admin", "Executive", "EI_Customer", "CS", "WH3_TeamLeader"];
 const REVIEW_ROLES = ["Admin", "Executive", "EI_Customer"];
@@ -33,7 +34,9 @@ function row(job, attachments) {
 
 function queue(db, actor) {
     if (!actor || !VIEW_ROLES.includes(actor.role)) fail("ไม่มีสิทธิ์เปิดหน้า Shipping · EI", 403);
-    const jobs = (db.jobs || []).filter(job => job.csConfirmed && !job.csRejected && !CLOSED.has(job.status));
+    const scope = eiScope.scopeFor(actor);
+    const jobs = (db.jobs || []).filter(job => job.csConfirmed && !job.csRejected && !CLOSED.has(job.status) && eiScope.allowed(scope, job));
+    const scopedHouses = new Set(jobs.map(job => job.houseNumber));
     const attachments = db.attachments || [];
     const docsDone = job => job.shippingDocStatus?.state === "Completed";
     const tabs = {
@@ -45,7 +48,7 @@ function queue(db, actor) {
     const out = {};
     for (const [key, list] of Object.entries(tabs)) out[key] = list.sort((a, b) => flightKey(a) - flightKey(b)).map(job => row(job, attachments));
     out.counts = Object.fromEntries(Object.entries(out).map(([key, list]) => [key, list.length]));
-    out.alerts = (db.alerts || []).filter(alert => ["EI-Step1", "EI-Airport", "EI-Step2", "EI-DocsComplete", "EI-Terminal", "Permit-Rejected"].includes(alert.kind)).slice(-10).reverse();
+    out.alerts = (db.alerts || []).filter(alert => ["EI-Step1", "EI-Airport", "EI-Step2", "EI-DocsComplete", "EI-Terminal", "Permit-Rejected"].includes(alert.kind) && (!scope || scopedHouses.has(alert.houseNumber))).slice(-10).reverse();
     out.canReview = REVIEW_ROLES.includes(actor.role);
     return out;
 }
@@ -56,6 +59,7 @@ function reviewPermit(db, actor, payload, now) {
     if (!houses.length) fail("กรุณาเลือก House");
     const jobs = houses.map(house => (db.jobs || []).find(job => job.houseNumber === house));
     if (jobs.some(job => !job)) fail("ไม่พบ House ที่เลือก", 404);
+    eiScope.assertJobs(eiScope.scopeFor(actor), jobs);
     if (jobs.some(job => !job.releaseDocumentReceivedAt)) fail("House ยังไม่มีใบตรวจปล่อยให้ตรวจ", 409);
     const decision = payload.decision;
     if (!["Approved", "Rejected"].includes(decision)) fail("เลือก อนุมัติ หรือ ตีกลับ");

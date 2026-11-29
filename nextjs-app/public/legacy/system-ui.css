@@ -975,3 +975,10 @@ html.has-open-popup { overflow: hidden; }
 .sidebar .side-footer #logoutBtn,.sidebar .side-footer #logoutBtn svg{color:#fca5a5 !important}
 #view-dashboard .dash-quick-range .dash-chip{min-height:36px !important;height:36px}
 .cs-job-row .cs-job-check{width:20px !important;height:20px !important;min-width:20px !important;min-height:20px !important}
+
+/* Admin: EI account -> customers it handles */
+.staff-ei-customers{grid-column:1/-1;display:grid;gap:6px;padding:10px 12px;border:1px solid #dbe3ee;border-radius:10px;background:#f8fafc}
+.staff-ei-customer-list{max-height:220px;overflow:auto;display:grid;gap:2px;padding:4px;border:1px solid #e2e8f0;border-radius:8px;background:#fff}
+.staff-ei-customer-list label{display:flex;gap:8px;align-items:center;padding:4px 6px;font-weight:400;cursor:pointer}
+.staff-ei-customer-list label:hover{background:#f1f5f9}
+#staffEiCustomerHint{color:#475569}

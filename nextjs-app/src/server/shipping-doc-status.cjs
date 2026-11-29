@@ -2,6 +2,7 @@
 // State is "InProgress" or "Completed". While in progress the team ticks why
 // it is not finished: four standard reasons plus "Other" with a note.
 "use strict";
+const eiScope = require("./ei-scope.cjs");
 
 const REASONS = {
     NoInvoice: "ยังไม่ได้ Invoice จากลูกค้า",
@@ -20,6 +21,7 @@ function update(db, actor, payload, now) {
     if (!houses.length) fail("กรุณาเลือก House");
     const jobs = houses.map(house => (db.jobs || []).find(job => job.houseNumber === house || job.hawbNumber === house));
     if (jobs.some(job => !job)) fail("ไม่พบ House ที่เลือก", 404);
+    eiScope.assertJobs(eiScope.scopeFor(actor), jobs);
     const state = payload.state;
     if (!["InProgress", "Completed"].includes(state)) fail("สถานะต้องเป็น กำลังทำ หรือ เสร็จแล้ว");
     const reasons = [...new Set(Array.isArray(payload.reasons) ? payload.reasons : [])];

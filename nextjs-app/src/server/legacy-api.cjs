@@ -69,6 +69,7 @@ const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
+const eiScope = require("./ei-scope.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
@@ -1112,6 +1113,8 @@ function escapeHtml(value) {
 }
 
 function sendJson(res, status, payload) {
+    // EI accounts linked to customers only ever receive those customers' data.
+    if (res?.scdEiScope) payload = eiScope.filterPayload(payload, res.scdEiScope, res.scdEiDb);
     const body = JSON.stringify(payload);
     res.writeHead(status, {
         "Content-Type": "application/json; charset=utf-8",
@@ -3894,6 +3897,10 @@ async function handleApi(req, res, pathname) {
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
     if (SERVER_AUTH_REQUIRED && ![ "/api/auth/users", "/api/auth/login", "/api/auth/device/login", "/api/integrations/n8n-email", "/api/integrations/flight-risk", "/api/truck-link/view", "/api/truck-link/arrived" ].includes(pathname) && !sessionUser(db, req)) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบใหม่" });
+    {
+        const eiScopeSet = eiScope.scopeFor(sessionUser(db, req));
+        if (eiScopeSet) { res.scdEiScope = eiScopeSet; res.scdEiDb = db; }
+    }
     if (req.method === "POST" && pathname === "/api/auth/set-pin") {
         const actor=sessionUser(db,req),payload=await parseBody(req);
         if(!actor)return sendJson(res,401,{error:'กรุณาเข้าสู่ระบบใหม่'});
@@ -7004,6 +7011,7 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "Job not found"
         });
+        try { eiScope.assertJobs(eiScope.scopeFor(actor), [ job ]); } catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
         if (!job.outboundPickedAt) return sendJson(res, 409, {
             error: "Confirm picking before EI approval"
         });
@@ -7753,6 +7761,11 @@ async function handleApi(req, res, pathname) {
         });
         let user = payload.id ? db.users.find(item => item.id === payload.id) : null;
         if (payload.id && !user) return sendJson(res,404,{error:"ไม่พบบัญชีที่ต้องการแก้ไข"});
+        let eiCustomerIdsInput = [];
+        if (payload.role === "EI_Customer" && Array.isArray(payload.eiCustomerIds)) {
+            try { eiCustomerIdsInput = eiScope.sanitizeIds(db, payload.eiCustomerIds); }
+            catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        }
         if (!user && payload.initialPin) {
             try { attendanceDeviceAuth.validatePin(payload.initialPin,{code}); }
             catch(error){return sendJson(res,error.statusCode||422,{error:error.message});}
@@ -7775,6 +7788,7 @@ async function handleApi(req, res, pathname) {
             nationality: String(payload.nationality || "").trim().slice(0, 100),
             role: payload.role,
             vehiclePlate: payload.role === "Driver" ? String(payload.vehiclePlate || "").trim() : "",
+            eiCustomerIds: payload.role === "EI_Customer" ? (Array.isArray(payload.eiCustomerIds) ? eiCustomerIdsInput : (user.eiCustomerIds || [])) : [],
             phone: String(payload.phone || "").trim(),
             lineUserId: String(payload.lineUserId || "").trim(),
             lineConnected: Boolean(payload.lineUserId),
