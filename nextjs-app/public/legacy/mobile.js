@@ -1478,7 +1478,9 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
                 canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
                 resolve({
                     base64: canvas.toDataURL("image/jpeg", quality),
-                    mimeType: "image/jpeg"
+                    mimeType: "image/jpeg",
+                    // Live-camera captures carry their capture time for the server check.
+                    ...(window.LivePhoto?.uploadMeta(file) || {})
                 });
             };
             img.onerror = reject;
@@ -1487,6 +1489,13 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
         reader.onerror = reject;
         reader.readAsDataURL(file);
     });
+}
+
+// Take one photo with the in-app live camera and prepare it for upload.
+async function livePhotoUpload(title) {
+    if (!window.LivePhoto) throw new Error("โหลดกล้องในแอปไม่สำเร็จ กรุณารีเฟรชหน้า");
+    const file = await window.LivePhoto.capture({ title });
+    return fileToCompressedBase64({ files: [ file ] }, 1600, .85);
 }
 
 async function filesToCompressedBase64(input) {
@@ -1825,8 +1834,11 @@ function bindEvents() {
     }));
     $("#checkInBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const gps = await requirePickupGps();
+        const arrivalPhoto = await livePhotoUpload("ถึงจุดรับสินค้า · ถ่ายหน้าคลังลูกค้า");
         state.pickupStartTime = (new Date).toISOString();
         const saved = await api("/api/pickup/checkin", {
+            arrivalPhoto,
+            actionAt: new Date().toISOString(),
             houseNumber: primaryHouseNumber(),
             houseNumbers: pickupHouseNumbers(),
             userId: state.currentUserId,
@@ -1872,6 +1884,7 @@ function bindEvents() {
         validatePickupFlow();
         const gps = await requirePickupGps();
         await api("/api/pickup/load", {
+            actionAt: new Date().toISOString(),
             houseNumber: primaryHouseNumber(),
             houseNumbers: pickupHouseNumbers(),
             userId: state.currentUserId,
@@ -1912,6 +1925,7 @@ function bindEvents() {
         const cargoImages = simulation ? [ simulatedImage ] : await filesToCompressedBase64($("#cargoImages"));
         const doorClosedImages = simulation ? [ simulatedImage ] : await filesToCompressedBase64($("#doorClosedImages"));
         await api("/api/pickup/complete", {
+            actionAt: new Date().toISOString(),
             houseNumber: primaryHouseNumber(),
             houseNumbers: pickupHouseNumbers(),
             userId: state.currentUserId,
@@ -1946,7 +1960,10 @@ function bindEvents() {
     }));
     $("#arriveWh3Btn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const gps = await requirePickupGps();
+        const arrivalPhoto = await livePhotoUpload("ถึง WH3 · ถ่ายรถหน้าคลัง");
         const result = await api("/api/pickup/arrive-wh3", {
+            arrivalPhoto,
+            actionAt: new Date().toISOString(),
             houseNumber: primaryHouseNumber(),
             houseNumbers: pickupHouseNumbers(),
             userId: state.currentUserId,
@@ -3264,7 +3281,7 @@ async function renderMDock() {
     const nextAction = DriverDock.nextQueueAction(selectedJob);
     const houseToken = encodeURIComponent(house);
     const actionControl = nextAction === "arrive-wh3"
-        ? `<button type="button" class="fo-primary-btn" onclick="mobileArriveWh3FromDock(this,'${houseToken}')">แจ้งว่าถึงหน้าคลังแล้ว</button>`
+        ? `<button type="button" class="fo-primary-btn" onclick="mobileArriveWh3FromDock(this,'${houseToken}')">📷 แจ้งว่าถึงหน้าคลังแล้ว · ถ่ายรูป</button>`
         : nextAction === "await-release"
             ? `<button type="button" class="fo-primary-btn outline" onclick="foFocusDriverJob('${houseToken}')">ถึง WH3 แล้ว · ไปขั้นรับใบตรวจปล่อย</button>`
             : nextAction === "join-queue"
@@ -3284,7 +3301,10 @@ async function mobileArriveWh3FromDock(button, houseToken) {
     if (!house) return toast("ยังไม่มีเลข House สำหรับยืนยันถึง WH3");
     await runAction(button, async () => {
         const gps = await requirePickupGps();
+        const arrivalPhoto = await livePhotoUpload("ถึง WH3 · ถ่ายรถหน้าคลัง");
         const result = await api("/api/pickup/arrive-wh3", {
+            arrivalPhoto,
+            actionAt: new Date().toISOString(),
             houseNumber: house,
             userId: state.currentUserId,
             ...gps
@@ -4026,3 +4046,10 @@ function updatePickupSafetyButtons() {
     if(load&&!load.scdBusy)load.disabled=Boolean(state.cargoLoaded)||!ready;
     if(complete&&!complete.scdBusy)complete.disabled=!state.cargoLoaded||!ready;
 }
+
+// Driver evidence photos: in-app live camera only (no gallery).
+(function attachLivePhotoInputs() {
+    const run = () => [ [ "productImages", "รูปสินค้า" ], [ "cargoImages", "รูปใบ Cargo ที่ลงชื่อแล้ว" ], [ "doorClosedImages", "รูปปิดประตูตู้/ท้ายรถ" ] ]
+        .forEach(([ id, title ]) => window.LivePhoto?.attach(document.getElementById(id), { title }));
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
