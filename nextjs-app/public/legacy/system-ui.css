@@ -969,3 +969,9 @@ html.has-open-popup { overflow: hidden; }
 .workspace .import-schedule-form select,.import-schedule-form select{min-height:36px;width:auto !important;min-width:140px;flex:0 0 auto}
 .workspace .import-schedule-form #importTimes{width:min(240px,100%) !important;flex:0 1 240px}
 .import-schedule-info{margin:0;color:#475569;font-size:13px}
+
+/* UX review 2026-11-29: readable sidebar labels/logout, bigger targets. */
+.sidebar .side-nav .nav-group-label{font-size:11px !important;color:#9fb3d1 !important}
+.sidebar .side-footer #logoutBtn,.sidebar .side-footer #logoutBtn svg{color:#fca5a5 !important}
+#view-dashboard .dash-quick-range .dash-chip{min-height:36px !important;height:36px}
+.cs-job-row .cs-job-check{width:20px !important;height:20px !important;min-width:20px !important;min-height:20px !important}
