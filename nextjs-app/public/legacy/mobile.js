@@ -451,10 +451,13 @@ function render() {
     // freezes the mobile browser and blocks Scan/Outbound. The full dataset is
     // still kept in state for exact House lookups; only the legacy preview is
     // capped.
-    const mobileListLimit = 100;
+    // Drivers get their full job cards; other roles only need a short,
+    // one-line-per-job preview (the full cards are ~800px each).
+    const isDriver = currentUser()?.role === "Driver";
+    const mobileListLimit = isDriver ? 100 : 20;
     const visibleList = jobs.slice(0, mobileListLimit);
     $("#mobileJobList").innerHTML = jobs.length
-        ? `${visibleList.map((job, index) => foDriverJobCard(job, index)).join("")}${jobs.length > mobileListLimit ? `<article class="job"><div><strong>แสดง ${mobileListLimit} จาก ${jobs.length} งาน</strong><br><small>ใช้สแกนหรือค้นหา House เพื่อเปิดงานที่เหลือ</small></div></article>` : ""}`
+        ? `${visibleList.map((job, index) => isDriver ? foDriverJobCard(job, index) : mobileCompactJobRow(job)).join("")}${jobs.length > mobileListLimit ? `<article class="job"><div><strong>แสดง ${mobileListLimit} จาก ${jobs.length} งาน</strong><br><small>ใช้สแกนหรือค้นหา House เพื่อเปิดงานที่เหลือ</small></div></article>` : ""}`
         : `<article class="job"><div><strong>ยังไม่มีงานตามสิทธิ์ของบัญชีนี้</strong><br><small>No jobs for this role</small></div></article>`;
     $("#locationList").innerHTML = state.dashboard.locations.map(location => `\n    <article class="location">\n      <strong>${location.id}</strong><br>\n      <small>${location.status}${location.currentHouseId ? ` · ${location.currentHouseId}` : ""}</small>\n    </article>\n  `).join("");
     renderBillingReadyList();
@@ -543,6 +546,12 @@ function allowedMobileTabs(role) {
     if (role === "Billing") return [ "billing" ];
     if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "outbound", "billing", "attendance" ];
     return [];
+}
+
+function mobileCompactJobRow(job) {
+    const e = escapeHtmlMobile;
+    const meta = [ job.customerName, job.flightNo, job.destAirport || job.destination, job.status ].filter(Boolean).map(e).join(" · ");
+    return `<article class="job job-compact"><div><strong>${e(job.houseNumber)}</strong><br><small>${meta}</small></div></article>`;
 }
 
 function visibleDriverJobs() {
@@ -3206,6 +3215,8 @@ async function renderMDock() {
     const house = driverDockSelection()?.houseNumber || "";
     const selectedJob = house ? findAnyJob(house) : null;
     const plate = user?.vehiclePlate || "";
+    // Dock booking is the driver's step; other roles (QA, warehouse) never book a bay.
+    if (![ "Driver", "Team_Transport" ].includes(user?.role)) { box.hidden = true; return; }
     if (!house && !plate) { box.hidden = true; return; }
     let data = null;
     try {
@@ -3313,7 +3324,7 @@ function mobileFlightRows() {
     return jobs.map(j => {
         const t = pickDue(j);
         return { j, min: t === null ? null : (t - now) / 6e4 };
-    }).filter(r => r.min !== null && r.min < 12 * 60 && r.min > -24 * 60)
+    }).filter(r => r.min !== null && r.min < 12 * 60 && r.min > -120)
       .sort((a, b) => a.min - b.min).slice(0, 6);
 }
 
