@@ -8609,6 +8609,29 @@ async function createHrPayrollRun() {
 
 function setStaffVehicleVisibility() {
     $("#staffVehicleField").hidden = $("#staffRole").value !== "Driver";
+    const eiField = $("#staffEiCustomersField");
+    if (eiField) eiField.hidden = $("#staffRole").value !== "EI_Customer";
+}
+
+// Admin links an EI account to the customers it handles (SRS 4.1).
+function renderStaffEiCustomers(selectedIds = null) {
+    const list = $("#staffEiCustomerList");
+    if (!list) return;
+    const selected = new Set(selectedIds || [...list.querySelectorAll("input:checked")].map(box => box.value));
+    const query = String($("#staffEiCustomerSearch")?.value || "").trim().toLowerCase();
+    const customers = (state.customers || []).filter(c => !isDemoCustomer(c)).sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || String(a.name).localeCompare(String(b.name), "th"));
+    list.innerHTML = customers.map(c => {
+        const hidden = query && !String(c.name || "").toLowerCase().includes(query) && !selected.has(c.id);
+        return `<label${hidden ? " hidden" : ""}><input type="checkbox" value="${escapeAttr(c.id)}"${selected.has(c.id) ? " checked" : ""}> ${escapeAttr(c.name || c.id)}</label>`;
+    }).join("") || "<small>ยังไม่มีรายชื่อลูกค้าในระบบ</small>";
+    updateStaffEiCustomerHint();
+}
+
+function updateStaffEiCustomerHint() {
+    const hint = $("#staffEiCustomerHint");
+    if (!hint) return;
+    const count = $$("#staffEiCustomerList input:checked").length;
+    hint.textContent = count ? `เลือก ${count} ลูกค้า · บัญชีนี้จะเห็นงานเฉพาะลูกค้าที่เลือก` : "ยังไม่เลือก = บัญชีนี้เห็นงานของทุกลูกค้า";
 }
 
 function openStaffEditor(user = null) {
@@ -8628,6 +8651,9 @@ function openStaffEditor(user = null) {
     $("#staffInitialPinField").hidden = Boolean(user);
     $("#staffInitialPin").value = "";
     $("#staffInitialPin").required = !user;
+    const directoryUser = user ? (state.users || []).find(item => item.id === user.id) : null;
+    if ($("#staffEiCustomerSearch")) $("#staffEiCustomerSearch").value = "";
+    renderStaffEiCustomers(directoryUser?.eiCustomerIds || user?.eiCustomerIds || []);
     setStaffVehicleVisibility();
     $("#staffName").focus();
 }
@@ -10347,6 +10373,8 @@ function bindEvents() {
         toast("สร้างชุดบัญชีทดสอบแล้ว");
     }));
     $("#staffRole").addEventListener("change", setStaffVehicleVisibility);
+    $("#staffEiCustomerSearch")?.addEventListener("input", () => renderStaffEiCustomers());
+    $("#staffEiCustomerList")?.addEventListener("change", updateStaffEiCustomerHint);
     $("#staffTable").addEventListener("click", event => {
         const button = event.target.closest("[data-staff-id]");
         if (!button) return;
@@ -10380,6 +10408,7 @@ function bindEvents() {
                 initialPin: $("#staffInitialPin").value,
                 role: $("#staffRole").value,
                 vehiclePlate: $("#staffVehiclePlate").value.trim(),
+                ...($("#staffRole").value === "EI_Customer" ? { eiCustomerIds: $$("#staffEiCustomerList input:checked").map(box => box.value) } : {}),
                 phone: $("#staffPhone").value.trim(),
                 lineUserId: $("#staffLineId").value.trim(),
                 status: $("#staffStatus").value

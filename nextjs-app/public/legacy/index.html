@@ -26,7 +26,7 @@
     <style>[hidden]{display:none !important}#alertBell[hidden]{display:none!important}</style>
     <script src="lucide.min.js"></script>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
-    <link rel="stylesheet" href="system-ui.css?v=20261129ux">
+    <link rel="stylesheet" href="system-ui.css?v=20261129ei">
   </head>
   <body>
     <a class="skip-link" href="#mainContent">ข้ามไปที่เนื้อหาหลัก</a>
@@ -746,6 +746,12 @@
                       </select>
                     </label>
                     <label id="staffVehicleField">ทะเบียนรถ / Vehicle Plate<input id="staffVehiclePlate" placeholder="เช่น 70-1234"></label>
+                    <div id="staffEiCustomersField" class="staff-ei-customers" hidden>
+                      <strong>ลูกค้าที่ EI คนนี้ดูแล</strong>
+                      <input id="staffEiCustomerSearch" type="search" placeholder="ค้นหาชื่อลูกค้า..." autocomplete="off">
+                      <div id="staffEiCustomerList" class="staff-ei-customer-list" role="group" aria-label="เลือกลูกค้า"></div>
+                      <small id="staffEiCustomerHint"></small>
+                    </div>
                     <label id="staffInitialPinField">PIN เริ่มต้น 6 หลัก<input id="staffInitialPin" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="new-password"><small>บัญชีใหม่ใช้รหัสเดียวทั้งระบบ และต้องตั้งใหม่เมื่อเข้าใช้ครั้งแรก</small></label>
                     <label>เบอร์โทร / Phone<input id="staffPhone" inputmode="tel"></label>
                     <label>LINE User ID<input id="staffLineId"></label>
@@ -2748,6 +2754,6 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
     <script src="ctf-core/index.js?v=20261125-confirmed-units"></script>
     <script src="personnel-photo-preview.js?v=20261124"></script>
     <script src="operations-workspace.js?v=20261125-unified"></script>
-    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129"></script>
+    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129&amp;eiscope=20261129"></script>
   </body>
 </html>
