@@ -4831,6 +4831,31 @@ function openCargoTransferModal() {
     updateCtfPreview();
 }
 
+// Export Weight Slip: one A4 per Master for the jobs on the current Load Plan.
+function printWeightSlips() {
+    const rows = state.loadPlan?.rows || [];
+    const jobs = state.dashboard?.jobs || [];
+    const picked = rows.map(r => jobs.find(j => j.houseNumber === r.houseNumber)).filter(Boolean);
+    if (!picked.length) return toast("ไม่มีงานใน Load Plan — import CSV หรือแท็กงานก่อน", "error");
+    if (!window.WeightSlip) return toast("โหลดแบบฟอร์มใบขอชั่งไม่สำเร็จ ลองรีเฟรชหน้า", "error");
+    const plate = document.getElementById("ctfPlate")?.value || "";
+    const driver = document.getElementById("ctfDriver")?.value || "";
+    const filled = picked.map(j => ({ ...j, aotVehiclePlate: j.aotVehiclePlate || plate, vehiclePlate: j.vehiclePlate || plate, driverName: driver || j.driverName }));
+    const frame = document.createElement("iframe");
+    frame.title = "Export Weight Slip Print";
+    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+    document.body.appendChild(frame);
+    const doc = frame.contentWindow.document;
+    doc.open();
+    doc.write(window.WeightSlip.documentHtml(filled));
+    doc.close();
+    window.setTimeout(() => {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+        window.setTimeout(() => frame.remove(), 1e3);
+    }, 300);
+}
+
 function printCargoTransferForm() {
     const rows = state.loadPlan?.rows || [];
     const jobs = state.dashboard?.jobs || [];
@@ -11825,6 +11850,7 @@ function bindEvents() {
     }
     $("#lpRefreshBtn")?.addEventListener("click", renderLoadPlan);
     $("#ctfPrintBtn")?.addEventListener("click", printCargoTransferForm);
+    $("#ctfWeightSlipBtn")?.addEventListener("click", printWeightSlips);
     $("#lpFileInput")?.addEventListener("change", e => {
         handleObLpFile(e.target.files[0]);
         e.target.value = "";
