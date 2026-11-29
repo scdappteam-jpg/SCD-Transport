@@ -57,3 +57,13 @@ test('desktop wiring: script loaded before app.js and button bound',()=>{
     assert.match(html,/id="ctfWeightSlipBtn"/);
     assert.match(app,/#ctfWeightSlipBtn"\)\?\.addEventListener\("click", printWeightSlips\)/);
 });
+
+test('unlinked Pickup Onhand and Consol House for the same HAWB count once',()=>{
+    const consol=[house('4840814312',{pieceCount:'1',weight:'17'}),house('4840814681',{pieceCount:'12',weight:'139.5'})];
+    const onhand=[house('F842118253',{hawbNumber:'4840814312',onhandNumber:'F842118253',pieceCount:'1',weight:'17'}),
+        house('F842119066',{hawbNumber:'4840814681',onhandNumber:'F842119066',pieceCount:'12',weight:'139.5',terminalWeight:140})];
+    const [s]=ws.buildSlips([...consol,...onhand]);
+    assert.deepEqual(s.houses,['4840814312','4840814681']);
+    assert.equal(s.pcs,13);
+    assert.equal(s.kgs,157);
+});

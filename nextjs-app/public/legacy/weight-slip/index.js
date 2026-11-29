@@ -62,6 +62,20 @@
     const firstOf = (jobs, key) => jobs.map(j => text(j[key])).find(Boolean) || '';
     const uniq = values => [ ...new Set(values.map(text).filter(Boolean)) ];
 
+    // Before an Admin links Pickup Onhand jobs to their Consol House, the same
+    // HAWB exists twice (House job + Onhand job). Count each HAWB once and keep
+    // the copy with the most measured data.
+    const measured = j => (j.inboundReceipt?.confirmedAt ? 4 : 0) + (num(j.terminalWeight) ? 2 : 0) + (text(j.terminalDimension || j.dimensionText) ? 1 : 0);
+    function dedupeHouses(group) {
+        const byHawb = new Map();
+        for (const j of group) {
+            const key = text(j.hawbNumber || j.houseNumber);
+            const kept = byHawb.get(key);
+            if (!kept || measured(j) > measured(kept)) byHawb.set(key, j);
+        }
+        return [ ...byHawb.values() ];
+    }
+
     // One slip per Master. Jobs without a Master each get their own slip.
     function buildSlips(jobs) {
         const groups = new Map();
@@ -71,7 +85,7 @@
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push(j);
         }
-        return [ ...groups.values() ].map(group => {
+        return [ ...groups.values() ].map(dedupeHouses).map(group => {
             const houses = uniq(group.map(j => j.hawbNumber || j.houseNumber));
             const dims = group.flatMap(dimensionsOf);
             return {
