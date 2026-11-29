@@ -49,6 +49,8 @@ window.fetch = (input, init = {}) => {
     if (token && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${token}`);
     const deviceToken = localStorage.getItem(ATTENDANCE_DEVICE_TOKEN_KEY);
     if (deviceToken && !headers.has("X-SCD-Device-Token")) headers.set("X-SCD-Device-Token", deviceToken);
+    // Warehouse field writes are accepted only from the mobile app (see mobile-only.cjs).
+    headers.set("X-SCD-Client", "mobile");
     return nativeMobileFetch(input, { ...init, headers });
 };
 

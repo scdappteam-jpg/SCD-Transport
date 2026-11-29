@@ -66,6 +66,7 @@ const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
+const mobileOnly = require("./mobile-only.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
@@ -4067,6 +4068,10 @@ async function handleApi(req, res, pathname) {
         }
         if (!result.preview) writeDb(currentDb);
         return sendJson(res, 200, { ok: true, ...result });
+    }
+    if (req.method === "POST" && mobileOnly.PATHS.has(pathname)) {
+        try { mobileOnly.enforce({ db, req, method: req.method, pathname, actor: sessionUser(db, req), session: requestAuthSession(db, req) }); }
+        catch (error) { return sendJson(res, error.statusCode || 428, { error: error.message, code: error.code }); }
     }
     if (pathname === '/api/warehouse/inbound-control') {
         await refreshDbIfSharedStateChanged(); db = readDb();
