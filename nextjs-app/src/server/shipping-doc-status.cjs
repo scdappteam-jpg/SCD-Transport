@@ -38,4 +38,26 @@ function update(db, actor, payload, now) {
     return jobs;
 }
 
-module.exports = { REASONS, ROLES, update };
+// SRS: once the truck is at WH3, the release document is attached and the
+// warehouse has checked the documents, the Shipping document status becomes
+// "Completed" on its own. Returns the jobs that changed.
+function docsCheckedAtWh3(job) {
+    return Boolean(job.arrivedWh3At && job.releaseDocumentReceivedAt
+        && (job.inboundDocStatus === "Found" || (job.inboundInspection?.checks?.references === true && job.inboundInspection?.checks?.invoice === true)));
+}
+
+function autoComplete(jobs, now) {
+    const changed = [];
+    for (const job of jobs || []) {
+        if (!job || job.shippingDocStatus?.state === "Completed" || !docsCheckedAtWh3(job)) continue;
+        const previous = job.shippingDocStatus;
+        job.shippingDocStatus = { state: "Completed", reasons: [], note: "ระบบเปลี่ยนอัตโนมัติ: ถึง WH3 + ใบตรวจปล่อย + คลังตรวจเอกสารครบ", updatedAt: now, updatedBy: "system", updatedByName: "ระบบอัตโนมัติ", auto: true };
+        job.shippingDocHistory = [...(job.shippingDocHistory || []), { ...job.shippingDocStatus, previousState: previous?.state || "" }].slice(-50);
+        job.shippingDocCompletedAt = job.shippingDocCompletedAt || now;
+        job.updatedAt = now;
+        changed.push(job);
+    }
+    return changed;
+}
+
+module.exports = { REASONS, ROLES, update, docsCheckedAtWh3, autoComplete };

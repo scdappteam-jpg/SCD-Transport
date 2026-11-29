@@ -20,7 +20,7 @@ const LEG_FIELDS = new Set([
     "safetyPickupEvidenceFingerprint", "safetyPickupEvidenceFileIds", "pickupPhotoRecordedAt",
     "inspectorName", "receiverName", "endPlace", "destination", "routeNextModule", "routeComplianceStatus",
     "completedAt", "completeGps", "pickupCompletionFingerprint", "pickupReceivedCount", "pickupCountMismatch",
-    "doorClosedPhotoAt", "returningWh3At", "arrivedWh3At", "arrivedWh3Gps", "updatedAt"
+    "doorClosedPhotoAt", "returningWh3At", "arrivedAirportAt", "arrivedAirportGps", "arrivedWh3At", "arrivedWh3Gps", "updatedAt"
 ]);
 
 // Order of a truck's progress; the House takes the lowest across trucks.
@@ -119,6 +119,7 @@ function syncHouse(job) {
     job.checkInAt = earliest(legs.map(leg => leg.checkInAt)) || job.checkInAt;
     job.loadedAt = all("loadedAt") ? latest(legs.map(leg => leg.loadedAt)) : undefined;
     job.completedAt = all("completedAt") ? latest(legs.map(leg => leg.completedAt)) : undefined;
+    job.arrivedAirportAt = all("arrivedAirportAt") ? latest(legs.map(leg => leg.arrivedAirportAt)) : undefined;
     job.arrivedWh3At = all("arrivedWh3At") ? latest(legs.map(leg => leg.arrivedWh3At)) : undefined;
     if (all("completedAt")) {
         job.pickupReceivedCount = legs.reduce((sum, leg) => sum + Number(leg.pickupReceivedCount || 0), 0);

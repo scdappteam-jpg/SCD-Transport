@@ -1505,6 +1505,11 @@ function requireLivePhotos(db, jobs, payload, checks) {
         for (const file of (Array.isArray(files) ? files : [ files ])) operationsControl.evidence(file, label);
     }
 }
+async function autoCompleteShippingDocs(db, jobs) {
+    const changed = shippingDocStatus.autoComplete(jobs, nowIso());
+    if (changed.length) { try { await srsAlerts.docsCompleted(db, createAlert, changed); } catch (error) { console.warn("Shipping docs alert failed", error.message); } }
+    return changed;
+}
 function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
 
 const bangkokLabelFormatter = new Intl.DateTimeFormat("th-TH", {timeZone: TZ, dateStyle: "short", timeStyle: "short"});
@@ -4091,7 +4096,7 @@ async function handleApi(req, res, pathname) {
             const payload = req.method === 'POST' ? await parseBody(req) : {};
             const actor = sessionUser(db,req);
             const result = await warehouseInbound.handle({db,actor,method:req.method,p:payload,query:Object.fromEntries(new URL(req.url,'http://localhost').searchParams),at:nowIso(),saveFiles:(houseNumber,fileType,files)=>saveBase64Files(db,{houseNumber,fileType,files})});
-            if(result.mutated){logActivity(db,{houseNumber:result.job.houseNumber,userId:actor.id,activityType:result.activity});if(payload.action==='hold'){try{await srsAlerts.holdOpened(db,createAlert,result.job,result.job.inboundHold);}catch(error){console.warn('hold alert failed',error.message);}}writeDb(db);}
+            if(result.mutated){logActivity(db,{houseNumber:result.job.houseNumber,userId:actor.id,activityType:result.activity});if(payload.action==='hold'){try{await srsAlerts.holdOpened(db,createAlert,result.job,result.job.inboundHold);}catch(error){console.warn('hold alert failed',error.message);}}if(payload.action==='inspection'){const live=findJob(db,result.job.houseNumber);if(live)await autoCompleteShippingDocs(db,[live]);}writeDb(db);}
             return sendJson(res,200,result);
         } catch(error){return sendJson(res,error.statusCode||503,{error:error.message});}
     }
@@ -4229,6 +4234,10 @@ async function handleApi(req, res, pathname) {
             for (const job of plan.jobs) for (const file of plan.files) saveBase64File(db, { houseNumber: job.houseNumber, fileType: file.fileType, base64: file.base64, mimeType: file.mimeType });
             operationsControl.apply(plan);
             for (const job of plan.jobs) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "OperationsControl", ...plan.event });
+            if (payload.stage === "arrival") {
+                const live = plan.jobs.map(job => findJob(db, job.houseNumber)).filter(job => job?.cargoReceivedAt === plan.event.at);
+                for (const job of live) { try { await srsAlerts.arrivedTerminal(db, createAlert, job, job.terminalDestination); } catch (error) { console.warn("EI terminal alert failed", error.message); } }
+            }
             writeDb(db);
             return sendJson(res, 200, { ok: true, affected: plan.jobs.map(job => job.houseNumber), recordedAt: plan.event.at });
         } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
@@ -6244,6 +6253,31 @@ async function handleApi(req, res, pathname) {
             image: image
         });
     }
+    if (req.method === "POST" && pathname === "/api/pickup/arrive-airport") {
+        // Driver entered the airport area on the way back to WH3 (optional step before "ถึง WH3").
+        const payload = await parseBody(req);
+        const requestedJobs = pickupTargets(db, req, payload);
+        const actor = requirePickupActor(db, req, requestedJobs);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันถึงสนามบินสำหรับงานนี้" });
+        payload.userId = actor.id;
+        const jobs = findPickupArrivalRoundJobs(db, requestedJobs);
+        if (actor.role === "Driver" && jobs.some(item => String(item.driverId || "") !== actor.id)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันถึงสนามบินสำหรับงานนี้" });
+        if (!jobs.length) return sendJson(res, 404, { error: "Job not found" });
+        if (jobs.every(item => item.arrivedAirportAt)) return sendJson(res, 200, { ok: true, replayed: true, updatedCount: jobs.length, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))) });
+        if (jobs.some(item => ![ "PickedUp", "ReturningWH3" ].includes(item.status))) return sendJson(res, 409, { error: "รับสินค้าให้ครบก่อนยืนยันถึงสนามบิน" });
+        try { requireLivePhotos(db, jobs, payload, [ [ payload.arrivalPhoto, "รูปถึงสนามบิน", 10 ] ]); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
+        const at = nowIso();
+        for (const item of jobs) {
+            if (payload.arrivalPhoto) saveBase64Files(db, { houseNumber: item.houseNumber, fileType: "AirportArrivalPhoto", files: [ payload.arrivalPhoto ] });
+            Object.assign(item, { arrivedAirportAt: item.arrivedAirportAt || at, arrivedAirportGps: `${Number(payload.gpsLat)},${Number(payload.gpsLong)}`, updatedAt: at });
+            logActivity(db, { ...payload, houseNumber: item.houseNumber, activityType: "ArrivedAirport", endTime: at });
+        }
+        try { await srsAlerts.arrivedAirportArea(db, createAlert, jobs); } catch (error) { console.warn("EI airport alert failed", error.message); }
+        splitLegs.syncTouched(jobs);
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, updatedCount: jobs.length, roundHouseNumbers: jobs.map(item => item.houseNumber), jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))) });
+    }
     if (req.method === "POST" && pathname === "/api/pickup/arrive-wh3") {
         const payload = await parseBody(req);
         const requestedJobs = pickupTargets(db, req, payload);
@@ -6279,6 +6313,7 @@ async function handleApi(req, res, pathname) {
             logActivity(db, { ...payload, houseNumber: item.houseNumber, activityType: "ArrivedWH3", endTime: arrivedAt });
         }
         try { await srsAlerts.arrivedAirport(db, createAlert, jobs); } catch (error) { console.warn("EI step 2 alert failed", error.message); }
+        await autoCompleteShippingDocs(db, jobs);
         splitLegs.syncTouched(jobs);
         writeDb(db);
         return sendJson(res, 200, {
@@ -6338,6 +6373,7 @@ async function handleApi(req, res, pathname) {
             db.dock.queue.push({id:crypto.randomUUID(),houseNumber:houses[0],houseNumbers:houses,queueType:jobs[0].shipmentSource==="CustomerDirect"?"External":"Inbound",arrivedAt:jobs.map(item=>item.arrivedWh3At).filter(Boolean).sort()[0]||releasedAt,createdAt:releasedAt,createdBy:actor.id,vehiclePlate:jobs[0].vehiclePlate||"",driverName:jobs[0].driverName||"",...(jobs.some(splitLegs.isSplit)?{extraVehiclePlates:[...new Set(jobs.filter(splitLegs.isSplit).flatMap(item=>item.splitLegs.slice(1).map(leg=>leg.vehiclePlate)).filter(Boolean))]}:{})});
             dockDisplay.ensureTickets(db);
         }
+        await autoCompleteShippingDocs(db, jobs);
         writeDb(db);
         return sendJson(res, 200, {
             ok: true,
@@ -6368,6 +6404,7 @@ async function handleApi(req, res, pathname) {
         job.inboundDocNote = payload.note || "";
         job.status = job.inboundDocStatus === "Missing" ? "PendingEI" : "DocumentChecked";
         job.updatedAt = nowIso();
+        await autoCompleteShippingDocs(db, [ job ]);
         await createAlert(db, job.inboundDocStatus === "Missing" ? `Inbound pending EI confirm: ${job.houseNumber}` : `Inbound document checked: ${job.houseNumber}`, job.inboundDocStatus === "Missing" ? "warning" : "info");
         logActivity(db, {
             ...payload,
@@ -7092,6 +7129,7 @@ async function handleApi(req, res, pathname) {
         job.status = payload.arrived ? "TerminalArrived" : "GoodsLoaded";
         job.goodsLoadedAt = job.goodsLoadedAt || nowIso();
         job.terminalArrivedAt = payload.arrived ? nowIso() : job.terminalArrivedAt;
+        if (payload.arrived && !timing.idempotent) { try { await srsAlerts.arrivedTerminal(db, createAlert, job, terminal); } catch (error) { console.warn("EI terminal alert failed", error.message); } }
         Object.assign(job, timing.patch);
         job.terminalDestination = terminal;
         job.terminalWorkflowStatus = workflowStatus;

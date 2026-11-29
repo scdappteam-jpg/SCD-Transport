@@ -69,10 +69,29 @@ async function leftFactory(db, createAlert, jobs, payload, nowIso) {
         message: `สเต็ป 1: รถ ${plates(jobs)} ออกจากโรงงานแล้ว · House ${houseList(jobs)} · ${etaText} · Shipping เริ่มเตรียมเอกสาร` });
 }
 
-// Step 2: truck arrived at the airport / WH3 → Shipping/EI file the release document.
+// Truck entered the airport area (before WH3) → Shipping/EI get ready to file.
+async function arrivedAirportArea(db, createAlert, jobs) {
+    return notify(db, createAlert, { kind: "EI-Airport", title: "รถถึงสนามบิน", severity: "info", roles: ["EI_Customer", "CS", "Admin"], houseNumber: jobs[0]?.houseNumber,
+        message: `รถ ${plates(jobs)} ถึงสนามบินแล้ว กำลังเข้า WH3 · House ${houseList(jobs)} · Shipping เตรียมยื่นตรวจปล่อย` });
+}
+
+// Step 2: truck arrived at WH3 → Shipping/EI file the release document.
 async function arrivedAirport(db, createAlert, jobs) {
-    return notify(db, createAlert, { kind: "EI-Step2", title: "รถถึงสนามบิน", severity: "warning", roles: ["EI_Customer", "Admin"], houseNumber: jobs[0]?.houseNumber,
-        message: `สเต็ป 2: รถ ${plates(jobs)} ถึงสนามบิน/WH3 แล้ว · House ${houseList(jobs)} · Shipping นำเอกสารไปยื่นตรวจปล่อย` });
+    return notify(db, createAlert, { kind: "EI-Step2", title: "รถถึง WH3", severity: "warning", roles: ["EI_Customer", "CS", "Admin"], houseNumber: jobs[0]?.houseNumber,
+        message: `สเต็ป 2: รถ ${plates(jobs)} ถึง WH3 แล้ว · House ${houseList(jobs)} · Shipping นำเอกสารไปยื่นตรวจปล่อย` });
+}
+
+// Outbound: goods delivered to the terminal.
+async function arrivedTerminal(db, createAlert, job, terminal) {
+    return notify(db, createAlert, { kind: "EI-Terminal", title: "ส่งถึง Terminal", severity: "info", roles: ["EI_Customer", "CS", "Admin"], houseNumber: job.houseNumber,
+        message: `ส่งสินค้าถึง Terminal ${terminal || job.terminalDestination || ""} แล้ว · House ${job.houseNumber} · Flight ${job.flightNo || "-"}` });
+}
+
+// Shipping documents became complete automatically at WH3.
+async function docsCompleted(db, createAlert, jobs) {
+    if (!jobs.length) return null;
+    return notify(db, createAlert, { kind: "EI-DocsComplete", title: "เอกสาร Shipping ครบ", severity: "info", roles: ["EI_Customer", "CS", "Admin"], houseNumber: jobs[0]?.houseNumber,
+        message: `เอกสารครบแล้ว (ระบบเปลี่ยนสถานะ Shipping เป็น "เสร็จแล้ว" อัตโนมัติ) · House ${houseList(jobs)}` });
 }
 
 async function holdOpened(db, createAlert, job, hold) {
@@ -104,4 +123,4 @@ function forViewer(alerts, role) {
     return (alerts || []).filter(alert => !Array.isArray(alert.audience) || alert.audience.includes(role) || role === "Executive");
 }
 
-module.exports = { parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirport, holdOpened, reXray, forViewer };
+module.exports = { parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirportArea, arrivedAirport, arrivedTerminal, docsCompleted, holdOpened, reXray, forViewer };
