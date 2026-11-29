@@ -14,8 +14,7 @@ const state = {
     outboundReturnMode: false,
     pickupUnlockedSelection: "",
     inboundUnlockedHouse: "",
-    billingUnlockedHouse: "",
-    offlineQueue: JSON.parse(localStorage.getItem("offlineQueue") || "[]")
+    billingUnlockedHouse: ""
 };
 
 const $ = selector => document.querySelector(selector);
@@ -380,13 +379,11 @@ async function api(path, payload, method = "POST") {
         }
         if (path === "/api/inbound/flight/preview" || (path === "/api/inbound/scan-house" && payload?.flightChanged)) throw error;
         if (!navigator.onLine) {
-            state.offlineQueue.push({
-                path: path,
-                payload: payload,
-                createdAt: (new Date).toISOString()
-            });
-            localStorage.setItem("offlineQueue", JSON.stringify(state.offlineQueue));
-            toast("เก็บไว้รอ Sync / Saved offline");
+            // Reads cannot be replayed; only saves are queued and resent automatically.
+            if (method === "GET" || !mobileOfflineQueue) throw new Error("ไม่มีสัญญาณอินเทอร์เน็ต กรุณาลองใหม่เมื่อมีสัญญาณ");
+            const queuedPayload = payload && typeof payload === "object" && !Array.isArray(payload) && !payload.userId ? { ...payload, userId: state.currentUserId || "" } : payload;
+            mobileOfflineQueue.enqueue(path, queuedPayload, method);
+            toast("ไม่มีเน็ต · เก็บงานไว้ ระบบจะส่งให้อัตโนมัติเมื่อเน็ตกลับมา");
             return {
                 ok: true,
                 queued: true
@@ -397,6 +394,35 @@ async function api(path, payload, method = "POST") {
         }
         throw error;
     }
+}
+
+// Offline saves: own queue for the mobile app, resent automatically (offline-sync.js).
+async function sendQueuedMobile(item) {
+    const res = await mobileFetch(apiUrl(item.path), {
+        method: item.method || "POST",
+        headers: { "Content-Type": "application/json", "X-SCD-Mobile-Compact": "1", "X-SCD-Offline-Replay": "1", ...mobileSessionHeaders() },
+        body: JSON.stringify(item.payload)
+    });
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    return { ok: res.ok, status: res.status, error: data.error || "" };
+}
+var MOBILE_QUEUE_LABELS = { "/api/pickup/checkin": "ถึงจุดรับสินค้า", "/api/pickup/load": "โหลดสินค้าขึ้นรถ", "/api/pickup/complete": "ยืนยันรับสินค้า", "/api/pickup/arrive-airport": "ถึงสนามบิน", "/api/pickup/arrive-wh3": "ถึง WH3", "/api/pickup/release-document": "ใบตรวจปล่อย", "/api/attendance/checkin": "เช็คอินเข้างาน", "/api/attendance/checkout": "เช็คเอาท์", "/api/pickup/route-start": "เริ่มรอบรับสินค้า", "/api/pickup/pause": "หยุด/เริ่มเวลา KPI", "/api/inbound/piece-scan": "สแกนนับชิ้น", "/api/inbound/receive-counts": "ยืนยันยอดรับ", "/api/warehouse/inbound-control": "รับเข้าคลัง/ตรวจสภาพ", "/api/inbound/document-check": "ตรวจเอกสารขาเข้า", "/api/warehouse/quality/tag": "ติดแท็ก", "/api/warehouse/quality/scan": "QA สแกนตรวจ", "/api/qa/pair-scan": "สแกนคู่บาร์โค้ด", "/api/outbound/load": "โหลดขาออก/ส่งถึง Terminal", "/api/dock/queue": "เข้าคิวช่องเทียบท่า" };
+var mobileOfflineQueue = window.OfflineSync ? window.OfflineSync.create({
+    storageKey: "scdMobileOfflineQueue",
+    currentUserId: () => state.currentUserId || "",
+    notify: result => {
+        if (result.sent) { toast(`ส่งงานที่ค้างตอนไม่มีเน็ตแล้ว ${result.sent} งาน`); void refresh(); }
+        if (result.refused) toast(`มี ${result.refused} งานที่ระบบไม่รับ กดป้าย "ส่งไม่ผ่าน" มุมขวาล่างเพื่อตรวจ`);
+    },
+    onChange: () => renderMobileOfflineBadge?.(),
+    send: sendQueuedMobile
+}) : null;
+var renderMobileOfflineBadge = null;
+if (mobileOfflineQueue) {
+    mobileOfflineQueue.adopt("offlineQueue", entry => ({ path: entry.path, payload: entry.payload, userId: entry.payload?.userId || "" }));
+    renderMobileOfflineBadge = window.OfflineSync.mountBadge(mobileOfflineQueue, { label: item => `${MOBILE_QUEUE_LABELS[item.path] || item.path}${item.payload?.houseNumber ? " · House " + item.payload.houseNumber : ""}` });
+    window.OfflineSync.autoSync(mobileOfflineQueue);
 }
 
 async function refresh() {

@@ -97,7 +97,6 @@ const state = {
     cargoLoaded: false,
     cargoPreviewZoom: null,
     lastGps: null,
-    offlineQueue: JSON.parse(localStorage.getItem("offlineQueue") || "[]"),
     pendingExportType: null,
     selectedStaffId: null,
     staffRoleFilter: "All",
@@ -819,7 +818,8 @@ async function api(path, payload, method) {
         } catch (_) {}
         if (path === "/api/inbound/flight/preview" || (path === "/api/inbound/scan-house" && payload?.flightChanged)) throw error;
         if (!navigator.onLine) {
-            queueOffline(path, payload);
+            if ((method || "POST") === "GET") throw new Error("ไม่มีสัญญาณอินเทอร์เน็ต กรุณาลองใหม่เมื่อมีสัญญาณ");
+            queueOffline(path, payload, method || "POST");
             return {
                 ok: true,
                 queued: true
@@ -829,40 +829,44 @@ async function api(path, payload, method) {
     }
 }
 
-function queueOffline(path, payload) {
-    state.offlineQueue.push({
-        id: Date.now(),
-        path: path,
-        payload: payload,
-        createdAt: (new Date).toISOString()
-    });
-    localStorage.setItem("offlineQueue", JSON.stringify(state.offlineQueue));
-    toast(`เก็บงานไว้ชั่วคราว / Queued ${state.offlineQueue.length}`);
+// Offline saves: desktop queue, resent automatically with the signed-in session (offline-sync.js).
+async function sendQueuedDesktop(item) {
+    const headers = { "Content-Type": "application/json", "X-SCD-Offline-Replay": "1" };
+    const token = localStorage.getItem(WEB_SESSION_TOKEN_KEY);
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(apiUrl(item.path), { method: item.method || "POST", headers, body: JSON.stringify(item.payload) });
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    return { ok: res.ok, status: res.status, error: data.error || "" };
+}
+var webOfflineQueue = window.OfflineSync ? window.OfflineSync.create({
+    storageKey: "scdWebOfflineQueue",
+    currentUserId: () => currentWebUser()?.id || "",
+    notify: result => {
+        if (result.sent) { toast(`ส่งงานที่ค้างตอนไม่มีเน็ตแล้ว ${result.sent} งาน`); refresh(); }
+        if (result.refused) toast(`มี ${result.refused} งานที่ระบบไม่รับ กดป้าย "ส่งไม่ผ่าน" มุมขวาล่างเพื่อตรวจ`, "error");
+    },
+    onChange: () => renderWebOfflineBadge?.(),
+    send: sendQueuedDesktop
+}) : null;
+var renderWebOfflineBadge = null;
+
+function queueOffline(path, payload, method = "POST") {
+    if (!webOfflineQueue) throw new Error("ไม่มีสัญญาณอินเทอร์เน็ต กรุณาลองใหม่เมื่อมีสัญญาณ");
+    const queuedPayload = payload && typeof payload === "object" && !Array.isArray(payload) && !payload.userId ? { ...payload, userId: currentWebUser()?.id || "" } : payload;
+    webOfflineQueue.enqueue(path, queuedPayload, method);
+    toast("ไม่มีเน็ต · เก็บงานไว้ ระบบจะส่งให้อัตโนมัติเมื่อเน็ตกลับมา");
 }
 
-async function syncOfflineQueue() {
-    if (!navigator.onLine || !state.offlineQueue.length) return;
-    const remaining = [];
-    for (const item of state.offlineQueue) {
-        try {
-            const res = await fetch(apiUrl(item.path), {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(item.payload)
-            });
-            if (!res.ok) remaining.push(item);
-        } catch {
-            remaining.push(item);
-        }
-    }
-    state.offlineQueue = remaining;
-    localStorage.setItem("offlineQueue", JSON.stringify(state.offlineQueue));
-    if (!remaining.length) {
-        toast("Sync งาน offline สำเร็จ / Offline sync complete");
-        refresh();
-    }
+function syncOfflineQueue() {
+    return webOfflineQueue ? webOfflineQueue.sync() : Promise.resolve();
+}
+
+function startWebOfflineSync() {
+    if (!webOfflineQueue || renderWebOfflineBadge) return;
+    webOfflineQueue.adopt("offlineQueue", entry => ({ path: entry.path, payload: entry.payload, userId: entry.payload?.userId || currentWebUser()?.id || "" }));
+    renderWebOfflineBadge = window.OfflineSync.mountBadge(webOfflineQueue, { label: item => `${item.path}${item.payload?.houseNumber ? " · House " + item.payload.houseNumber : ""}` });
+    window.OfflineSync.autoSync(webOfflineQueue);
 }
 
 function skeletonRows(count = 4, widths = [ "wide", "mid", "short", "mid" ]) {
@@ -11048,7 +11052,7 @@ function bindEvents() {
             $("#moveLocationBtn").click();
         }
     });
-    window.addEventListener("online", syncOfflineQueue);
+    startWebOfflineSync();
     $("#checkInBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const gps = await getGps();
         state.pickupStartTime = (new Date).toISOString();
