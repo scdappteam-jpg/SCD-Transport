@@ -3266,8 +3266,8 @@ function driverDockStep(button){
         mobileDockBusy=true;
         void runAction(button,async()=>{
             const files=event==='unload-complete'?await filesToCompressedBase64(input):[];
-            await api(wholeVehicle?'/api/driver/dock-round-event':'/api/driver/dock-event',{houseNumber:context.house,bayId:context.bay.id,assignedAt:context.bay.assignedAt,expectedRevision:context.progress?.revision||0,event,simulation,requestId:crypto.randomUUID(),evidence:files[0],note:sit?'SIT ONLY: simulated driver Dock event, no physical goods movement.':''});
-            toast(event==='unload-complete'?(wholeVehicle?'ลงสินค้าครบทั้งรถ '+roundHouses.length+' House แล้ว':'ลงสินค้า House นี้เสร็จแล้ว · รถจะว่างเมื่อลงครบทั้งรอบ'):'บันทึกขั้นตอน Dock แล้ว');
+            const dockResult=await api(wholeVehicle?'/api/driver/dock-round-event':'/api/driver/dock-event',{houseNumber:context.house,bayId:context.bay.id,assignedAt:context.bay.assignedAt,expectedRevision:context.progress?.revision||0,event,simulation,requestId:crypto.randomUUID(),evidence:files[0],note:sit?'SIT ONLY: simulated driver Dock event, no physical goods movement.':''});
+            toast(dockResult?.autoReleased?`ลงสินค้าครบแล้ว · คืนช่อง ${dockResult.autoReleased.bayId} อัตโนมัติ ออกจากช่องได้เลย`:event==='unload-complete'?(wholeVehicle?'ลงสินค้าครบทั้งรถ '+roundHouses.length+' House แล้ว':'ลงสินค้า House นี้เสร็จแล้ว · รถจะว่างเมื่อลงครบทั้งรอบ'):'บันทึกขั้นตอน Dock แล้ว');
         }).finally(()=>{mobileDockBusy=false;void renderMDock();});
     });
 }

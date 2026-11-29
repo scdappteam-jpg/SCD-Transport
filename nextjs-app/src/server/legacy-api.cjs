@@ -68,6 +68,7 @@ const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
+const dockAutoRelease = require("./dock-auto-release.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
@@ -1509,6 +1510,15 @@ async function autoCompleteShippingDocs(db, jobs) {
     const changed = shippingDocStatus.autoComplete(jobs, nowIso());
     if (changed.length) { try { await srsAlerts.docsCompleted(db, createAlert, changed); } catch (error) { console.warn("Shipping docs alert failed", error.message); } }
     return changed;
+}
+// After the driver confirms the whole truck is unloaded: free the bay and call the next truck.
+function autoReleaseDockAfterUnload(db, bayId) {
+    const released = dockAutoRelease.release(db, bayId, nowIso());
+    if (!released) return null;
+    for (const house of released.houseNumbers) logActivity(db, { houseNumber: house, activityType: "DockAutoReleased", dockBay: released.bayId, userId: "system:auto-release" });
+    try { released.nextAssigned = dockAutoDispatch.dispatch(db); } catch (error) { console.warn("auto dispatch after release failed", error.message); }
+    try { dockDisplay.ensureTickets(db); } catch (_) {}
+    return released;
 }
 function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
 
@@ -5310,8 +5320,9 @@ async function handleApi(req, res, pathname) {
                 records.push(driverDockEvents.apply(plan,files));
                 if(!plan.replayed)logActivity(db,{houseNumber:plan.job.houseNumber,userId:actor.id,activityType:'DriverDock:'+p.event,dockBay:plan.bay.id,simulation:plan.record.simulation,endTime:plan.record.at});
             }
+            const autoReleased=p.event==='unload-complete'&&round.plans.some(plan=>!plan.replayed)?autoReleaseDockAfterUnload(db,round.bay.id):null;
             if(round.plans.some(plan=>!plan.replayed))writeDb(db);
-            return sendJson(res,200,{ok:true,houseNumbers:round.houseNumbers,records,progress:driverDock.progress(round.plans[0].job,round.bay)});
+            return sendJson(res,200,{ok:true,houseNumbers:round.houseNumbers,records,progress:driverDock.progress(round.plans[0].job,round.bay),autoReleased});
         }catch(error){return sendJson(res,error.statusCode||422,{error:error.message});}
     }
     if(req.method==='POST'&&pathname==='/api/driver/dock-event'){
@@ -5323,8 +5334,9 @@ async function handleApi(req, res, pathname) {
             const files=p.event==='unload-complete'?[saveBase64File(db,{houseNumber:plan.job.houseNumber,fileType:'WH3UnloadEvidence',base64:p.evidence.base64,mimeType:p.evidence.mimeType})]:[];
             const record=driverDockEvents.apply(plan,files);
             logActivity(db,{houseNumber:plan.job.houseNumber,userId:actor.id,activityType:'DriverDock:'+record.event,dockBay:record.bayId,simulation:record.simulation,endTime:record.at});
+            const autoReleased=record.event==='unload-complete'?autoReleaseDockAfterUnload(db,plan.bay.id):null;
             writeDb(db);
-            return sendJson(res,200,{ok:true,record,progress:driverDock.progress(plan.job,plan.bay)});
+            return sendJson(res,200,{ok:true,record,progress:driverDock.progress(plan.job,plan.bay),autoReleased});
         }catch(error){return sendJson(res,error.statusCode||422,{error:error.message});}
     }
     if (req.method === "GET" && pathname === "/api/dock/my") {
