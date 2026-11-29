@@ -1,7 +1,9 @@
 /* Export Weight Slip Request (ใบขอชั่งสินค้าขาออก), one A4 page per Master.
  * Filled only from job data the system already holds. Anything the system
- * does not know (customs permit no., ID card, signatures, TG / airline
- * boxes) is left blank for people to fill on paper: never guess them. */
+ * does not know (ID card, signatures, TG / airline
+ * boxes) is left blank for people to fill on paper: never guess them.
+ * Customs Permit No comes from job.customsPermitNo (typed in the Cargo
+ * Transfer screen before printing). */
 (function(root) {
     'use strict';
     const COMPANY = {
@@ -90,6 +92,7 @@
             const dims = group.flatMap(dimensionsOf);
             return {
                 mawb: firstOf(group, 'mawbNumber'),
+                permit: uniq(group.map(j => j.customsPermitNo)).join(', '),
                 houses,
                 flight: firstOf(group, 'flightNo'),
                 date: flightDate(group.map(j => j.flightTime).find(Boolean)),
@@ -125,7 +128,7 @@
   <header class="ws-head"><strong class="ws-brand">${escape(COMPANY.name)}</strong>${field('ทะเบียนรถ', slip.plate, 'ws-plate')}</header>
   <h1>ใบขอชั่งสินค้าขาออก<small>EXPORT WEIGHT SLIP REQUEST</small></h1>
   <div class="ws-grid">
-    ${field('เบอร์โทร', COMPANY.phone)}${field('Customs Permit No', '')}
+    ${field('เบอร์โทร', COMPANY.phone)}${field('Customs Permit No', slip.permit)}
     ${field('EMAIL', COMPANY.emails.join('\n'), 'ws-email')}${field('Flight / Date', [ slip.flight, slip.date ].filter(Boolean).join(' / '))}
     ${field('', '', 'ws-blank')}<div class="ws-field ws-qty"><span>Pcs</span><b>${escape(slip.pcs || '')}</b><span>Kgs</span><b>${escape(slip.kgs || '')}</b></div>
   </div>

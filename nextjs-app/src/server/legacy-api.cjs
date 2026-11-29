@@ -8881,6 +8881,28 @@ async function handleApi(req, res, pathname) {
             plans: plans
         });
     }
+    // Customs Permit No (เลขที่ใบขนสินค้า) for the Export Weight Slip, saved per House.
+    if (req.method === "POST" && pathname === "/api/jobs/customs-permit") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport", "CS" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์แก้ไขเลขที่ใบขน" });
+        const houseNumbers = Array.isArray(payload.houseNumbers) ? [ ...new Set(payload.houseNumbers.map(h => String(h || "").trim()).filter(Boolean)) ] : [];
+        const permit = String(payload.customsPermitNo ?? "").trim().replace(/\s+/g, " ");
+        if (!houseNumbers.length) return sendJson(res, 400, { error: "houseNumbers required" });
+        if (permit.length > 60) return sendJson(res, 422, { error: "เลขที่ใบขนยาวเกิน 60 ตัวอักษร" });
+        const jobs = houseNumbers.map(h => (db.jobs || []).find(job => job.houseNumber === h));
+        const missing = houseNumbers.filter((h, i) => !jobs[i]);
+        if (missing.length) return sendJson(res, 404, { error: `ไม่พบ House: ${missing.slice(0, 3).join(", ")}` });
+        const at = nowIso();
+        const changed = jobs.filter(job => (job.customsPermitNo || "") !== permit);
+        for (const job of changed) {
+            Object.assign(job, { customsPermitNo: permit, customsPermitUpdatedAt: at, customsPermitUpdatedBy: actor.id, updatedAt: at });
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "CustomsPermitNoSet", note: permit || "(ลบ)" });
+        }
+        if (changed.length) writeDb(db);
+        return sendJson(res, 200, { ok: true, updated: changed.length, jobs: jobs.map(normalizeJob) });
+    }
     if (req.method === "POST" && pathname === "/api/loadplan/tag") {
         const payload = await parseBody(req);
         const db = readDb();
