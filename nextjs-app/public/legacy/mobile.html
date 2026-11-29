@@ -199,7 +199,7 @@
         <input id="driverStartPlace" autocomplete="off" placeholder="คลังลูกค้า / Customer warehouse">
         <p class="step-note">เริ่มรอบหนึ่งครั้ง แล้วกดถึงจุดรับเมื่อรถมาถึงหน้างาน</p>
         <button id="startPickupRouteBtn" type="button" class="soft">เริ่มรอบรับสินค้า</button>
-        <button id="checkInBtn" type="button" class="checkin-button">ถึงจุดรับสินค้าแล้ว</button>
+        <button id="checkInBtn" type="button" class="checkin-button">📷 ถึงจุดรับสินค้าแล้ว · ถ่ายรูป</button>
         <div class="pause-card">
           <label>Pause reason / เหตุผลหยุดเวลา KPI</label>
           <select id="pickupPauseReason">
@@ -270,9 +270,9 @@
         <input id="driverReceiverName" autocomplete="off" placeholder="ชื่อผู้รับของ">
         <label>สถานที่สิ้นสุด / End Place</label>
         <input id="driverEndPlace" readonly="readonly" value="คำนวณจากปลายทางของแต่ละ House">
-        <label>รูปสินค้า / Product Photos (แนบได้หลายรูป)</label>
+        <label>รูปสินค้า / Product Photos (ถ่ายสดในแอป ได้หลายรูป)</label>
         <input id="productImages" type="file" accept="image/*" capture="environment" multiple="multiple">
-        <label>รูปใบ Cargo / Cargo Form Photos (แนบได้หลายรูป)</label>
+        <label>รูปใบ Cargo / Cargo Form Photos (ถ่ายสดในแอป ได้หลายรูป)</label>
         <input id="cargoImages" type="file" accept="image/*" capture="environment" multiple="multiple">
         <label>รูปปิดประตูตู้/ท้ายรถ / Closed Door Audit Photo</label>
         <input id="doorClosedImages" type="file" accept="image/*" capture="environment" multiple="multiple">
@@ -292,7 +292,7 @@
         </div>
         <div id="driverReturnActions" class="guided-workflow-details" hidden>
           <div class="flow-notice soft-note"><strong id="pickupRoundTitle">กำลังตรวจความครบของรอบรถ</strong><span id="pickupRoundMessage">ต้องรับครบทุกจุดและทุก House ก่อนกลับ WH3</span></div>
-          <button id="arriveWh3Btn" type="button">ถึง WH3 แล้ว</button>
+          <button id="arriveWh3Btn" type="button">📷 ถึง WH3 แล้ว · ถ่ายรูป</button>
           <button id="releaseDocumentBtn" type="button" class="soft">ได้รับใบตรวจปล่อยแล้ว</button>
         </div>
         </div>
@@ -957,7 +957,8 @@
     <script src="inbound-receipt-ui.js?v=3-preview-labels&amp;cargo=20261124"></script>
     <script src="inbound-flight-ui.js?v=4-risk-preview"></script>
   <script src="driver-dock-core.js?v=20261031-one-vehicle-one-dock-confirmed-reconcile"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129"></script>
+  <script src="live-photo.js?v=20261129"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129"></script>
   <script src="mobile-quality.js?v=20261128"></script>
   </body>
 </html>

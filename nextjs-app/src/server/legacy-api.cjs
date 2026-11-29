@@ -67,6 +67,7 @@ const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const mobileOnly = require("./mobile-only.cjs");
+const livePhoto = require("./live-photo.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
@@ -1492,6 +1493,17 @@ function sessionUser(db, req) {
     if (!token) return null;
     const session = authTestMode.sessionFor(db, token);
     return session ? (db.users || []).find(user => user.id === session.userId) || null : null;
+}
+// SIT rehearsal evidence is allowed only on SIT houses assigned to that driver.
+function livePhotoSimulation(jobs, payload) {
+    return payload?.simulation === true && jobs.every(item => /^SIT(?:UI)?[-A-Z0-9]/i.test(String(item.houseNumber || "")) && item.driverId === payload.userId);
+}
+function requireLivePhotos(db, jobs, payload, checks) {
+    if (!livePhoto.enabled(db) || livePhotoSimulation(jobs, payload)) return;
+    for (const [files, label, maxAgeMinutes] of checks) {
+        livePhoto.check(files, label, { payload, maxAgeMinutes });
+        for (const file of (Array.isArray(files) ? files : [ files ])) operationsControl.evidence(file, label);
+    }
 }
 function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
 
@@ -5931,6 +5943,9 @@ async function handleApi(req, res, pathname) {
         try { flow = pickupFlow.prepare("checkin", jobs, payload, normalizePickupItems); }
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (flow.replayed) return sendJson(res, 200, { ok: true, replayed: true, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))), job: normalizeJob(splitLegs.plain(job)) });
+        try { requireLivePhotos(db, jobs, payload, [ [ payload.arrivalPhoto, "รูปถึงจุดรับสินค้า", 10 ] ]); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
+        if (payload.arrivalPhoto) for (const item of jobs) saveBase64Files(db, { houseNumber: item.houseNumber, fileType: "PickupArrivalPhoto", files: [ payload.arrivalPhoto ] });
         const checkInAt = payload.startTime || nowIso();
         const logs = [];
         for (const item of jobs) {
@@ -6040,6 +6055,10 @@ async function handleApi(req, res, pathname) {
             error: "Sticker color is required for special/WD jobs"
         });
         const pickupRows = normalizePickupItems(payload.pickupItems || "");
+        try {
+            const sent = [ [ payload.productImages, "รูปสินค้า", 30 ], [ payload.cargoImages, "รูปใบ Cargo ที่ลงชื่อ", 30 ], [ payload.doorClosedImages, "รูปปิดประตูตู้/ท้ายรถ", 30 ] ].filter(([ files ]) => Array.isArray(files) && files.length);
+            requireLivePhotos(db, jobs, payload, sent);
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         const loadedAt = nowIso();
         if (meetingPolicy.active(db,jobs)) {
             const fingerprint=meetingDriver.pickupEvidence(payload);
@@ -6141,7 +6160,8 @@ async function handleApi(req, res, pathname) {
             payload.doorClosedImages.forEach(file => operationsControl.evidence(file, "ภาพประตูปิด"));
             if (Array.isArray(payload.cargoImages)) payload.cargoImages.forEach(file => operationsControl.evidence(file, "ใบรับสินค้าลงชื่อ"));
             if (payload.imageBase64) operationsControl.evidence({ base64: payload.imageBase64, mimeType: payload.mimeType || "image/jpeg" }, "ใบรับสินค้าลงชื่อ");
-        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+            requireLivePhotos(db, jobs, payload, [ [ payload.productImages, "รูปสินค้า", 30 ], [ payload.cargoImages, "รูปใบ Cargo ที่ลงชื่อ", 30 ], [ payload.doorClosedImages, "รูปปิดประตูตู้/ท้ายรถ", 30 ] ]);
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         let image = null;
         for (const item of jobs) {
             if (item.safetyPickupEvidenceFingerprint) continue;
@@ -6244,7 +6264,10 @@ async function handleApi(req, res, pathname) {
         if (jobs.some(item => ![ "PickedUp", "ReturningWH3" ].includes(item.status))) {
             return sendJson(res, 409, { error: "รับสินค้าให้ครบก่อนยืนยันถึง WH3" });
         }
+        try { requireLivePhotos(db, jobs, payload, [ [ payload.arrivalPhoto, "รูปรถถึงหน้าคลัง WH3", 10 ] ]); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         const arrivedAt = nowIso();
+        if (payload.arrivalPhoto) for (const item of jobs) saveBase64Files(db, { houseNumber: item.houseNumber, fileType: "WH3ArrivalPhoto", files: [ payload.arrivalPhoto ] });
         for (const item of jobs) {
             Object.assign(item, {
                 status: "AwaitingReleaseDocument",
