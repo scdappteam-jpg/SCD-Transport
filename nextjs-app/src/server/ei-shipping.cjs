@@ -22,7 +22,7 @@ function row(job, attachments) {
         houseNumber: job.houseNumber, hawbNumber: job.hawbNumber || "", mawbNumber: job.mawbNumber || job.masterNumber || "",
         customerName: job.customerName || "", flightNo: job.flightNo || "", flightTime: job.flightTime || "",
         status: job.status || "", vehiclePlate: job.vehiclePlate || "", driverName: job.driverName || "",
-        completedAt: job.completedAt || "", etaWh3At: job.etaWh3At || "", arrivedWh3At: job.arrivedWh3At || "",
+        completedAt: job.completedAt || "", etaWh3At: job.etaWh3At || "", arrivedAirportAt: job.arrivedAirportAt || "", arrivedWh3At: job.arrivedWh3At || "",
         releaseDocumentReceivedAt: job.releaseDocumentReceivedAt || "", releaseDocumentNumber: job.releaseDocumentNumber || "",
         shippingDocStatus: job.shippingDocStatus || null, permitReview: job.permitReview || null,
         isLithium: Boolean(job.isLithium || job.requiresLithiumDocs), heldOnTruck: Boolean(job.heldOnTruck),
@@ -45,7 +45,7 @@ function queue(db, actor) {
     const out = {};
     for (const [key, list] of Object.entries(tabs)) out[key] = list.sort((a, b) => flightKey(a) - flightKey(b)).map(job => row(job, attachments));
     out.counts = Object.fromEntries(Object.entries(out).map(([key, list]) => [key, list.length]));
-    out.alerts = (db.alerts || []).filter(alert => ["EI-Step1", "EI-Step2", "Permit-Rejected"].includes(alert.kind)).slice(-10).reverse();
+    out.alerts = (db.alerts || []).filter(alert => ["EI-Step1", "EI-Airport", "EI-Step2", "EI-DocsComplete", "EI-Terminal", "Permit-Rejected"].includes(alert.kind)).slice(-10).reverse();
     out.canReview = REVIEW_ROLES.includes(actor.role);
     return out;
 }

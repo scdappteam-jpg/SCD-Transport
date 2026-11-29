@@ -842,6 +842,11 @@ function renderPickupDriverActions() {
     if ($('#pickupRoundMessage')) $('#pickupRoundMessage').textContent = remaining.length ? 'เลือกจุดรับถัดไปและรับให้ครบก่อนกลับ WH3' : routeStatus === 'ArrivedWH3' ? 'ถึง WH3 แล้ว แนบใบตรวจปล่อยให้ครบทุก House' : routeStatus === 'ReleasedForDock' ? 'รอเข้าท่าและลงสินค้าครบก่อนจบงานคนขับ' : 'กลับ WH3 แล้วจึงกดยืนยันรถถึงคลัง';
     if ($("#startPickupRouteBtn")) $("#startPickupRouteBtn").disabled = !jobs.length || [ "EnRouteToPickup", "ArrivedAtPickup", "Loading", "ReturningWH3", "ArrivedWH3", "ReleasedForDock" ].includes(routeStatus);
     if ($("#checkInBtn")) $("#checkInBtn").disabled = !jobs.length || routeStatus !== "EnRouteToPickup";
+    if ($("#arriveAirportBtn")) {
+        const atAirport = jobs.length && jobs.every(job => job.arrivedAirportAt);
+        $("#arriveAirportBtn").disabled = remaining.length > 0 || routeStatus !== "ReturningWH3" || atAirport;
+        $("#arriveAirportBtn").textContent = atAirport ? "ถึงสนามบินแล้ว ✓" : "📷 ถึงสนามบินแล้ว · ถ่ายรูป";
+    }
     if ($("#arriveWh3Btn")) $("#arriveWh3Btn").disabled = remaining.length > 0 || routeStatus !== "ReturningWH3";
     if ($("#releaseDocumentBtn")) $("#releaseDocumentBtn").disabled = routeStatus !== "ArrivedWH3";
 }
@@ -1957,6 +1962,21 @@ function bindEvents() {
             showMobileActionModal("รับสินค้าครบทั้งรอบรถแล้ว", "ครบทุก House ในรอบรถนี้แล้ว ขั้นตอนถัดไปคือเดินทางกลับ WH3 และยืนยันรถถึงคลัง");
             toast("รับครบทั้งรอบรถแล้ว · กลับ WH3");
         }
+    }));
+    $("#arriveAirportBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
+        const gps = await requirePickupGps();
+        const arrivalPhoto = await livePhotoUpload("ถึงสนามบิน · ถ่ายรถ/จุดเข้าเขตสนามบิน");
+        const result = await api("/api/pickup/arrive-airport", {
+            arrivalPhoto,
+            actionAt: new Date().toISOString(),
+            houseNumber: primaryHouseNumber(),
+            houseNumbers: pickupHouseNumbers(),
+            userId: state.currentUserId,
+            ...gps
+        });
+        await refresh();
+        showMobileActionModal("ถึงสนามบินแล้ว", `แจ้ง Shipping แล้ว · ${Number(result.updatedCount || 1)} House ในรอบรถนี้ ขั้นต่อไป กด "ถึง WH3" เมื่อถึงหน้าคลัง`);
+        toast("ถึงสนามบินแล้ว · แจ้ง Shipping แล้ว");
     }));
     $("#arriveWh3Btn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const gps = await requirePickupGps();
