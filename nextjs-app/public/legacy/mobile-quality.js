@@ -34,7 +34,7 @@
         if (!qualityJob) { box.innerHTML = ""; return; }
         const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval;
         const qaCurrent = Boolean(j.qaApproved && qa);
-        box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
+        box.innerHTML = `${window.StorageWarehouseUI ? StorageWarehouseUI.badge(j) : ""}<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
             <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : ""} · ${esc(j.status || "")}</small>
             <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว · rev ${esc(tag.revision)} · ${esc(tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
             <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
