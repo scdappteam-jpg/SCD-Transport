@@ -6,6 +6,8 @@
 //            does not block the dock (team decision). A rejection alerts the
 //            WH3 lead, who decides whether to hold the goods.
 //  outbound  goods picked for export, waiting for EI approval
+//  warehouse goods received (or on the way to WH3) and not tagged yet; EI picks
+//            whether each House is stored at EAGLE or WH3 so the receivers know
 "use strict";
 const eiScope = require("./ei-scope.cjs");
 
@@ -28,6 +30,7 @@ function row(job, attachments) {
         shippingDocStatus: job.shippingDocStatus || null, permitReview: job.permitReview || null,
         isLithium: Boolean(job.isLithium || job.requiresLithiumDocs), heldOnTruck: Boolean(job.heldOnTruck),
         outboundPickedAt: job.outboundPickedAt || "", eiApproved: Boolean(job.eiApproved),
+        storageWarehouse: job.storageWarehouse || null, tagged: Boolean(job.tagInspection),
         permitFiles
     };
 }
@@ -43,14 +46,51 @@ function queue(db, actor) {
         prep: jobs.filter(job => !job.releaseDocumentReceivedAt && (job.completedAt || job.routeStartedAt) && !docsDone(job)),
         arrived: jobs.filter(job => job.status === "AwaitingReleaseDocument" && !job.releaseDocumentReceivedAt),
         permit: jobs.filter(job => job.releaseDocumentReceivedAt && !job.permitReview),
-        outbound: jobs.filter(job => job.outboundPickedAt && !job.eiApproved)
+        outbound: jobs.filter(job => job.outboundPickedAt && !job.eiApproved),
+        warehouse: jobs.filter(needsWarehouse)
     };
     const out = {};
     for (const [key, list] of Object.entries(tabs)) out[key] = list.sort((a, b) => flightKey(a) - flightKey(b)).map(job => row(job, attachments));
+    // Houses still waiting for a choice come first.
+    out.warehouse.sort((a, b) => Number(Boolean(a.storageWarehouse)) - Number(Boolean(b.storageWarehouse)));
     out.counts = Object.fromEntries(Object.entries(out).map(([key, list]) => [key, list.length]));
+    out.counts.warehouse = out.warehouse.filter(r => !r.storageWarehouse).length;
     out.alerts = (db.alerts || []).filter(alert => ["EI-Step1", "EI-Airport", "EI-Step2", "EI-DocsComplete", "EI-Terminal", "Permit-Rejected"].includes(alert.kind) && (!scope || scopedHouses.has(alert.houseNumber))).slice(-10).reverse();
     out.canReview = REVIEW_ROLES.includes(actor.role);
     return out;
+}
+
+const WAREHOUSES = ["WH3", "EAGLE"];
+
+// Goods that reached WH3 (or are on the way) and are not tagged yet; outbound legs are excluded.
+function needsWarehouse(job) {
+    const inbound = job.arrivedWh3At || job.completedAt || job.routeStartedAt || job.inboundOpenedAt;
+    return Boolean(inbound) && !job.tagInspection && !job.cargoTransferIssuedAt && !job.outboundPickedAt && !job.goodsLoadedAt;
+}
+
+// EI chooses where each House is stored. Allowed until the goods are tagged.
+function setWarehouse(db, actor, payload, now) {
+    if (!actor || !REVIEW_ROLES.includes(actor.role)) fail("เฉพาะ EI / Shipping หรือ Admin เลือกคลังได้", 403);
+    const warehouse = String(payload.warehouse || "").toUpperCase();
+    if (!WAREHOUSES.includes(warehouse)) fail("เลือกคลัง EAGLE หรือ WH3");
+    const houses = [...new Set((Array.isArray(payload.houseNumbers) ? payload.houseNumbers : [payload.houseNumber]).map(h => String(h || "").trim()).filter(Boolean))];
+    if (!houses.length) fail("กรุณาเลือก House");
+    if (houses.length > 200) fail("เลือกได้ครั้งละไม่เกิน 200 House");
+    const jobs = houses.map(house => (db.jobs || []).find(job => job.houseNumber === house));
+    if (jobs.some(job => !job)) fail("ไม่พบ House ที่เลือก", 404);
+    eiScope.assertJobs(eiScope.scopeFor(actor), jobs);
+    const tagged = jobs.filter(job => job.tagInspection);
+    if (tagged.length) fail(`House ${tagged.map(job => job.houseNumber).join(", ")} ติดแท็กแล้ว ให้หัวหน้าคลังเป็นคนแก้`, 409);
+    const changed = [];
+    for (const job of jobs) {
+        if (job.storageWarehouse?.warehouse === warehouse) continue;
+        const choice = { warehouse, by: actor.id, byName: actor.name || "", at: now, previous: job.storageWarehouse?.warehouse || "" };
+        job.storageWarehouse = choice;
+        job.storageWarehouseHistory = [...(job.storageWarehouseHistory || []), choice].slice(-20);
+        job.updatedAt = now;
+        changed.push(job);
+    }
+    return { warehouse, jobs, changed };
 }
 
 function reviewPermit(db, actor, payload, now) {
@@ -73,4 +113,4 @@ function reviewPermit(db, actor, payload, now) {
     return jobs;
 }
 
-module.exports = { VIEW_ROLES, REVIEW_ROLES, queue, reviewPermit };
+module.exports = { VIEW_ROLES, REVIEW_ROLES, WAREHOUSES, needsWarehouse, queue, setWarehouse, reviewPermit };

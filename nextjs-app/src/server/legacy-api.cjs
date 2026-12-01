@@ -5932,6 +5932,25 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, jobs: jobs.map(normalizeJob) });
     }
+    if (req.method === "POST" && pathname === "/api/shipping/storage-warehouse") {
+        const payload = await parseBody(req);
+        const actor = sessionUser(db, req);
+        let result;
+        try { result = eiShipping.setWarehouse(db, actor, payload, nowIso()); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        for (const job of result.changed) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "StorageWarehouseChosen", note: `${job.storageWarehouse.previous ? job.storageWarehouse.previous + " → " : ""}${result.warehouse}` });
+        if (result.changed.length) {
+            // Receivers see the choice on their screens; this alert also reaches Telegram when it is set up.
+            const houses = result.changed.map(job => job.houseNumber);
+            try {
+                await srsAlerts.notify(db, createAlert, { kind: "WH-StorageWarehouse", title: `EI เลือกคลัง ${result.warehouse}`, severity: result.warehouse === "EAGLE" ? "warning" : "info",
+                    roles: ["WH_Staff", "WH3_TeamLeader", "Admin"], houseNumber: houses[0],
+                    message: `EI ให้เก็บที่คลัง ${result.warehouse} · ${houses.length} House: ${houses.join(", ")}` });
+            } catch (error) { console.warn("storage warehouse alert failed", error.message); }
+        }
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, warehouse: result.warehouse, changed: result.changed.length, jobs: result.jobs.map(normalizeJob) });
+    }
     if (req.method === "POST" && pathname === "/api/shipping/doc-status") {
         const payload = await parseBody(req);
         let jobs;

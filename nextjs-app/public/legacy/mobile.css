@@ -1233,3 +1233,7 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 .fo-pick-row .h b{font-size:15px!important;color:#0f172a}
 .fo-pick-row .h small{font-size:12px!important;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fo-pick-row .go{font-size:12.5px!important;font-weight:700;color:#b45309;white-space:nowrap}
+
+/* The inbound/outbound details grid must not grow wider than the phone screen */
+.guided-workflow-details{grid-template-columns:minmax(0,1fr)}
+.guided-workflow-details>*{min-width:0;max-width:100%}
