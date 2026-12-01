@@ -79,7 +79,7 @@ test('header edits survive issuance and history without changing quantities; cha
 });
 
 test('selected driver with no registered plate cannot inherit an unrelated form plate', () => {
-    const context=vm.createContext({$:()=>({value:'UNRELATED-PLATE'}),toDateInput:()=>'',dateInputValue:()=>''});
+    const context=vm.createContext({$:()=>({value:'UNRELATED-PLATE'}),toDateInput:()=>'',dateInputValue:()=>'',vehicleTypeForPlate:()=>''});
     vm.runInContext(cut('function cargoDataFromJobs(', 'function manualGroupDriver('),context);
     const result=vm.runInContext("cargoDataFromJobs([{houseNumber:'SIT-H1',vehiclePlate:'OLD-PLATE'}],{name:'SIT Driver',vehiclePlate:''})",context);
     assert.equal(result.vehiclePlate,'');

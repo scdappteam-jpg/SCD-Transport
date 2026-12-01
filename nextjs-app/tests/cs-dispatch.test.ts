@@ -60,7 +60,7 @@ test('Editable four-column rows retain each House CS details in Preview and Crea
  assert.match(front,/pickupItems: rows,\s+invoiceNo: rows\[0\]/);
 });
 test('Cargo renderer reads CS invoice and edited contact and phone, with escaped HTML',()=>{
- const c=vm.createContext({toDateInput:()=>''});vm.runInContext(fn(front,'jobCargoData')+'\n'+fn(front,'cargoSheetHtml'),c);
+ const c=vm.createContext({toDateInput:()=>'',vehicleTypeForPlate:()=>'',cargoFlightBlock:()=>''});vm.runInContext(fn(front,'jobCargoData')+'\n'+fn(front,'cargoSheetHtml'),c);
  const job={...base(),pickupItems:[],csInvoiceNo:'SIM-INV',csContactName:'<SIM>',csContactPhone:'SIM-PHONE'};const data=c.jobCargoData(job);assert.equal(data.invoiceNo,'SIM-INV');assert.equal(data.rows[0].invoiceNo,'SIM-INV');assert.equal(data.contact,'<SIM>');assert.equal(data.tel,'SIM-PHONE');assert.match(c.cargoSheetHtml(data),/&lt;SIM&gt;/);
 });
 test('Driver sees the real House Onhand Master CS details and selected truck without starting any route',()=>{

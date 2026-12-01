@@ -1724,7 +1724,7 @@ function cargoSheetHtml(data) {
     const customerValue = firstValue(data.customer, primaryRow.customer, primaryRow.customerName, primaryRow.customer_name, primaryRow.PICKUP);
     const pickupPlaceValue = firstValue(data.pickupLocation, primaryRow.pickupLocation, primaryRow.pickup_location, primaryRow.placeLoading, primaryRow.place_loading, primaryRow.Address);
     const totalCartonValue = visibleRows.reduce((sum, row) => sum + (Number(rowTotalCarton(row)) || 0), 0) || firstValue(data.pieceCount, data.amount);
-    return `\n    <div class="cargo-sheet cargo-pickup-a4">\n\n      <div class="cargo-letterhead">\n        <div class="cargo-company-block">\n          <strong>Expeditors (Thailand) Ltd.</strong>\n          <small>Head office : 44th Floor, Empire Tower, Park Wing, No. 1 South Sathorn Road,</small>\n          <small>Yannawa, Sathorn, Bangkok 10120, Thailand</small>\n          <small>Warehouse Office : Free Zone, Suvarnabhumi Airport, Samut Prakarn 10540</small>\n          <small>Tel : (66) 2131-2269-72, (66) 2131-2222 ext. 2269-72 Fax : (66) 2670-1037-8</small>\n        </div>\n        <div class="cargo-logo-text">Expeditors<sup>&#174;</sup></div>\n      </div>\n\n      <h2 class="cargo-title">CARGO PICKUP FORM</h2>\n\n      <div class="cargo-form-box">\n\n        <table class="cargo-st cargo-top-table">\n          <tbody>\n            <tr>\n              <td style="width:20%"><span>Pickup Date<br><em>(วันที่รับสินค้า)</em></span><b>${show(data.pickupDate)}</b></td>\n              <td style="width:20%"><span>Pickup Time<br><em>(เวลารับสินค้า)</em></span><b>${show(data.pickupTime || "")}</b></td>\n              <td style="width:35%"><span>Contact<br><em>(ติดต่อ)</em></span><b>${show(contactValue)}</b></td>\n              <td style="width:25%"><span>Tel :<br><em>(โทรศัพท์)</em></span><b>${show(telValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Shipper<br><em>(ชื่อผู้ส่งออก)</em></span><b>${show(customerValue)}</b></td>\n              <td colspan="2"><span>Place Loading<br><em>(สถานที่รับสินค้า)</em></span><b>${show(pickupPlaceValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Driver's Name :<br><em>(ชื่อคนขับรถ)</em></span><b>${show(data.driverName)}</b></td>\n              <td><span>Truck License :<br><em>(ทะเบียนรถ)</em></span><b>${show(data.vehiclePlate)}</b></td>\n              <td><span>Type :<br><em>(ประเภทรถ)</em></span><b>${show(data.vehicleType)}</b></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-dt cargo-house-top">\n          <tbody>\n            ${formRows.map(row => {
+    return `\n    <div class="cargo-sheet cargo-pickup-a4">\n\n      <div class="cargo-letterhead">\n        <div class="cargo-company-block">\n          <strong>Expeditors (Thailand) Ltd.</strong>\n          <small>Head office : 44th Floor, Empire Tower, Park Wing, No. 1 South Sathorn Road,</small>\n          <small>Yannawa, Sathorn, Bangkok 10120, Thailand</small>\n          <small>Warehouse Office : Free Zone, Suvarnabhumi Airport, Samut Prakarn 10540</small>\n          <small>Tel : (66) 2131-2269-72, (66) 2131-2222 ext. 2269-72 Fax : (66) 2670-1037-8</small>\n        </div>\n        <div class="cargo-logo-col"><div class="cargo-logo-text">Expeditors<sup>&#174;</sup></div>${cargoFlightBlock(data, rawRows)}</div>\n      </div>\n\n      <h2 class="cargo-title">CARGO PICKUP FORM</h2>\n\n      <div class="cargo-form-box">\n\n        <table class="cargo-st cargo-top-table">\n          <tbody>\n            <tr>\n              <td style="width:20%"><span>Pickup Date<br><em>(วันที่รับสินค้า)</em></span><b>${show(data.pickupDate)}</b></td>\n              <td style="width:20%"><span>Pickup Time<br><em>(เวลารับสินค้า)</em></span><b>${show(data.pickupTime || "")}</b></td>\n              <td style="width:35%"><span>Contact<br><em>(ติดต่อ)</em></span><b>${show(contactValue)}</b></td>\n              <td style="width:25%"><span>Tel :<br><em>(โทรศัพท์)</em></span><b>${show(telValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Shipper<br><em>(ชื่อผู้ส่งออก)</em></span><b>${show(customerValue)}</b></td>\n              <td colspan="2"><span>Place Loading<br><em>(สถานที่รับสินค้า)</em></span><b>${show(pickupPlaceValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Driver's Name :<br><em>(ชื่อคนขับรถ)</em></span><b>${show(data.driverName)}</b></td>\n              <td><span>Truck License :<br><em>(ทะเบียนรถ)</em></span><b>${show(data.vehiclePlate)}</b></td>\n              <td><span>Type :<br><em>(ประเภทรถ)</em></span><b>${show(data.vehicleType)}</b></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-dt cargo-house-top">\n          <tbody>\n            ${formRows.map(row => {
         const hasH = !!rowHouse(row);
         return `\n              <tr>\n                <td style="width:22%"><span>HAWB<br><em>(เฮ้าส์แอร์เวย์บิล)</em></span><b>${show(rowHouse(row))}</b></td>\n                <td style="width:18%"><span>Dest<br><em>(เมืองปลายทาง)</em></span><b>${hasH ? show(rowDestCity(row)) : "&nbsp;"}</b></td>\n                <td style="width:20%"><span>Invoice No.<br><em>(เลขที่อินวอยซ์)</em></span><b>${hasH ? show(rowInvoiceNo(row)) : "&nbsp;"}</b></td>\n                <td style="width:15%"><span>Total Carton<br><em>(จำนวนหีบห่อ)</em></span><b>${hasH ? show(rowTotalCarton(row)) : "&nbsp;"}</b></td>\n                <td style="width:12.5%"><span>Booking<br><em>(จำนวนที่จอง)</em></span><b>${hasH ? show(rowBookingNo(row)) : "&nbsp;"}</b></td>\n                <td style="width:12.5%"><span>Actual<br><em>(จำนวนรับจริง)</em></span><b>&nbsp;</b></td>\n              </tr>`;
     }).join("")}\n          </tbody>\n        </table>\n\n        <table class="cargo-st">\n          <tbody>\n            <tr>\n              <td style="width:80%">\n                <div class="cargo-receive-label">Total Receive From Vendor: <em>(จำนวนหีบห่อของสินค้าหลังผ่านพิธีการตรวจรับสินค้าแล้ว)</em></div>\n                <div class="cargo-receive-checks">\n                  <label>${tick(hasPackage("carton") || hasPackage("กล่อง"))} Carton <em>กล่อง</em></label>\n                  <label>${tick(hasPackage("bundle") || hasPackage("มัด"))} Bundle <em>มัด</em></label>\n                  <label>${tick(hasPackage("pallet") || hasPackage("พาเลท"))} Pallet <em>พาเลท</em></label>\n                </div>\n              </td>\n              <td style="width:20%"><span>Grand Total<br><em>(รวมจำนวนหีบห่อ)</em></span><b>${show(totalCartonValue)}</b></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-st">\n          <tbody>\n            <tr>\n              <td style="width:25%"><span>Shipping Document<br><em>(เอกสารแนบเครื่อง)</em></span></td>\n              <td style="width:15%;text-align:center">${tick(false)} NO<br><em>(ไม่มี)</em></td>\n              <td style="width:15%;text-align:center">${tick(false)} YES<br><em>(มี)</em></td>\n              <td style="width:25%"><span>Total Envelope<br><em>(จำนวนซองเอกสาร)</em></span></td>\n              <td style="width:20%"><span>Airport Checked By :</span></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-st cargo-remarks-table">\n          <tbody>\n            <tr>\n              <td class="cargo-remarks-label" style="width:8%">Remarks :</td>\n              <td style="width:92%">\n                <label>${tick(false)} THE EXTERNAL CONDITION OF THE ABOVE PACKAGES IS IN ACCORDANCE TO THE GENERAL STANDARD FOR AIRFREIGHT EXPORT SHIPMENTS.<br>\n                <em class="cargo-th-indent">กล่องสินค้าที่ส่งมอบถูกต้องตามมาตรฐานการส่งออก</em></label>\n                <label>${tick(false)} THE EXTERNAL CONDITION OF THE ABOVE PACKAGES IS NOT IN ACCORDANCE TO THE GENERAL STANDARD FOR AIRFREIGHT EXPORT SHIPMENTS.\n                THERE FOR EXPEDITORS (THAILAND) LTD. REJECTS ANY RESPONSIBILITIES FOR DAMAGES IN TRANSIT OF THE A.M. SHIPMENTS.<br>\n                <em class="cargo-th-indent">มีสินค้าที่ไม่ได้มาตรฐานปะปนอยู่ด้วย และทางบริษัทฯ จะไม่รับผิดชอบหากเกิดการเสียหายระหว่างขนส่ง</em></label>\n                <label>${tick(false)} ALL PACKAGES HAVE BEEN PACKED AND CLOSED/SEALED BY THE SHIPPER AND HAS NOT BEEN CHECKED BY EXPEDITORS REPRESENTATIVE.<br>\n                <em class="cargo-th-indent">โรงงานผู้ส่งออกเป็นผู้จัดการบรรจุและปิดกล่องสินค้าทั้งหมด ตามใบรายการ/ใบอินวอยซ์ ที่ทางโรงงานผู้ส่งออกเป็นผู้ออกเอกสาร โดยทาง บริษัท เอ็กซ์พีดิเตอร์สฯ มิได้ตรวจเช็คภายในกล่องสินค้านั้น</em></label>\n                <label>${tick(false)} OTHERS (PLEASE SPECIFY IN DETAIL): <span class="cargo-line-fill">&nbsp;</span><br>\n                <em class="cargo-th-indent">อื่นๆ โปรดระบุ</em></label>\n              </td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-st">\n          <tbody>\n            <tr>\n              <td style="width:25%"><span>Seal Number<br><em>(ซีล)</em></span></td>\n              <td style="width:25%"><span>Rear door<br><em>ประตูด้านหลัง</em></span></td>\n              <td style="width:25%"><span>Left door<br><em>ประตูด้านซ้าย</em></span></td>\n              <td style="width:25%"><span>Right door<br><em>ประตูด้านขวา</em></span></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-st cargo-sign-table">\n          <tbody>\n            <tr>\n              <td style="width:70%">Released Shipment &amp; Seal by:<br><em>ผู้ทำการซีลและตรวจปล่อยสินค้าขึ้นรถออกจากโรงงานผู้ส่งสินค้า</em></td>\n              <td style="width:15%"><span>Date<br><em>(วันที่)</em></span></td>\n              <td style="width:15%"><span>Time<br><em>(เวลา)</em></span></td>\n            </tr>\n            <tr>\n              <td>Received by :<br><em>เจ้าหน้าที่ บริษัท เอ็กซ์พีดิเตอร์ส (ประเทศไทย) จำกัด รับมอบสินค้า ณ โรงงาน</em></td>\n              <td><span>Date<br><em>(วันที่)</em></span></td>\n              <td><span>Time<br><em>(เวลา)</em></span></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <div class="cargo-driver-info">\n          <strong>Driver Informations</strong>\n          <div>Start From/<em>ออกจาก</em><span class="dline"></span>Time/<em>เวลา</em><span class="dline short"></span>To/<em>ถึง</em><span class="dline"></span>Time/<em>เวลา</em><span class="dline short"></span></div>\n          <div>Start From/<em>ออกจาก</em><span class="dline"></span>Time/<em>เวลา</em><span class="dline short"></span>To/<em>ถึง</em><span class="dline"></span>Time/<em>เวลา</em><span class="dline short"></span></div>\n        </div>\n\n        <div class="cargo-security-wrap">\n          <div class="cargo-security-main">\n            <div class="cargo-security-top">\n              Container Security Checklist (7 Points Inspection)\n              &nbsp;&nbsp;&nbsp;${tick(data.leftSide)} Left Side\n              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${tick(data.floor)} Floor\n              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${tick(data.doorCheck)} Door - inside and outside\n            </div>\n            <div class="cargo-security-bot">\n              Note :&nbsp;&nbsp;&nbsp;${tick(data.frontWall)} Front Wall\n              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${tick(data.rightSide)} Right Side\n              &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;${tick(data.ceilingRoof)} Ceiling/Roof\n              &nbsp;&nbsp;&nbsp;&nbsp;${tick(data.outsideUnder)} Outside/Undercarriage\n            </div>\n          </div>\n          <div class="cargo-security-inspector">Inspected by :</div>\n        </div>\n\n        <table class="cargo-dt cargo-house-bottom">\n          <tbody>\n            ${formRows.map(row => {
@@ -1745,6 +1745,9 @@ function adminCargoData() {
         pickupLocation: $("#adminPickupLocation").value,
         driverName: $("#adminDriverName").value,
         vehiclePlate: $("#adminVehiclePlate").value,
+        vehicleType: $("#adminVehicleType")?.value || "",
+        flightNo: $("#adminFlightNo")?.value.trim() || "",
+        flightTime: $("#adminFlightTime")?.value || "",
         pieceCount: $("#adminPieceCount").value,
         packageType: $("#adminPackageType").value,
         destination: $("#adminDestination").value,
@@ -1783,6 +1786,7 @@ function applyAdminDriver(preserveInputs = false) {
     if (!driver) return;
     if (preserveInputs !== true || !$("#adminDriverName").value.trim()) $("#adminDriverName").value = driver.name || "";
     if (preserveInputs !== true || !$("#adminVehiclePlate").value.trim()) $("#adminVehiclePlate").value = driver.vehiclePlate || "";
+    if (preserveInputs !== true || !$("#adminVehicleType")?.value.trim()) fillAdminVehicleType(driver);
     updateAdminBatchSummary();
     renderCargoPreview();
 }
@@ -1803,6 +1807,53 @@ function updateAdminBatchSummary() {
     const extra = new Set(rows.map(row => row.driverId).filter(id => id && id !== $("#adminDriverSelect")?.value));
     const split = extra.size ? ` · แยกรถเพิ่ม ${extra.size} คัน` : "";
     el.innerHTML = `<strong>Assign batch</strong><span>${count} งาน / jobs -> ${escapeAttr(driver)} / ${escapeAttr(plate)} / ${dateLabel}${split}</span>`;
+}
+
+// Vehicle type for a plate: fleet directory first (imported from the SCD sheet),
+// then the driver's own record. Plates compare without spaces; a pair like
+// "69-0981+71-9905" also matches its head plate.
+function vehicleTypeForPlate(plate, driver = null) {
+    const key = value => String(value || "").replace(/\s+/g, "").toUpperCase();
+    const wanted = key(plate);
+    if (wanted) {
+        const head = wanted.split("+")[0];
+        const hit = (state.fleetPlates || []).find(v => key(v.plate) === wanted || key(v.primaryPlate || v.plate.split("+")[0]) === head);
+        if (hit?.vehicleType) return hit.vehicleType;
+    }
+    if (driver?.vehicleType) return driver.vehicleType;
+    const user = wanted ? driverUsers().find(u => key(u.vehiclePlate) === wanted) : null;
+    return user?.vehicleType || "";
+}
+
+function fillAdminVehicleType(driver = selectedAdminDriver()) {
+    const input = $("#adminVehicleType");
+    if (!input) return;
+    input.value = vehicleTypeForPlate($("#adminVehiclePlate")?.value, driver) || "";
+}
+
+// "Flight: TG642" + date/time under the logo on the Cargo Pickup Form, once the
+// job has a flight. Several Houses on one form list each flight once.
+function cargoFlightLabelTime(value) {
+    const text = String(value || "").trim();
+    if (!text) return "";
+    const local = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(text) ? text : toDateTimeInput(text);
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(local);
+    return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : "";
+}
+
+function cargoFlightBlock(data, rows = []) {
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
+    const flights = [];
+    const add = (no, time) => {
+        const flightNo = String(no || "").trim().toUpperCase();
+        if (!flightNo || flights.some(f => f.no === flightNo)) return;
+        flights.push({ no: flightNo, time: cargoFlightLabelTime(time) });
+    };
+    add(data.flightNo || data.flightNumber, data.flightTime);
+    (rows || []).forEach(row => add(row.flightNo || row.flightNumber, row.flightTime));
+    if (!flights.length) return "";
+    const shown = flights.slice(0, 3);
+    return `<div class="cargo-flight" style="margin-top:1.2mm;text-align:right;font-size:9pt;line-height:1.25;color:#111827">${shown.map(f => `<div><span style="font-size:7pt;color:#4b5563">Flight</span> <b style="font-size:10pt">${esc(f.no)}</b>${f.time ? `<br><span style="font-size:8pt">${esc(f.time)}</span>` : ""}</div>`).join("")}${flights.length > shown.length ? `<div style="font-size:7pt">+${flights.length - shown.length} flight</div>` : ""}</div>`;
 }
 
 function jobCargoData(job) {
@@ -1835,6 +1886,9 @@ function jobCargoData(job) {
         invoiceNo: (job.csInvoiceNo || job.invoiceNo),
         driverName: job.driverName,
         vehiclePlate: job.vehiclePlate,
+        vehicleType: job.vehicleType || vehicleTypeForPlate(job.vehiclePlate),
+        flightNo: job.flightNo || "",
+        flightTime: job.flightTime || "",
         pieceCount: job.pieceCount,
         packageType: job.packageType || "Carton",
         dest: job.destAirport || job.destinationCity || "",
@@ -2021,6 +2075,7 @@ function fillAdminFormFromJob(job) {
     $("#adminPickupLocation").value = job.pickupLocation || "";
     $("#adminDriverName").value = job.driverName || "";
     $("#adminVehiclePlate").value = job.vehiclePlate || "";
+    if ($("#adminVehicleType")) $("#adminVehicleType").value = job.vehicleType || vehicleTypeForPlate(job.vehiclePlate);
     if (job.driverId && $("#adminDriverSelect")) $("#adminDriverSelect").value = job.driverId;
     $("#adminPieceCount").value = job.pieceCount || "";
     $("#adminPickupItems").value = pickupItemsToText(job);
@@ -4121,7 +4176,8 @@ async function loadWizardFleetPlates() {
     if (![ "Admin", "Executive", "Team_Transport" ].includes(currentWebUser()?.role)) return;
     try {
         const data = await api("/api/fleet/directory", undefined, "GET");
-        state.fleetPlates = (data?.vehicles || []).filter(v => v.plate).map(v => ({ plate: v.plate, vehicleType: v.vehicleType || "" }));
+        state.fleetPlates = (data?.vehicles || []).filter(v => v.plate).map(v => ({ plate: v.plate, primaryPlate: v.primaryPlate || "", vehicleType: v.vehicleType || "" }));
+        if (!$("#adminVehicleType")?.value) fillAdminVehicleType();
         if (state.groupWizard?.open && state.groupWizard.step === 2) renderGroupWizard();
     } catch (error) {
         state.fleetPlates = null;
@@ -6898,6 +6954,7 @@ function cargoDataFromJobs(jobs, driver = null) {
             route: job.routeType || job.destination || "WH3",
             routeType: job.routeType || job.destination || "WH3",
             flightNo: job.flightNo || "",
+            flightTime: job.flightTime || "",
             carton: job.pieceCount || "",
             pickupDate: job.pickupDate || toDateInput(job.flightTime),
             booking: job.booking || job.bookingNo || "",
@@ -6914,6 +6971,7 @@ function cargoDataFromJobs(jobs, driver = null) {
         invoiceNo: first.invoiceNo || "",
         driverName: driver?.name || first.driverName || $("#adminDriverName")?.value || "",
         vehiclePlate: driver ? driver.vehiclePlate || "" : first.vehiclePlate || $("#adminVehiclePlate")?.value || "",
+        vehicleType: driver ? vehicleTypeForPlate(driver.vehiclePlate, driver) : first.vehicleType || vehicleTypeForPlate(first.vehiclePlate),
         pieceCount: jobs.reduce((sum, job) => sum + Number(job.pieceCount || 0), 0) || "",
         packageType: first.packageType || "Carton",
         dest: first.destAirport || first.destinationCity || first.flightNo || "",
@@ -7122,6 +7180,7 @@ function prepareAdminFormForJobs(jobs, driver = null) {
         $("#adminDriverSelect").value = driver.id;
         $("#adminDriverName").value = driver.name || "";
         $("#adminVehiclePlate").value = driver.vehiclePlate || "";
+        fillAdminVehicleType(driver);
     } else if (!$("#adminDriverName").value.trim()) {
         applyAdminDriver();
     }
@@ -7144,6 +7203,7 @@ function adminPayloadFromCurrentForm() {
             driverId: $("#adminDriverSelect").value,
             driverName: $("#adminDriverName").value.trim(),
             vehiclePlate: $("#adminVehiclePlate").value.trim(),
+            vehicleType: $("#adminVehicleType")?.value.trim() || "",
             pieceCount: $("#adminPieceCount").value,
             pickupItems: rows,
             invoiceNo: rows[0]?.invoiceNo || "",
@@ -7166,7 +7226,7 @@ function adminPayloadFromCurrentForm() {
 
 function adminSingleRowDriver(driverId) {
     const user = driverUsers().find(item => item.id === driverId);
-    return user ? { driverId: user.id, driverName: user.name || "", vehiclePlate: user.vehiclePlate || "" } : {};
+    return user ? { driverId: user.id, driverName: user.name || "", vehiclePlate: user.vehiclePlate || "", vehicleType: vehicleTypeForPlate(user.vehiclePlate, user) } : {};
 }
 
 async function issueAdminCargoFromCurrentForm() {
@@ -11014,7 +11074,8 @@ function bindEvents() {
             toast("เปิดประวัติใบ Cargo แล้ว");
         }
     }));
-    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
+    $("#adminVehiclePlate")?.addEventListener("change", () => { fillAdminVehicleType(); renderCargoPreview(); });
+    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
         $(`#${id}`).addEventListener("input", () => {
             if (id === "adminPickupDate") applyAdminPickupDateToRows();
             updateAdminBatchSummary();
