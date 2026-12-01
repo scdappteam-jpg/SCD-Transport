@@ -9537,6 +9537,105 @@ function renderImportChanges() {
     $$("#importChangeList, #adminImportChangeList").forEach(el => el.innerHTML = html);
 }
 
+// AOT queue (Terminal -> AOT tab). The booking itself is made in AOT's own
+// system; these buttons record it here. The form fills the vehicle from the job
+// (type from the fleet list) and offers the other Houses on the same vehicle so
+// one booking covers the whole truck.
+function aotBlockReason(job) {
+    if (!job) return "ไม่พบ House";
+    if (job.aotApprovedAt) return "อนุมัติคิวแล้ว";
+    if (!(job.eiApproved || job.eiApprovedAt)) return "รอ EI อนุมัติ";
+    if (!job.wh3PreDispatchReady) return "เอกสาร WH3 ยังไม่ครบ";
+    return "";
+}
+
+function aotSameVehicleJobs(job) {
+    if (!job) return [];
+    const key = value => String(value || "").replace(/\s+/g, "").toUpperCase();
+    const group = Array.isArray(job.cargoTransferGroup) && job.cargoTransferGroup.length > 1 ? new Set(job.cargoTransferGroup.map(normalizeHouseBarcode)) : null;
+    const plate = key(job.vehiclePlate);
+    const day = String(job.pickupDate || "").slice(0, 10);
+    const done = [ "Closed", "Delivered", "Cancelled", "Billed" ];
+    return (state.dashboard?.jobs || []).filter(other => other.houseNumber !== job.houseNumber && !done.includes(other.status) && !other.aotApprovedAt && (
+        group ? group.has(other.houseNumber) : Boolean(plate && day && key(other.vehiclePlate) === plate && String(other.pickupDate || "").slice(0, 10) === day)
+    )).slice(0, 40);
+}
+
+function refreshAotSection(job) {
+    const fill = (id, value) => {
+        const input = $("#" + id);
+        if (!input || !value || (input.value.trim() && !input.dataset.auto)) return;
+        input.value = value;
+        input.dataset.auto = "1";
+    };
+    if (job) {
+        if (!state.fleetPlates && typeof loadWizardFleetPlates === "function") loadWizardFleetPlates();
+        fill("aotVehiclePlate", job.vehiclePlate);
+        fill("aotDriverName", job.driverName);
+        fill("aotVehicleType", job.vehicleType || vehicleTypeForPlate(job.vehiclePlate));
+        fill("aotQueueNo", job.aotQueueNo);
+        const terminal = $("#terminalDestination");
+        const dest = job.terminalDestination || job.destination;
+        if (terminal && [ "TG", "TGINT", "BFS" ].includes(dest) && !terminal.dataset.touched) terminal.value = dest;
+    }
+    const link = $("#aotQueueLink");
+    if (link) {
+        const url = String(window.SCD_AOT_QUEUE_URL || "");
+        link.hidden = !/^https:\/\//.test(url);
+        if (!link.hidden) link.href = url;
+    }
+    const status = $("#aotStatusInfo");
+    if (status) {
+        const reason = job ? aotBlockReason(job) : "";
+        const queue = job?.aotQueueNo ? "คิว " + job.aotQueueNo : "";
+        status.innerHTML = !job ? "" : job.aotApprovedAt ? `<strong>อนุมัติคิวแล้ว</strong><span>${safeHtml(queue)}</span>`
+            : job.aotBookedAt ? `<strong>จองคิวแล้ว รออนุมัติ</strong><span>${safeHtml(queue || "ยังไม่ได้ใส่เลขคิว AOT")}</span>`
+            : reason ? `<strong>ยังจองไม่ได้</strong><span>${safeHtml(reason)}</span>` : `<strong>พร้อมจองคิว</strong><span>จองในระบบ AOT แล้วกด “จองคิวรถ” เพื่อบันทึก</span>`;
+    }
+    const list = $("#aotBatchList");
+    if (!list) return;
+    const others = aotSameVehicleJobs(job);
+    list.hidden = !others.length;
+    list.innerHTML = others.length ? `<strong>House อื่นบนรถคันเดียวกัน</strong>${others.map(other => {
+        const reason = aotBlockReason(other);
+        const booked = other.aotBookedAt ? " · จองแล้ว" : "";
+        return `<label${reason ? ' class="is-blocked"' : ""}><input type="checkbox" value="${safeHtml(other.houseNumber)}"${reason ? " disabled" : " checked"}> ${safeHtml(other.houseNumber)} <small>${safeHtml(other.customerName || "")}${booked}${reason ? " · " + safeHtml(reason) : ""}</small></label>`;
+    }).join("")}<small id="aotBatchSummary"></small>` : "";
+    updateAotBatchSummary();
+}
+
+function updateAotBatchSummary() {
+    const out = $("#aotBatchSummary");
+    if (!out) return;
+    const n = $$("#aotBatchList input:checked").length;
+    out.textContent = n ? `จะบันทึกพร้อมกัน ${n + 1} House` : "";
+}
+
+async function submitAotBooking(approved) {
+    const main = normalizeHouseBarcode($("#terminalHouse").value);
+    if (!main) throw new Error("เลือกหรือสแกน House ก่อน");
+    const houses = [ main, ...$$("#aotBatchList input:checked").map(box => box.value) ];
+    const body = {
+        terminalDestination: $("#terminalDestination").value,
+        vehiclePlate: $("#aotVehiclePlate").value.trim(),
+        driverName: $("#aotDriverName").value.trim(),
+        vehicleModel: $("#aotVehicleModel").value.trim(),
+        vehicleType: $("#aotVehicleType").value.trim(),
+        aotQueueNo: $("#aotQueueNo")?.value.trim() || "",
+        approved
+    };
+    const failed = [];
+    for (const houseNumber of houses) {
+        try { await api("/api/outbound/aot-booking", { ...body, houseNumber }); }
+        catch (error) { failed.push(`${houseNumber}: ${error.message}`); }
+    }
+    refreshAotSection(findExactJob(main));
+    const ok = houses.length - failed.length;
+    const verb = approved ? "อนุมัติคิว" : "จองคิวรถ";
+    if (failed.length && !ok) throw new Error(`${verb}ไม่สำเร็จ — ${failed.join(" · ")}`);
+    toast(failed.length ? `${verb}แล้ว ${ok} House · ไม่สำเร็จ ${failed.length}: ${failed.join(" · ")}` : `${verb}แล้ว ${ok} House`);
+}
+
 function updateTerminalRequirements() {
     const input = $("#lithiumDoc");
     if (!input) return;
@@ -9554,6 +9653,7 @@ function updateTerminalRequirements() {
     if (info) {
         info.innerHTML = job ? `<strong>${job.houseNumber} / ${job.status}</strong><span>Flight ${job.flightNo || "-"} · ${job.redFlag ? "เสี่ยงเกิน 4 ชั่วโมง" : "อยู่ในเวลา"}</span>` : `<strong>ไม่พบ House</strong><span>กรุณากรอกหรือยิงบาร์โค้ดให้ถูกต้อง</span>`;
     }
+    refreshAotSection(job);
     const locationInfo = $("#outboundLocationInfo");
     if (locationInfo) {
         locationInfo.innerHTML = job ? `<strong>Location: ${job.locationId || "ยังไม่มีพิกัด"}</strong><span>${job.outboundFoundAt ? "สแกนเจอป้ายแล้ว" : "ไปที่ Location แล้วสแกนยืนยันก่อน Pick"}</span>` : `<strong>Location: -</strong><span>เลือก House ก่อน</span>`;
@@ -11457,32 +11557,15 @@ function bindEvents() {
         });
         toast("EI approve แล้ว / EI approved");
     }));
-    $("#aotBookingBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
-        await api("/api/outbound/aot-booking", {
-            houseNumber: normalizeHouseBarcode($("#terminalHouse").value),
-            userId: "u_admin_01",
-            terminalDestination: $("#terminalDestination").value,
-            vehiclePlate: $("#aotVehiclePlate").value.trim(),
-            driverName: $("#aotDriverName").value.trim(),
-            vehicleModel: $("#aotVehicleModel").value.trim(),
-            vehicleType: $("#aotVehicleType").value.trim(),
-            approved: false
-        });
-        toast("จองคิวรถแล้ว / Queue booked");
-    }));
-    $("#aotApproveBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
-        await api("/api/outbound/aot-booking", {
-            houseNumber: normalizeHouseBarcode($("#terminalHouse").value),
-            userId: "u_admin_01",
-            terminalDestination: $("#terminalDestination").value,
-            vehiclePlate: $("#aotVehiclePlate").value.trim(),
-            driverName: $("#aotDriverName").value.trim(),
-            vehicleModel: $("#aotVehicleModel").value.trim(),
-            vehicleType: $("#aotVehicleType").value.trim(),
-            approved: true
-        });
-        toast("อนุมัติคิวแล้ว / Queue approved");
-    }));
+    $("#aotBookingBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(false)));
+    $("#aotApproveBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(true)));
+    $("#aotBatchList")?.addEventListener("change", updateAotBatchSummary);
+    $("#terminalDestination")?.addEventListener("change", event => { event.currentTarget.dataset.touched = "1"; });
+    for (const id of [ "aotVehiclePlate", "aotDriverName", "aotVehicleType", "aotQueueNo" ]) $("#" + id)?.addEventListener("input", event => { delete event.currentTarget.dataset.auto; });
+    $("#aotVehiclePlate")?.addEventListener("change", () => {
+        const type = $("#aotVehicleType");
+        if (type && (!type.value.trim() || type.dataset.auto)) { type.value = vehicleTypeForPlate($("#aotVehiclePlate").value); type.dataset.auto = "1"; }
+    });
     for (const [selector, phase, message] of [["#wh3LoadStartBtn", "wh3-load-start", "บันทึกเริ่มโหลด WH3 แล้ว"], ["#terminalQueueReceivedBtn", "queue", "บันทึกรับคิว Terminal แล้ว"]]) {
         $(selector)?.addEventListener("click", event => runAction(event.currentTarget, async () => {
             await api("/api/outbound/load-bay", { houseNumber: normalizeHouseBarcode($("#terminalHouse").value), phase });

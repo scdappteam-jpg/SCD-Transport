@@ -35,7 +35,9 @@ function config(env = process.env) {
 function script(env = process.env) {
     const { url, attribution, maxZoom } = config(env);
     const json = JSON.stringify({ url, attribution, maxZoom }).replace(/</g, "\\u003c");
-    return `window.SCD_MAP_TILES=${json};\n`;
+    // AOT_QUEUE_URL: the AOT truck-queue booking site, opened from Terminal -> AOT.
+    const aot = /^https:\/\/[^\s"'<>\\]+$/.test(String(env.AOT_QUEUE_URL || "").trim()) ? String(env.AOT_QUEUE_URL).trim().slice(0, 500) : "";
+    return `window.SCD_MAP_TILES=${json};\nwindow.SCD_AOT_QUEUE_URL=${JSON.stringify(aot).replace(/</g, "\\u003c")};\n`;
 }
 
 module.exports = { config, script, OSM_URL, OSM_ATTRIBUTION };
