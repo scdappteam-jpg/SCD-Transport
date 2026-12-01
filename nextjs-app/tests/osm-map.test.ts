@@ -34,10 +34,13 @@ test('Leaflet is self-hosted and loaded before osm-map.js and the page scripts',
 });
 
 test('all four maps draw on OpenStreetMap with a fallback',()=>{
-    assert.equal((app.match(/window\.OsmMap\?\.show\(map,/g)||[]).length,2); // dashboard, fleet
+    assert.equal((app.match(/window\.OsmMap\?\.show\(map,/g)||[]).length,5); // dashboard + fleet, and 3 empty states
     assert.match(app,/osm\.show\(map, \{ points: points\.map/); // attendance operations map
     assert.match(mobile,/window\.OsmMap\?\.show\(map,/);
-    assert.equal((app.match(/window\.OsmMap\?\.clear\(map\)/g)||[]).length,3);
+    // empty states keep the street map and put the message on top
+    assert.equal((app.match(/window\.OsmMap\?\.show\(map, \{ overlayHtml: emptyHtml, overlayCenter: true \}\)\) map\.innerHTML = emptyHtml;/g)||[]).length,3);
+    assert.match(mobile,/window\.OsmMap\?\.show\(map, \{ overlayHtml: emptyHtml, overlayCenter: true \}\)\) map\.innerHTML = emptyHtml;/);
+    assert.ok(!/OsmMap\?\.clear\(map\)/.test(app+mobile));
 });
 
 test('service worker leaves map tiles to the network',()=>{

@@ -10,7 +10,9 @@
  *   lines:  [{ points: [[lat, lon], ...], color?, dash? }]
  * The view fits the points the first time and whenever the set of points
  * changes; a refresh with the same people keeps the user's zoom and pan.
- * OsmMap.clear(el) removes the map before el shows an empty state.
+ * With no points the map shows the streets around WH3; pass overlayCenter:true
+ * to put the empty-state message in a card in the middle of the map.
+ * OsmMap.clear(el) removes the map before el shows a non-map view.
  * OsmMap.url(lat, lon) is the "open map" link (openstreetmap.org).
  * Tiles come from window.SCD_MAP_TILES ({ url, attribution, maxZoom }, set by
  * /api/map-config.js from the server's MAP_TILE_* settings); without it, the
@@ -49,7 +51,7 @@
         if (!s.host.clientWidth || !s.host.clientHeight) { s.pendingFit = true; return; }
         s.pendingFit = false;
         const pts = s.fitPoints;
-        if (!pts.length) s.map.setView(DEFAULT_CENTER, 11);
+        if (!pts.length) s.map.setView(DEFAULT_CENTER, 13);
         else if (pts.length === 1) s.map.setView([ pts[0].lat, pts[0].lon ], 16);
         else s.map.fitBounds(L.latLngBounds(pts.map(p => [ p.lat, p.lon ])), { padding: [ 48, 48 ], maxZoom: Math.min(17, s.map.getMaxZoom()) });
     }
@@ -82,13 +84,14 @@
         return s;
     }
 
-    function show(el, { points = [], lines = [], overlayHtml = "" } = {}) {
+    function show(el, { points = [], lines = [], overlayHtml = "", overlayCenter = false } = {}) {
         if (!el || !available()) return false;
         const L = root.L;
         let s = maps.get(el);
         if (!s || !el.contains(s.host)) s = create(el);
         s.overlay.innerHTML = overlayHtml;
         s.overlay.hidden = !overlayHtml;
+        s.overlay.classList.toggle("osm-map-overlay-center", Boolean(overlayCenter));
         s.map.invalidateSize();
         const valid = points.filter(finite);
         const key = valid.map(p => p.key || `${p.lat},${p.lon}`).sort().join("|");

@@ -1182,3 +1182,8 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 .leaflet-container a.fleet-demo-pin{color:#fff}
 .osm-pin .fo-map-pin span,.osm-pin .att-map-marker span{white-space:nowrap;font-size:10px!important}
 .leaflet-control-attribution,.leaflet-control-attribution a,.leaflet-control-attribution span{font-size:10px!important;line-height:1.4!important;min-height:0!important}
+
+/* Empty map: streets around WH3 with the message in a card */
+.osm-map-overlay.osm-map-overlay-center{left:50%;top:50%;transform:translate(-50%,-50%);max-width:min(88%,460px);width:max-content;text-align:center;background:rgba(255,255,255,.94);border:1px solid #dbe3ee;border-radius:12px;padding:12px 16px;box-shadow:0 6px 20px rgba(15,23,42,.14)}
+.osm-map-overlay.osm-map-overlay-center>*{inset:auto!important;transform:none!important;min-height:0!important;height:auto!important;width:auto!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;display:grid;gap:4px;color:#334155}
+.osm-map-overlay.osm-map-overlay-center strong{color:#0f172a}

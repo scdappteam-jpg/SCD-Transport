@@ -3533,8 +3533,8 @@ async function renderMMap(force) {
     const sub = $("#foMapListSub");
     if (sub) sub.textContent = `${points.length} จุด · ${records.length} คน`;
     if (!points.length) {
-        window.OsmMap?.clear(map);
-        map.innerHTML = `<div class="fo-empty" style="padding:40px 16px"><strong>ยังไม่มีพิกัดวันนี้</strong><br><small>เช็คอินเพื่อบันทึกจุดเริ่มต้น</small></div>`;
+        const emptyHtml = `<div class="fo-empty" style="padding:40px 16px"><strong>ยังไม่มีพิกัดวันนี้</strong><br><small>เช็คอินเพื่อบันทึกจุดเริ่มต้น</small></div>`;
+        if (!window.OsmMap?.show(map, { overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
         if (list) list.innerHTML = "";
         return;
     }
