@@ -6846,6 +6846,7 @@ function renderWhLog(log) {
     }
     const actionLabel = {
         assign: "จัดเก็บ",
+        move: "ย้าย",
         release: "ปล่อย",
         zone_create: "สร้างโซน",
         zone_update: "แก้ไขโซน"
@@ -12267,6 +12268,10 @@ function bindEvents() {
     $("#lpRefreshBtn")?.addEventListener("click", renderLoadPlan);
     $("#ctfPrintBtn")?.addEventListener("click", printCargoTransferForm);
     $("#ctfWeightSlipBtn")?.addEventListener("click", printWeightSlips);
+    $("#lpCargoTransferBtn")?.addEventListener("click", () => {
+        if (!(state.loadPlan?.rows || []).length) return toast("ยังไม่มีงานใน Load Plan รอบนี้ — Import CSV หรือเลือกรอบอื่นก่อน");
+        openCargoTransferModal();
+    });
     $("#lpFileInput")?.addEventListener("change", e => {
         handleObLpFile(e.target.files[0]);
         e.target.value = "";

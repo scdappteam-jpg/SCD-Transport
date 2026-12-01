@@ -88,7 +88,7 @@ async function placementRoute(db:any,path:string,payload:any) {
  const start=src.indexOf('    if (req.method === "POST" && pathname === "'+path+'")');
  const next=src.indexOf('    if (req.method === "POST"',start+12);const block=src.slice(start,next);
  let writes=0;quality.enforceMovement(db,path,payload);
- const ctx=vm.createContext({req:{method:'POST'},res:{},pathname:path,db,warehouseInbound:inbound,parseBody:async()=>payload,requireSessionRole:()=>({id:'SIT-WH',role:'WH_Staff'}),findJob:(d:any,h:string)=>d.jobs.find((j:any)=>j.houseNumber===h),warehouseMapLocations:(d:any)=>d.warehouseMap.locations,nowIso:()=>at,normalizeJob:(j:any)=>j,writeDb:()=>{writes++;},logActivity:()=>{},sendJson:(_r:any,status:number,body:any)=>({status,body})});
+ const ctx=vm.createContext({req:{method:'POST'},res:{},pathname:path,db,warehouseInbound:inbound,parseBody:async()=>payload,requireSessionRole:()=>({id:'SIT-WH',role:'WH_Staff'}),whLog:()=>{},findJob:(d:any,h:string)=>d.jobs.find((j:any)=>j.houseNumber===h),warehouseMapLocations:(d:any)=>d.warehouseMap.locations,nowIso:()=>at,normalizeJob:(j:any)=>j,writeDb:()=>{writes++;},logActivity:()=>{},sendJson:(_r:any,status:number,body:any)=>({status,body})});
  const result=await vm.runInContext('(async()=>{'+block+'})()',ctx);return {result,writes};
 }
 test('G07 SIT actual handlers: configured Flexible permits shared capacity, Fixed/overflow reject without mutation',async()=>{
