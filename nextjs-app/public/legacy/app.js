@@ -2425,6 +2425,11 @@ function renderCtRisk() {
     box.innerHTML = risks.length ? risks.map(j => `\n    <button type="button" class="ct-risk-item" onclick="openJobQuickView('${safeHtml(j.houseNumber)}')">\n      <b>${safeHtml(j.houseNumber)}</b>\n      <span>${safeHtml(j.customerName || "-")}</span>\n      <em>${j.redFlag ? typeof j.hoursToFlight === "number" ? `เหลือ ${j.hoursToFlight.toFixed(1)} ชม.` : "เสี่ยงตกไฟลท์" : statusLabelTh(j.status)}</em>\n    </button>`).join("") : `<div class="empty-state compact">✓ ไม่มีงานเสี่ยง</div>`;
 }
 
+// "Open map" links go to OpenStreetMap (same map as the pages show).
+function mapLinkUrl(lat, lon) {
+    return window.OsmMap ? window.OsmMap.url(lat, lon) : `https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=17/${Number(lat)}/${Number(lon)}`;
+}
+
 async function renderDashAttendance() {
     const map = document.getElementById("dashAttMap");
     const list = document.getElementById("dashAttList");
@@ -2453,9 +2458,14 @@ async function renderDashAttendance() {
     const listSub = document.getElementById("dashAttListSub");
     const workingCount = records.filter(r => !r.checkOutTime).length;
     if (listSub) listSub.textContent = `${workingCount} คนกำลังทำงาน · ${records.length - workingCount} ออกแล้ว`;
+    const dashPin = (p, pos) => {
+        const initials = (p.record.userName || "?").split(/\s+/).map(x => x[0]).join("").slice(0, 2).toUpperCase();
+        return `<button class="att-map-marker ${p.type === "out" ? "end" : "start"}" style="left:${pos.x};top:${pos.y}"\n        title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}"\n        onclick="window.open('${mapLinkUrl(p.lat, p.lon)}','_blank')">\n        <span>${p.type === "out" ? "OUT" : initials}</span></button>`;
+    };
     if (!points.length) {
+        window.OsmMap?.clear(map);
         map.innerHTML = `<div class="att-map-empty"><strong>ยังไม่มีพิกัดวันนี้</strong><span>จุดเช็คอิน/เอาต์จะแสดงที่นี่ทันที</span></div>`;
-    } else {
+    } else if (!window.OsmMap?.show(map, { points: points.map(p => ({ lat: p.lat, lon: p.lon, key: `${p.record.userId}:${p.type}`, html: dashPin(p, { x: "0", y: "0" }) })) })) {
         const minLat = Math.min(...points.map(p => p.lat)), maxLat = Math.max(...points.map(p => p.lat));
         const minLon = Math.min(...points.map(p => p.lon)), maxLon = Math.max(...points.map(p => p.lon));
         const latSpan = Math.max(5e-4, maxLat - minLat), lonSpan = Math.max(5e-4, maxLon - minLon);
@@ -2465,8 +2475,7 @@ async function renderDashAttendance() {
         });
         map.innerHTML = `<div class="att-map-grid-bg"></div>` + points.map(p => {
             const pos = project(p);
-            const initials = (p.record.userName || "?").split(/\s+/).map(x => x[0]).join("").slice(0, 2).toUpperCase();
-            return `<button class="att-map-marker ${p.type === "out" ? "end" : "start"}" style="left:${pos.x.toFixed(1)}%;top:${pos.y.toFixed(1)}%"\n        title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}"\n        onclick="window.open('https://maps.google.com/?q=${p.lat},${p.lon}','_blank')">\n        <span>${p.type === "out" ? "OUT" : initials}</span></button>`;
+            return dashPin(p, { x: `${pos.x.toFixed(1)}%`, y: `${pos.y.toFixed(1)}%` });
         }).join("");
     }
     list.innerHTML = records.length ? records.slice(0, 8).map(r => `\n    <div class="ct-att-row">\n      <span class="ct-att-dot ${r.checkOutTime ? "out" : "on"}"></span>\n      <b>${escHtml(r.userName || "-")}</b>\n      <span>${attTimeShort(r.checkInTime)} → ${r.checkOutTime ? attTimeShort(r.checkOutTime) : "ทำงานอยู่"}</span>\n      <em>${attDurationLabel(r)}</em>\n    </div>`).join("") : `<div class="empty-state compact">ยังไม่มีการเช็คอินวันนี้</div>`;
@@ -2911,7 +2920,7 @@ function fleetDemoNumber(value) {
 function fleetDemoMapUrl(vehicle) {
     const lat = fleetDemoNumber(vehicle.latitude);
     const lng = fleetDemoNumber(vehicle.longitude);
-    return lat === null || lng === null ? "" : `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
+    return lat === null || lng === null ? "" : mapLinkUrl(lat, lng);
 }
 
 function renderFleetDemoContent() {
@@ -2932,7 +2941,13 @@ function renderFleetDemoContent() {
     }).join("") : `<p class="fleet-demo-empty">ยังไม่มีข้อมูลรถ — ตรวจสอบการตั้งค่า Cartrack แล้วกดรีเฟรช</p>`;
     const points = located.map(vehicle => ({ vehicle, lat: fleetDemoNumber(vehicle.latitude), lng: fleetDemoNumber(vehicle.longitude) }));
     if (!points.length) {
+        window.OsmMap?.clear(map);
         map.innerHTML = `<p>${vehicles.length ? "Cartrack ส่งข้อมูลรถมาแล้ว แต่ไม่มีพิกัดที่ระบบอ่านได้" : "กด “รีเฟรชตำแหน่ง” เพื่ออ่าน Cartrack API"}</p>`;
+        return;
+    }
+    const fleetPin = (point, left, top) => `<a class="fleet-demo-pin" style="left:${left};top:${top}" href="${fleetDemoMapUrl(point.vehicle)}" target="_blank" rel="noopener" title="${safeHtml(point.vehicle.label)}"><i data-lucide="truck"></i><span>${safeHtml(point.vehicle.label)}</span></a>`;
+    if (window.OsmMap?.show(map, { points: points.map(point => ({ lat: point.lat, lon: point.lng, key: String(point.vehicle.label || point.vehicle.id || ""), html: fleetPin(point, "0", "0") })), overlayHtml: '<div class="fleet-demo-map-label">ตำแหน่งรถจาก Cartrack · คลิกรถเพื่อเปิดแผนที่</div>' })) {
+        initializeIcons();
         return;
     }
     const latitudes = points.map(point => point.lat);
@@ -2941,10 +2956,10 @@ function renderFleetDemoContent() {
     const minLng = Math.min(...longitudes);
     const latRange = Math.max(...latitudes) - minLat || .02;
     const lngRange = Math.max(...longitudes) - minLng || .02;
-    map.innerHTML = `<div class="fleet-demo-map-label">พิกัดจริง · คลิกจุดเพื่อเปิด Google Maps</div>${points.map(point => {
+    map.innerHTML = `<div class="fleet-demo-map-label">พิกัดจริง · คลิกจุดเพื่อเปิดแผนที่</div>${points.map(point => {
         const left = 12 + (point.lng - minLng) / lngRange * 76;
         const top = 84 - (point.lat - minLat) / latRange * 68;
-        return `<a class="fleet-demo-pin" style="left:${left}%;top:${top}%" href="${fleetDemoMapUrl(point.vehicle)}" target="_blank" rel="noopener" title="${safeHtml(point.vehicle.label)}"><i data-lucide="truck"></i><span>${safeHtml(point.vehicle.label)}</span></a>`;
+        return fleetPin(point, `${left}%`, `${top}%`);
     }).join("")}`;
     initializeIcons();
 }
@@ -13549,7 +13564,7 @@ function showAttMapPerson(userId, pointType = "live") {
         <span>${escHtml(record.userNickname ? `ชื่อเล่น ${record.userNickname} · ` : "")}${escHtml(record.userCode || record.userId || "")} · ${escHtml(record.userPosition || record.role || "")}</span>
         <small>${escHtml(point.label)} ${attTimeShort(point.time)} · ${attLocationAgeLabel(point.time)}${escHtml(accuracy)}</small>
       </div>
-      <a href="https://maps.google.com/?q=${point.lat},${point.lon}" target="_blank" rel="noopener">เปิด Google Maps</a>
+      <a href="${mapLinkUrl(point.lat, point.lon)}" target="_blank" rel="noopener">เปิดแผนที่</a>
       <button type="button" aria-label="ปิดรายละเอียด" onclick="this.parentElement.hidden=true">×</button>`;
 }
 
@@ -13574,6 +13589,7 @@ function renderAttOperations() {
     if (mapSummary) mapSummary.textContent = `${liveCount} กำลังแชร์ · ${records.length} คน`;
     if (timelineSummary) timelineSummary.textContent = `${untaggedCount} ยังไม่ผูกงาน`;
     if (!points.length) {
+        window.OsmMap?.clear(map);
         map.innerHTML = attDash.mapSearch ? `\n      <div class="att-map-empty">\n        <strong>ไม่พบพนักงานที่ค้นหาบนแผนที่</strong>\n        <span>ลองค้นหาด้วยชื่อ ชื่อเล่น หรือรหัสพนักงาน</span>\n      </div>` : `\n      <div class="att-map-empty">\n        <strong>ยังไม่มีพิกัดเช็คอินวันนี้</strong>\n        <span>เมื่อพนักงานเช็คอิน/เช็คเอาต์จาก Mobile ระบบจะแสดงจุดเริ่มต้นและสิ้นสุดที่นี่</span>\n      </div>`;
     } else {
         const minLat = Math.min(...points.map(p => p.lat));
@@ -13586,13 +13602,14 @@ function renderAttOperations() {
             x: 10 + (p.lon - minLon) / lonSpan * 80,
             y: 88 - (p.lat - minLat) / latSpan * 76
         });
+        const osm = window.OsmMap?.available() ? window.OsmMap : null;
         const routes = records.filter(r => hasAttPoint(r, "in") && (hasAttPoint(r, "out") || hasAttPoint(r, "live"))).map(r => {
             const a = project(attPoint(r, "in"));
             const b = project(attPoint(r, hasAttPoint(r, "out") ? "out" : "live"));
             return `<line x1="${a.x.toFixed(2)}%" y1="${a.y.toFixed(2)}%" x2="${b.x.toFixed(2)}%" y2="${b.y.toFixed(2)}%" />`;
         }).join("");
-        const markers = points.map(p => {
-            const pos = project(p);
+        const markerList = points.map(p => {
+            const pos = osm ? { x: 0, y: 0 } : project(p);
             const group = attAssignedGroupForRecord(p.record);
             const stale = p.type === "live" && Date.now() - Date.parse(p.time || "") > 10 * 60 * 1000;
             const selected = p.record.userId === attDash.mapSelectedUserId;
@@ -13601,21 +13618,30 @@ function renderAttOperations() {
             const accuracy = p.accuracyMeters === null ? "" : ` · ±${Math.round(p.accuracyMeters)} ม.`;
             const face = p.record.photoUrl ? `<img src="${escHtml(p.record.photoUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escHtml(p.type === "out" ? "OUT" : initials)}'">` : escHtml(p.type === "out" ? "OUT" : initials);
             return `<button class="att-map-marker ${cls}" data-att-user-id="${escHtml(p.record.userId)}" data-att-point-type="${p.type}" style="left:${pos.x.toFixed(2)}%;top:${pos.y.toFixed(2)}%" title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}${accuracy} — คลิกดูรายละเอียด">\n        <span>${face}</span>\n      </button>`;
-        }).join("");
-        map.innerHTML = `\n      <div class="att-map-grid-bg"></div>\n      <svg class="att-map-routes" aria-hidden="true">${routes}</svg>\n      ${markers}\n      <div class="att-map-location-badge">\n        <strong>SCD Operations</strong>\n        <span>Live attendance points · start/end</span>\n      </div>`;
+        });
+        const markers = markerList.join("");
+        const badge = `<div class="att-map-location-badge">\n        <strong>SCD Operations</strong>\n        <span>Live attendance points · start/end</span>\n      </div>`;
+        if (osm) {
+            const lines = records.filter(r => hasAttPoint(r, "in") && (hasAttPoint(r, "out") || hasAttPoint(r, "live"))).map(r => {
+                const a = attPoint(r, "in");
+                const b = attPoint(r, hasAttPoint(r, "out") ? "out" : "live");
+                return { points: [ [ a.lat, a.lon ], [ b.lat, b.lon ] ], color: hasAttPoint(r, "out") ? "#1d4ed8" : "#10b981", dash: hasAttPoint(r, "out") ? null : "6 6" };
+            });
+            osm.show(map, { points: points.map((p, i) => ({ lat: p.lat, lon: p.lon, key: `${p.record.userId}:${p.type}`, html: markerList[i], z: p.type === "live" ? 500 : p.record.userId === attDash.mapSelectedUserId ? 800 : 0 })), lines, overlayHtml: badge });
+        } else map.innerHTML = `\n      <div class="att-map-grid-bg"></div>\n      <svg class="att-map-routes" aria-hidden="true">${routes}</svg>\n      ${markers}\n      ${badge}`;
         map.querySelectorAll(".att-map-marker[data-att-user-id]").forEach(marker => marker.addEventListener("click", () => showAttMapPerson(marker.dataset.attUserId, marker.dataset.attPointType)));
     }
     list.innerHTML = records.length ? records.map(record => {
         const group = attAssignedGroupForRecord(record);
         const hasIn = hasAttPoint(record, "in");
         const hasOut = hasAttPoint(record, "out");
-        return `\n      <article class="att-startend-item ${group ? "" : "untagged"}">\n        <div class="att-se-dotline">\n          <span class="att-se-dot start"></span>\n          <span class="att-se-line ${hasOut ? "complete" : ""}"></span>\n          <span class="att-se-dot ${hasOut ? "end" : "pending"}"></span>\n        </div>\n        <div class="att-se-main">\n          <div class="att-se-head">\n            <strong>${escHtml(record.userName || "-")}</strong>\n            <span class="att-se-badge ${group ? "tagged" : "untagged"}">${group ? escHtml(group.name) : "ยังไม่ผูกกลุ่มงาน"}</span>\n          </div>\n          <div class="att-se-meta">\n            <span>เริ่ม ${attTimeShort(record.checkInTime)}${hasIn ? ` · <a class="att-gps-link" href="https://maps.google.com/?q=${Number(record.checkInLat)},${Number(record.checkInLon)}" target="_blank" rel="noopener">${Number(record.checkInLat).toFixed(4)}, ${Number(record.checkInLon).toFixed(4)}</a>` : " · ไม่มี GPS"}</span>\n            <span>สิ้นสุด ${record.checkOutTime ? attTimeShort(record.checkOutTime) : "ยังทำงานอยู่"}${hasOut ? ` · <a class="att-gps-link" href="https://maps.google.com/?q=${Number(record.checkOutLat)},${Number(record.checkOutLon)}" target="_blank" rel="noopener">${Number(record.checkOutLat).toFixed(4)}, ${Number(record.checkOutLon).toFixed(4)}</a>` : ""}</span>\n          </div>\n          <div class="att-se-foot">\n            <span>${escHtml(record.zone || "ไม่ระบุโซน")} · ${escHtml(record.jobType || "ไม่ระบุประเภทงาน")}</span>\n            <b>${attDurationLabel(record)}</b>\n          </div>\n        </div>\n      </article>`;
+        return `\n      <article class="att-startend-item ${group ? "" : "untagged"}">\n        <div class="att-se-dotline">\n          <span class="att-se-dot start"></span>\n          <span class="att-se-line ${hasOut ? "complete" : ""}"></span>\n          <span class="att-se-dot ${hasOut ? "end" : "pending"}"></span>\n        </div>\n        <div class="att-se-main">\n          <div class="att-se-head">\n            <strong>${escHtml(record.userName || "-")}</strong>\n            <span class="att-se-badge ${group ? "tagged" : "untagged"}">${group ? escHtml(group.name) : "ยังไม่ผูกกลุ่มงาน"}</span>\n          </div>\n          <div class="att-se-meta">\n            <span>เริ่ม ${attTimeShort(record.checkInTime)}${hasIn ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkInLat), Number(record.checkInLon))}" target="_blank" rel="noopener">${Number(record.checkInLat).toFixed(4)}, ${Number(record.checkInLon).toFixed(4)}</a>` : " · ไม่มี GPS"}</span>\n            <span>สิ้นสุด ${record.checkOutTime ? attTimeShort(record.checkOutTime) : "ยังทำงานอยู่"}${hasOut ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkOutLat), Number(record.checkOutLon))}" target="_blank" rel="noopener">${Number(record.checkOutLat).toFixed(4)}, ${Number(record.checkOutLon).toFixed(4)}</a>` : ""}</span>\n          </div>\n          <div class="att-se-foot">\n            <span>${escHtml(record.zone || "ไม่ระบุโซน")} · ${escHtml(record.jobType || "ไม่ระบุประเภทงาน")}</span>\n            <b>${attDurationLabel(record)}</b>\n          </div>\n        </div>\n      </article>`;
     }).join("") : `\n    <div class="att-empty-board compact">\n      <div style="font-weight:700">ยังไม่มีประวัติเข้างานวันนี้</div>\n      <div style="font-size:12px;color:var(--muted)">เมื่อพนักงานเช็คอินจาก Mobile จะเห็นเวลาเริ่ม-สิ้นสุดทันที แม้ยังไม่ได้ลากเข้ากลุ่มงาน</div>\n    </div>`;
     list.querySelectorAll(".att-startend-item").forEach((item, index) => {
         const live = records[index] && !records[index].checkOutTime && hasAttPoint(records[index], "live") ? attPoint(records[index], "live") : null;
         if (!live) return;
         const stale = Date.now() - Date.parse(live.time || "") > 10 * 60 * 1000;
-        item.querySelector(".att-se-meta")?.insertAdjacentHTML("beforeend", `<span class="att-live-meta ${stale ? "stale" : ""}">● ตำแหน่งล่าสุด ${attLocationAgeLabel(live.time)}${live.accuracyMeters === null ? "" : ` · ±${Math.round(live.accuracyMeters)} ม.`} · <a class="att-gps-link" href="https://maps.google.com/?q=${live.lat},${live.lon}" target="_blank" rel="noopener">เปิดแผนที่</a></span>`);
+        item.querySelector(".att-se-meta")?.insertAdjacentHTML("beforeend", `<span class="att-live-meta ${stale ? "stale" : ""}">● ตำแหน่งล่าสุด ${attLocationAgeLabel(live.time)}${live.accuracyMeters === null ? "" : ` · ±${Math.round(live.accuracyMeters)} ม.`} · <a class="att-gps-link" href="${mapLinkUrl(live.lat, live.lon)}" target="_blank" rel="noopener">เปิดแผนที่</a></span>`);
     });
 }
 

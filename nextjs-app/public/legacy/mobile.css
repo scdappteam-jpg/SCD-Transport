@@ -1169,3 +1169,16 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 
 /* Inactive bottom-nav labels: readable gray (>= 4.5:1 on white). */
 .fo-bottomnav button:not(.active):not(.fo-search-tab){color:#5b6b82!important}
+
+/* OpenStreetMap (osm-map.js): real street map inside the existing map boxes */
+.osm-map-on{isolation:isolate;background:#e8eef5!important}
+.osm-map-on::before,.osm-map-on::after{display:none!important}
+.osm-map-host{position:absolute;inset:0;z-index:0;font:inherit}
+.osm-map-overlay{position:absolute;z-index:600;left:12px;top:12px;pointer-events:none;max-width:calc(100% - 70px)}
+.osm-map-overlay>*{position:static!important;pointer-events:auto}
+.osm-pin{background:none;border:0}
+.osm-pin>*{left:0!important;top:0!important}
+.osm-pin .osm-dot{position:absolute;width:14px;height:14px;border-radius:50%;background:#2563eb;border:2px solid #fff;transform:translate(-50%,-50%)}
+.leaflet-container a.fleet-demo-pin{color:#fff}
+.osm-pin .fo-map-pin span,.osm-pin .att-map-marker span{white-space:nowrap;font-size:10px!important}
+.leaflet-control-attribution,.leaflet-control-attribution a,.leaflet-control-attribution span{font-size:10px!important;line-height:1.4!important;min-height:0!important}
