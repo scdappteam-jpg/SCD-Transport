@@ -1734,6 +1734,63 @@ function cargoSheetHtml(data) {
     }).join("")}\n          </tbody>\n        </table>\n\n      </div>\n\n      <footer class="cargo-footer">\n        <div class="cargo-footer-note">@ ALL ORDER ARE BASED ON OUR STANDARD TRADING CONDITION, A COPY AVAILABLE UPON REQUEST.</div>\n        <div class="cargo-footer-bottom">\n          <span>Document Owner : Air Expeditors, Air Department<br>Source : F:USERCommonLocal Forms &amp; Procedures\formsWarehouse</span>\n          <span>For Expeditors<br>Lastest Revision date : March 05, 2014</span>\n        </div>\n      </footer>\n    </div>\n  `;
 }
 
+// Open-job form as four steps, like the group wizard: 1 job, 2 cargo,
+// 3 vehicle and driver, 4 flight and confirm. The preview on the right stays live.
+const ADMIN_STEP_COUNT = 4;
+
+function adminStepProblem(step) {
+    const value = id => String($("#" + id)?.value || "").trim();
+    if (step === 1) {
+        if (!value("adminHouse")) return "ใส่เลข House หรือเลือกงานจากรายการรอเปิดใบงาน";
+        if (!value("adminCustomer")) return "เลือกลูกค้า";
+    }
+    if (step === 3) {
+        if (!value("adminPickupDate")) return "ใส่วันที่รับสินค้า";
+        if (!value("adminDriverName")) return "เลือกหรือใส่ชื่อคนขับ";
+    }
+    return "";
+}
+
+function updateAdminStepSummaries() {
+    const value = id => String($("#" + id)?.value || "").trim();
+    const set = (n, text, fallback) => { const el = $("#adminStepSum" + n); if (el) el.textContent = text || fallback; };
+    const rows = typeof adminPickupRows === "function" ? adminPickupRows() : [];
+    set(1, [ value("adminHouse"), $("#adminCustomer")?.selectedOptions?.[0]?.textContent?.trim() ].filter(Boolean).join(" · "), "House และลูกค้า");
+    set(2, [ rows.length > 1 ? `${rows.length} House` : "", value("adminPieceCount") ? `${value("adminPieceCount")} ชิ้น` : "" ].filter(Boolean).join(" · "), "จำนวนและรายการ House");
+    set(3, [ value("adminDriverName"), value("adminVehiclePlate"), value("adminVehicleType") ].filter(Boolean).join(" · "), "วันรับ คนขับ ทะเบียน");
+    set(4, [ value("adminFlightNo"), value("adminFlightTime").replace("T", " ") ].filter(Boolean).join(" · "), "ตรวจแล้วเปิดใบงาน");
+    for (let n = 1; n <= ADMIN_STEP_COUNT; n += 1) {
+        const tab = $(`[data-admin-step-go="${n}"]`);
+        if (tab) tab.classList.toggle("done", n < (state.adminStep || 1) && !adminStepProblem(n));
+    }
+}
+
+function setAdminStep(step, { force = false } = {}) {
+    const current = state.adminStep || 1;
+    const target = Math.max(1, Math.min(ADMIN_STEP_COUNT, Number(step) || 1));
+    if (!force && target > current) {
+        for (let n = current; n < target; n += 1) {
+            const problem = adminStepProblem(n);
+            if (problem) {
+                toast(`ขั้นที่ ${n}: ${problem}`, "warning");
+                target !== current && setAdminStep(n, { force: true });
+                return;
+            }
+        }
+    }
+    state.adminStep = target;
+    $$("#adminEditorPanel [data-admin-step]").forEach(section => { section.hidden = Number(section.dataset.adminStep) !== target; });
+    $$("#adminSteps [data-admin-step-go]").forEach(tab => {
+        const active = Number(tab.dataset.adminStepGo) === target;
+        tab.classList.toggle("active", active);
+        tab.setAttribute("aria-selected", active ? "true" : "false");
+    });
+    const back = $("#adminStepBack"), next = $("#adminStepNext");
+    if (back) back.hidden = target === 1;
+    if (next) next.hidden = target === ADMIN_STEP_COUNT;
+    updateAdminStepSummaries();
+}
+
 function adminCargoData() {
     const rows = adminPickupRows();
     const firstRow = rows[0] || {};
@@ -1915,6 +1972,7 @@ function getCargoFitZoom() {
 
 function renderCargoPreview() {
     syncAdminPickupRowsText();
+    if (typeof updateAdminStepSummaries === "function") updateAdminStepSummaries();
     _lastCargoHtml = cargoSheetHtml(adminCargoData());
     applyCargoZoom(state.cargoPreviewZoom ?? getCargoFitZoom());
 }
@@ -11891,6 +11949,12 @@ function bindEvents() {
             button.focus();
         }
     });
+    $$("#adminSteps [data-admin-step-go]").forEach(tab => tab.addEventListener("click", () => setAdminStep(Number(tab.dataset.adminStepGo))));
+    $("#adminStepNext")?.addEventListener("click", () => { setAdminStep((state.adminStep || 1) + 1); $("#adminEditorPanel")?.scrollIntoView({ block: "start", behavior: "smooth" }); });
+    $("#adminStepBack")?.addEventListener("click", () => { setAdminStep((state.adminStep || 1) - 1, { force: true }); $("#adminEditorPanel")?.scrollIntoView({ block: "start", behavior: "smooth" }); });
+    $("#adminEditorPanel")?.addEventListener("input", () => updateAdminStepSummaries());
+    $("#adminEditorPanel")?.addEventListener("change", () => updateAdminStepSummaries());
+    setAdminStep(1, { force: true });
     $("#createJobBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const { rows, payload } = adminPayloadFromCurrentForm();
         const data = await api(rows.length > 1 ? "/api/admin/job-batch" : "/api/admin/job", payload);
