@@ -2463,8 +2463,8 @@ async function renderDashAttendance() {
         return `<button class="att-map-marker ${p.type === "out" ? "end" : "start"}" style="left:${pos.x};top:${pos.y}"\n        title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}"\n        onclick="window.open('${mapLinkUrl(p.lat, p.lon)}','_blank')">\n        <span>${p.type === "out" ? "OUT" : initials}</span></button>`;
     };
     if (!points.length) {
-        window.OsmMap?.clear(map);
-        map.innerHTML = `<div class="att-map-empty"><strong>ยังไม่มีพิกัดวันนี้</strong><span>จุดเช็คอิน/เอาต์จะแสดงที่นี่ทันที</span></div>`;
+        const emptyHtml = `<div class="att-map-empty"><strong>ยังไม่มีพิกัดวันนี้</strong><span>จุดเช็คอิน/เอาต์จะแสดงที่นี่ทันที</span></div>`;
+        if (!window.OsmMap?.show(map, { overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
     } else if (!window.OsmMap?.show(map, { points: points.map(p => ({ lat: p.lat, lon: p.lon, key: `${p.record.userId}:${p.type}`, html: dashPin(p, { x: "0", y: "0" }) })) })) {
         const minLat = Math.min(...points.map(p => p.lat)), maxLat = Math.max(...points.map(p => p.lat));
         const minLon = Math.min(...points.map(p => p.lon)), maxLon = Math.max(...points.map(p => p.lon));
@@ -2941,8 +2941,8 @@ function renderFleetDemoContent() {
     }).join("") : `<p class="fleet-demo-empty">ยังไม่มีข้อมูลรถ — ตรวจสอบการตั้งค่า Cartrack แล้วกดรีเฟรช</p>`;
     const points = located.map(vehicle => ({ vehicle, lat: fleetDemoNumber(vehicle.latitude), lng: fleetDemoNumber(vehicle.longitude) }));
     if (!points.length) {
-        window.OsmMap?.clear(map);
-        map.innerHTML = `<p>${vehicles.length ? "Cartrack ส่งข้อมูลรถมาแล้ว แต่ไม่มีพิกัดที่ระบบอ่านได้" : "กด “รีเฟรชตำแหน่ง” เพื่ออ่าน Cartrack API"}</p>`;
+        const emptyHtml = `<p>${vehicles.length ? "Cartrack ส่งข้อมูลรถมาแล้ว แต่ไม่มีพิกัดที่ระบบอ่านได้" : "กด “รีเฟรชตำแหน่ง” เพื่ออ่าน Cartrack API"}</p>`;
+        if (!window.OsmMap?.show(map, { overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
         return;
     }
     const fleetPin = (point, left, top) => `<a class="fleet-demo-pin" style="left:${left};top:${top}" href="${fleetDemoMapUrl(point.vehicle)}" target="_blank" rel="noopener" title="${safeHtml(point.vehicle.label)}"><i data-lucide="truck"></i><span>${safeHtml(point.vehicle.label)}</span></a>`;
@@ -13589,8 +13589,8 @@ function renderAttOperations() {
     if (mapSummary) mapSummary.textContent = `${liveCount} กำลังแชร์ · ${records.length} คน`;
     if (timelineSummary) timelineSummary.textContent = `${untaggedCount} ยังไม่ผูกงาน`;
     if (!points.length) {
-        window.OsmMap?.clear(map);
-        map.innerHTML = attDash.mapSearch ? `\n      <div class="att-map-empty">\n        <strong>ไม่พบพนักงานที่ค้นหาบนแผนที่</strong>\n        <span>ลองค้นหาด้วยชื่อ ชื่อเล่น หรือรหัสพนักงาน</span>\n      </div>` : `\n      <div class="att-map-empty">\n        <strong>ยังไม่มีพิกัดเช็คอินวันนี้</strong>\n        <span>เมื่อพนักงานเช็คอิน/เช็คเอาต์จาก Mobile ระบบจะแสดงจุดเริ่มต้นและสิ้นสุดที่นี่</span>\n      </div>`;
+        const emptyHtml = attDash.mapSearch ? `\n      <div class="att-map-empty">\n        <strong>ไม่พบพนักงานที่ค้นหาบนแผนที่</strong>\n        <span>ลองค้นหาด้วยชื่อ ชื่อเล่น หรือรหัสพนักงาน</span>\n      </div>` : `\n      <div class="att-map-empty">\n        <strong>ยังไม่มีพิกัดเช็คอินวันนี้</strong>\n        <span>เมื่อพนักงานเช็คอิน/เช็คเอาต์จาก Mobile ระบบจะแสดงจุดเริ่มต้นและสิ้นสุดที่นี่</span>\n      </div>`;
+        if (!window.OsmMap?.show(map, { overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
     } else {
         const minLat = Math.min(...points.map(p => p.lat));
         const maxLat = Math.max(...points.map(p => p.lat));
