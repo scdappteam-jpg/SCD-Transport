@@ -15,7 +15,7 @@ test('dashboard range chips and CS queue checkboxes are bigger targets',()=>{
 });
 
 test('system-ui.css is loaded last and cache-busted',()=>{
-    assert.match(html,/system-ui\.css\?v=2026(1129|1130|1201)(ux|ei|pm|osm|map|aot|air)/);
+    assert.match(html,/system-ui\.css\?v=2026(1129|1130|1201)(ux|ei|pm|osm|map|aot|air|wiz)/);
     const links=[...html.matchAll(/rel="stylesheet" href="([^"?]+)/g)].map(m=>m[1]);
     assert.equal(links.at(-1),'system-ui.css');
 });

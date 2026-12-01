@@ -1058,3 +1058,20 @@ html.has-open-popup { overflow: hidden; }
 .job-contact{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;padding:4px 0;border-bottom:1px solid #eef2f7;font-size:13px}
 .job-contact small{color:#64748b}
 .job-contact a{color:#1d4ed8;white-space:nowrap}
+
+/* Open-job form in four steps (same look as the group wizard) */
+.admin-steps{grid-template-columns:repeat(4,minmax(0,1fr));margin:8px 0 16px}
+.admin-steps .wizard-step{font:inherit;text-align:left;cursor:pointer;min-height:64px}
+.admin-steps .wizard-step small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.admin-steps .wizard-step:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
+.admin-step-nav{display:flex;justify-content:space-between;gap:10px;margin-top:18px;padding-top:14px;border-top:1px solid #e2e8f0}
+.admin-step-nav #adminStepNext{margin-left:auto;min-width:140px}
+@media (max-width:1100px){.admin-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#adminSteps.admin-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+#adminSteps .wizard-step{background:#f8fafc!important;color:#0f172a!important;border:1px solid #dbe3ee!important;box-shadow:none!important;padding:10px 12px!important;min-height:58px;border-radius:14px!important;width:100%}
+#adminSteps .wizard-step span{color:#0f172a!important;font-size:14px;font-weight:600;white-space:nowrap}
+#adminSteps .wizard-step small{color:#475569!important;font-size:12px;min-width:0}
+#adminSteps .wizard-step strong{background:#eaf2ff;color:#1d4ed8}
+#adminSteps .wizard-step.active{background:#eff6ff!important;border-color:#1d4ed8!important;box-shadow:0 0 0 1px #1d4ed8 inset!important}
+#adminSteps .wizard-step.done strong{background:#dcfce7;color:#047857}
+#adminSteps .wizard-step:hover{border-color:#93c5fd!important}
