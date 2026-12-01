@@ -6939,6 +6939,9 @@ async function handleApi(req, res, pathname) {
                 activityType: payload.action === "record" ? "CargoTransferDetailsUpdated" : payload.action === "return" ? "CargoTransferReturned" : "CargoTransferIssued"
             });
         });
+        if (payload.action === "issue") {
+            try { await srsAlerts.cargoTransferIssued(db, createAlert, jobs, payload); } catch (error) { console.warn("WH pick list alert failed", error.message); }
+        }
         writeDb(db);
         return sendJson(res, 200, {
             ok: true,
