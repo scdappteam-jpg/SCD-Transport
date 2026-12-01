@@ -486,16 +486,44 @@ body:not(.mobile-locked) main {
 
 .ez-direction {
   display: grid;
-  width: 44px;
-  height: 44px;
-  place-items: center;
-  border: 3px solid #2146c7;
-  background: #fff;
-  color: #1f2937;
-  font-size: 15px;
-  font-weight: 900;
-  line-height: 1.05;
+  justify-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 56px;
+  min-height: 56px;
+  padding: 5px 2px;
+  border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.38);
+  background: rgba(255,255,255,.16);
+  color: #fff;
+  line-height: 1.1;
   text-align: center;
+}
+
+.ez-direction i {
+  font-style: normal;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.ez-direction b {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ez-direction small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px !important;
+  font-weight: 700;
+  color: rgba(255,255,255,.85) !important;
+}
+
+.ez-direction.unknown {
+  background: rgba(15,23,42,.18);
 }
 
 .ez-job-title {
