@@ -3501,6 +3501,10 @@ function foGoCheckin() {
     showTab("attendance");
 }
 
+function mapLinkUrl(lat, lon) {
+    return window.OsmMap ? window.OsmMap.url(lat, lon) : `https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=17/${Number(lat)}/${Number(lon)}`;
+}
+
 async function renderMMap(force) {
     await foLoadAttToday(force);
     const map = $("#foMap");
@@ -3529,6 +3533,7 @@ async function renderMMap(force) {
     const sub = $("#foMapListSub");
     if (sub) sub.textContent = `${points.length} จุด · ${records.length} คน`;
     if (!points.length) {
+        window.OsmMap?.clear(map);
         map.innerHTML = `<div class="fo-empty" style="padding:40px 16px"><strong>ยังไม่มีพิกัดวันนี้</strong><br><small>เช็คอินเพื่อบันทึกจุดเริ่มต้น</small></div>`;
         if (list) list.innerHTML = "";
         return;
@@ -3540,11 +3545,13 @@ async function renderMMap(force) {
         x: 10 + (p.lon - minLon) / lonSpan * 80,
         y: 85 - (p.lat - minLat) / latSpan * 70
     });
-    map.innerHTML = `<div class="fo-map-grid"></div>` + points.map((p, i) => {
-        const pos = project(p);
-        const initials = nameInitials(p.rec.userName);
-        return `<button type="button" class="fo-map-pin ${p.type} ${p.rec.taskGroupId ? "" : "untagged"}"\n      style="left:${pos.x.toFixed(1)}%;top:${pos.y.toFixed(1)}%" onclick="foOpenMapSheet(${i})">\n      <span>${p.type === "out" ? "OUT" : initials}</span></button>`;
-    }).join("");
+    const pin = (p, i, left, top) => `<button type="button" class="fo-map-pin ${p.type} ${p.rec.taskGroupId ? "" : "untagged"}"\n      style="left:${left};top:${top}" onclick="foOpenMapSheet(${i})">\n      <span>${p.type === "out" ? "OUT" : nameInitials(p.rec.userName)}</span></button>`;
+    if (!window.OsmMap?.show(map, { points: points.map((p, i) => ({ lat: p.lat, lon: p.lon, key: `${p.rec.userId}:${p.type}`, html: pin(p, i, "0", "0") })) })) {
+        map.innerHTML = `<div class="fo-map-grid"></div>` + points.map((p, i) => {
+            const pos = project(p);
+            return pin(p, i, `${pos.x.toFixed(1)}%`, `${pos.y.toFixed(1)}%`);
+        }).join("");
+    }
     foState._mapPoints = points;
     if (list) {
         list.innerHTML = points.map((p, i) => `\n      <button type="button" class="fo-point-row" onclick="foOpenMapSheet(${i})">\n        <span class="ct-att-dot ${p.type === "out" ? "out" : "on"}"></span>\n        <b>${p.rec.userName || "-"}</b>\n        <em>${p.type === "out" ? "สิ้นสุด" : "เริ่มงาน"} ${formatBangkokMobile(p.time).slice(-8, -3)}</em>\n      </button>`).join("");
@@ -3557,7 +3564,7 @@ function foOpenMapSheet(idx) {
     const sheet = $("#mapSheet");
     const body = $("#mapSheetBody");
     if (!sheet || !body) return;
-    body.innerHTML = `\n    <strong>${p.rec.userName || "-"} ${foUntaggedBadge(p.rec)}</strong>\n    <p>${p.type === "out" ? "จุดสิ้นสุดงาน" : "จุดเริ่มงาน"} · ${formatBangkokMobile(p.time)}</p>\n    <p>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.rec.zone ? ` · โซน ${p.rec.zone}` : ""}${p.rec.jobType ? ` · ${p.rec.jobType}` : ""}</p>\n    <div class="confirm-sheet-actions">\n      <button type="button" onclick="document.getElementById('mapSheet').hidden=true" style="background:#f1f5f9;border:none;color:#475569">ปิด</button>\n      <button type="button" onclick="window.open('https://maps.google.com/?q=${p.lat},${p.lon}','_blank')" style="background:#0b4ea2;border:none;color:#fff">เปิด Google Maps</button>\n    </div>`;
+    body.innerHTML = `\n    <strong>${p.rec.userName || "-"} ${foUntaggedBadge(p.rec)}</strong>\n    <p>${p.type === "out" ? "จุดสิ้นสุดงาน" : "จุดเริ่มงาน"} · ${formatBangkokMobile(p.time)}</p>\n    <p>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.rec.zone ? ` · โซน ${p.rec.zone}` : ""}${p.rec.jobType ? ` · ${p.rec.jobType}` : ""}</p>\n    <div class="confirm-sheet-actions">\n      <button type="button" onclick="document.getElementById('mapSheet').hidden=true" style="background:#f1f5f9;border:none;color:#475569">ปิด</button>\n      <button type="button" onclick="window.open('${mapLinkUrl(p.lat, p.lon)}','_blank')" style="background:#0b4ea2;border:none;color:#fff">เปิดแผนที่</button>\n    </div>`;
     sheet.hidden = false;
     sheet.onclick = e => {
         if (e.target === sheet) sheet.hidden = true;
@@ -3789,7 +3796,7 @@ async function renderMProfile() {
             const res = await fetch(`${API_BASE}/api/attendance/all`);
             const data = await res.json();
             const mine = (data.records || []).filter(r => r.userId === user.id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 7);
-            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : "ทำงานอยู่"}</span>\n          ${r.checkInLat ? `<a href="https://maps.google.com/?q=${r.checkInLat},${r.checkInLon}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
+            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : "ทำงานอยู่"}</span>\n          ${r.checkInLat ? `<a href="${mapLinkUrl(r.checkInLat, r.checkInLon)}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
         } catch (e) {
             hist.innerHTML = `<div class="fo-empty">โหลดไม่สำเร็จ</div>`;
         }
