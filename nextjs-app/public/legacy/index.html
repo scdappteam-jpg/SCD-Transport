@@ -1467,12 +1467,15 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
                 <input id="adminDriverName" autocomplete="off" value="คนขับ A">
                 <label>ทะเบียนรถ / Vehicle Plate</label>
                 <input id="adminVehiclePlate" autocomplete="off" placeholder="เช่น 70-1234">
+                <label>ประเภทรถ / Vehicle Type</label>
+                <input id="adminVehicleType" autocomplete="off" list="adminVehicleTypeList" placeholder="เติมให้เองจากทะเบียนรถ">
+                <datalist id="adminVehicleTypeList"><option value="4 ล้อ"><option value="6 ล้อ"><option value="6 ล้อพ่วง"><option value="เทรลเลอร์"></datalist>
                 <div id="adminBatchSummary" class="assignment-summary"></div>
 
 
                 <div class="form-section-head"><i data-lucide="send" aria-hidden="true"></i><span>ข้อมูลเที่ยวบิน / Flight Info</span></div>
                 <label>Flight No.</label>
-                <input id="adminFlightNo" autocomplete="off" value="TG642">
+                <input id="adminFlightNo" autocomplete="off" placeholder="เช่น TG642">
                 <label>Flight Date & Time</label>
                 <input id="adminFlightTime" type="datetime-local">
                 <label>Route</label>
@@ -2760,6 +2763,6 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
     <script src="ctf-core/index.js?v=20261125-confirmed-units"></script>
     <script src="personnel-photo-preview.js?v=20261124"></script>
     <script src="operations-workspace.js?v=20261125-unified"></script>
-    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129&amp;eiscope=20261129&amp;permit=20261129&amp;osm=20261130&amp;mapempty=20261201"></script>
+    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129&amp;eiscope=20261129&amp;permit=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;pickupflight=20261201"></script>
   </body>
 </html>

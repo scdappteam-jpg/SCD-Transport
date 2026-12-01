@@ -30,7 +30,7 @@ test('CS bulk prompt and final confirmation preserve mixed CTN and PLT totals ra
 test('Cargo preview refresh preserves the assigned job plate, while an explicit driver change applies the new default',()=>{
     const fields:Record<string,{value:string;innerHTML?:string}>={'#adminDriverSelect':{value:'SIT-driver'},'#adminDriverName':{value:'SIT Job Driver'},'#adminVehiclePlate':{value:'SIT-JOB-PLATE'}};
     const driver={id:'SIT-driver',name:'SIT Default Driver',vehiclePlate:''};
-    const ctx=vm.createContext({$:(id:string)=>fields[id],driverUsers:()=>[driver],selectedAdminDriver:()=>driver,updateAdminBatchSummary:()=>{},renderCargoPreview:()=>{}});
+    const ctx=vm.createContext({$:(id:string)=>fields[id],driverUsers:()=>[driver],selectedAdminDriver:()=>driver,updateAdminBatchSummary:()=>{},renderCargoPreview:()=>{},fillAdminVehicleType:()=>{}});
     for(const pattern of [/^function renderAdminDriverOptions\([\s\S]*?^}/m,/^function applyAdminDriver\([\s\S]*?^}/m])vm.runInContext(source.match(pattern)![0],ctx);
     vm.runInContext('renderAdminDriverOptions()',ctx);
     assert.equal(fields['#adminVehiclePlate'].value,'SIT-JOB-PLATE');assert.equal(fields['#adminDriverName'].value,'SIT Job Driver');
