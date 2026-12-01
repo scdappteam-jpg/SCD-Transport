@@ -2084,6 +2084,7 @@ function fillAdminFormFromJob(job) {
     $("#adminDestination").value = job.destination || job.routeType || "WH3";
     $("#adminStickerColor").value = job.stickerColor || "";
     $("#adminFlightNo").value = job.flightNo || "";
+    window.setTimeout(renderAdminAirlineRule, 0);
     $("#adminFlightTime").value = toDateTimeInput(job.flightTime);
     $("#adminProductType").value = job.productType || "General";
     $("#adminRouteType").value = job.routeType || "WH3";
@@ -9592,6 +9593,12 @@ function refreshAotSection(job) {
             : job.aotBookedAt ? `<strong>จองคิวแล้ว รออนุมัติ</strong><span>${safeHtml(queue || "ยังไม่ได้ใส่เลขคิว AOT")}</span>`
             : reason ? `<strong>ยังจองไม่ได้</strong><span>${safeHtml(reason)}</span>` : `<strong>พร้อมจองคิว</strong><span>จองในระบบ AOT แล้วกด “จองคิวรถ” เพื่อบันทึก</span>`;
     }
+    const rulesBox = $("#aotAirlineRule");
+    if (rulesBox) {
+        const html = job ? airlineWarningsHtml(job, { compact: true }) : "";
+        rulesBox.hidden = !html;
+        rulesBox.innerHTML = html;
+    }
     const list = $("#aotBatchList");
     if (!list) return;
     const others = aotSameVehicleJobs(job);
@@ -10005,6 +10012,97 @@ function jobChangeBadge(job) {
     return stamp && stamp > seen ? '<span class="job-flag job-changed">อัปเดต</span>' : "";
 }
 
+// Airline rules (public/legacy/airline-rules.js) and the contacts that belong to
+// a job: airline, terminal, and the shipper's pickup / customs / handler agents.
+function airlineWarningsHtml(job, { compact = false } = {}) {
+    const rules = window.AirlineRules;
+    if (!rules || !job) return "";
+    const list = rules.warnings(job);
+    if (!list.length) return "";
+    const shown = compact ? list.filter(w => w.level !== "info").concat(list.filter(w => w.level === "info").slice(0, 2)) : list;
+    return `<ul class="airline-rules">${shown.map(w => `<li class="airline-rule ${w.level}">${safeHtml(w.text)}</li>`).join("")}</ul>`;
+}
+
+function renderAirlineRulesCard(job) {
+    const box = $("#orderAirlineRules");
+    if (!box) return;
+    const rules = window.AirlineRules;
+    const code = rules && job ? rules.codeFor(job) : "";
+    const item = code ? rules.info(code) : null;
+    const html = item ? airlineWarningsHtml(job) : "";
+    box.hidden = !html;
+    if (box.hidden) return;
+    const danger = rules.warnings(job).some(w => w.level === "danger");
+    box.innerHTML = `<div class="ship-doc-head"><h3>กฎสายการบิน ${safeHtml(item.code)}${item.name ? " · " + safeHtml(item.name) : ""}</h3><span class="ship-doc-pill ${danger ? "doing" : ""}">${safeHtml((item.terminals || []).join(" / ") || "-")}${item.prefix ? " · Prefix " + safeHtml(item.prefix) : ""}</span></div>${html}`;
+}
+
+const contactKeyText = value => String(value || "").toUpperCase()
+    .replace(/\((?:THAILAND|THAI)\)|\b(?:THAILAND|CO|LTD|LIMITED|PUBLIC|PCL|INC|CORP|COMPANY|GROUP|THE)\b|[^A-Z0-9ก-๙]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+
+function contactsForJob(job) {
+    if (!job || !state.contactsLoaded) return [];
+    const code = window.AirlineRules?.codeFor(job) || "";
+    const terminal = window.AirlineRules?.jobTerminal(job) || "";
+    const terminalSheet = terminal === "TGINT" ? "INTER" : terminal;
+    const customer = contactKeyText(job.customerName);
+    const head = customer.split(" ").find(word => word.length >= 3) || "";
+    const sameShipper = text => {
+        const shipper = contactKeyText(String(text || "").replace(/^Shipper:\s*/i, "").split("·")[0]);
+        if (!customer || !shipper) return false;
+        return shipper === customer || shipper.startsWith(customer) || customer.startsWith(shipper) || Boolean(head && shipper.split(" ")[0] === head);
+    };
+    const groups = [];
+    const agents = state.contacts.filter(c => (c.category === "Agent" && sameShipper(c.note)) || (c.category === "Permit" && head && contactKeyText(c.organization).split(" ")[0] === head));
+    if (agents.length) groups.push({ title: `Agent ของ ${job.customerName}`, rows: agents.slice(0, 8) });
+    const airline = code ? state.contacts.filter(c => c.category === "Airline" && c.airlineCode === code) : [];
+    if (airline.length) groups.push({ title: `สายการบิน ${code}`, rows: airline.slice(0, 6) });
+    const term = terminalSheet ? state.contacts.filter(c => c.category === "Terminal" && c.organization === terminalSheet) : [];
+    if (term.length) groups.push({ title: `Terminal ${terminalSheet}`, rows: term.slice(0, 6) });
+    return groups;
+}
+
+async function ensureJobContacts() {
+    if (state.contactsLoaded || state.contactsLoading || currentWebUser()?.role === "EI_Customer") return;
+    state.contactsLoading = true;
+    try {
+        const data = await api("/api/contacts", null, "GET");
+        state.contacts = data.contacts || [];
+        state.contactsLoaded = true;
+        renderJobContactsCard(findJob());
+    } catch (_) {
+        // Contacts are optional on the job screen.
+    } finally {
+        state.contactsLoading = false;
+    }
+}
+
+function renderJobContactsCard(job) {
+    const box = $("#orderContacts");
+    if (!box) return;
+    if (job && !state.contactsLoaded) ensureJobContacts();
+    const groups = contactsForJob(job);
+    box.hidden = !groups.length;
+    if (box.hidden) return;
+    const tel = phone => String(phone || "").split(/,\s*/).filter(Boolean).map(p => `<a href="tel:${safeHtml(p.replace(/(?:ต่อ|#|ext).*$/i, "").replace(/[^\d+]/g, ""))}">${safeHtml(p)}</a>`).join(", ");
+    box.innerHTML = `<div class="ship-doc-head"><h3>ผู้ติดต่อของงานนี้</h3><span class="ship-doc-pill">จากสมุดติดต่อ</span></div>${groups.map(g => `
+      <div class="job-contacts-group"><strong>${safeHtml(g.title)}</strong>${g.rows.map(c => `
+        <div class="job-contact"><span>${safeHtml([c.organization, c.name].filter(Boolean).join(" · "))}${c.role ? ` <small>${safeHtml(c.role)}</small>` : ""}</span><span>${tel(c.phone)}${c.email ? ` <a href="mailto:${safeHtml(c.email)}">${safeHtml(c.email)}</a>` : ""}</span></div>`).join("")}</div>`).join("")}`;
+}
+
+function renderAdminAirlineRule() {
+    const box = $("#adminAirlineRule");
+    if (!box) return;
+    const job = {
+        flightNo: $("#adminFlightNo")?.value || "",
+        productType: $("#adminProductType")?.value || "",
+        routeType: $("#adminRouteType")?.value || ""
+    };
+    const html = airlineWarningsHtml(job, { compact: true });
+    box.hidden = !html;
+    box.innerHTML = html;
+}
+
 function renderTimeline() {
     const job = findJob();
     renderOrderReceipts(job);
@@ -10014,6 +10112,8 @@ function renderTimeline() {
     renderTruckLink(job);
     renderPairScan(job);
     renderCustomsReturn(job);
+    renderAirlineRulesCard(job);
+    renderJobContactsCard(job);
     markJobSeen(job);
     if (!job) {
         $("#selectedOrderTitle").textContent = "No order selected";
@@ -11175,6 +11275,10 @@ function bindEvents() {
         }
     }));
     $("#adminVehiclePlate")?.addEventListener("change", () => { fillAdminVehicleType(); renderCargoPreview(); });
+    for (const id of [ "adminFlightNo", "adminProductType", "adminRouteType" ]) {
+        $("#" + id)?.addEventListener("input", renderAdminAirlineRule);
+        $("#" + id)?.addEventListener("change", renderAdminAirlineRule);
+    }
     [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
         $(`#${id}`).addEventListener("input", () => {
             if (id === "adminPickupDate") applyAdminPickupDateToRows();
