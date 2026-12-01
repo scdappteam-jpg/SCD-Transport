@@ -6641,6 +6641,14 @@ async function handleApi(req, res, pathname) {
         job.previousLocationId = previousLocationId;
         job.locationId = finalMoveId;
         job.warehouseLocation = newWmLocation ? `${finalMoveId}-L${Number(payload.level)||1}` : finalMoveId;
+        // Zone capacity (wh-status) counts jobs by warehouseZoneId: follow the goods to the new zone.
+        if (newWmLocation?.zoneId) job.warehouseZoneId = newWmLocation.zoneId;
+        if (newWmLocation) {
+            for (const [field, key] of [["pallets","warehousePallets"],["boxes","warehouseBoxes"],["areaSqm","warehouseAreaSqm"],["volumeCbm","warehouseVolumeCbm"]]) {
+                if (payload[field] !== undefined && Number.isFinite(Number(payload[field]))) job[key] = Number(payload[field]);
+            }
+            whLog(db, { action: "move", houseNumber: job.houseNumber, fromLocation: previousLocationId, locationCode: finalMoveId, level: Number(payload.level) || 1, userId: payload.userId });
+        }
         job.locationMovedAt = nowIso();
         job.locationMoveNote = payload.note || "";
         job.status = job.status === "ReadyForTerminal" && inboundReceipts.house(job).complete ? job.status : "Stored";
