@@ -43,3 +43,36 @@ test('all four maps draw on OpenStreetMap with a fallback',()=>{
 test('service worker leaves map tiles to the network',()=>{
     assert.match(read('../public/legacy/sw.js'),/origin !== self\.location\.origin\) return;/);
 });
+
+test('map tile provider is configurable on the server, OSM by default',()=>{
+    const tiles=require('../src/server/map-tiles.cjs');
+    assert.deepEqual(tiles.config({}),{url:tiles.OSM_URL,attribution:tiles.OSM_ATTRIBUTION,maxZoom:19,provider:'osm'});
+    const key='https://api.example.com/tiles/{z}/{x}/{y}.png?key=abc';
+    assert.deepEqual(tiles.config({MAP_TILE_URL:key,MAP_TILE_ATTRIBUTION:'© Example <b>',MAP_TILE_MAX_ZOOM:'20'}),{url:key,attribution:'© Example b',maxZoom:20,provider:'custom'});
+    // bad values fall back to OSM instead of a broken map
+    for (const bad of ['http://x.com/{z}/{x}/{y}.png','https://x.com/tiles.png','https://x.com/{z}/{x}/{y}.png" onload="x','javascript:alert(1)'])
+        assert.equal(tiles.config({MAP_TILE_URL:bad}).provider,'osm',bad);
+    assert.equal(tiles.config({MAP_TILE_URL:key,MAP_TILE_MAX_ZOOM:'40'}).maxZoom,19);
+    const js=tiles.script({MAP_TILE_URL:key,MAP_TILE_ATTRIBUTION:'</script>'});
+    assert.ok(!js.includes('</script>'));
+    const sandbox:{SCD_MAP_TILES?:{url:string}}={};
+    new Function('window',js)(sandbox);
+    assert.equal(sandbox.SCD_MAP_TILES?.url,key);
+});
+
+test('osm-map.js uses the configured tiles and escapes the credit line',()=>{
+    const g=globalThis as {SCD_MAP_TILES?:unknown};
+    assert.equal(osm.tiles().url,osm.TILE_URL);
+    g.SCD_MAP_TILES={url:'https://api.example.com/{z}/{x}/{y}.png',attribution:'<img src=x onerror=1>',maxZoom:18};
+    assert.deepEqual(osm.tiles(),{url:'https://api.example.com/{z}/{x}/{y}.png',attribution:'&lt;img src=x onerror=1&gt;',maxZoom:18});
+    g.SCD_MAP_TILES={url:'http://insecure/{z}/{x}/{y}.png'};
+    assert.equal(osm.tiles().url,osm.TILE_URL);
+    delete g.SCD_MAP_TILES;
+});
+
+test('pages load /api/map-config.js before osm-map.js',()=>{
+    for (const html of [index,mobileHtml]) {
+        const c=html.indexOf('src="/api/map-config.js"'), o=html.indexOf('osm-map.js');
+        assert.ok(c>0&&c<o);
+    }
+});

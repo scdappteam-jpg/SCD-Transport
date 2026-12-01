@@ -70,6 +70,7 @@ const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
+const mapTiles = require("./map-tiles.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
@@ -3896,6 +3897,11 @@ async function handleApi(req, res, pathname) {
         }catch(error){writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
+    // Public: tile provider for the maps, loaded by a <script> tag before sign-in.
+    if (req.method === "GET" && pathname === "/api/map-config.js") {
+        res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=300" });
+        return res.end(mapTiles.script());
+    }
     if (SERVER_AUTH_REQUIRED && ![ "/api/auth/users", "/api/auth/login", "/api/auth/device/login", "/api/integrations/n8n-email", "/api/integrations/flight-risk", "/api/truck-link/view", "/api/truck-link/arrived" ].includes(pathname) && !sessionUser(db, req)) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบใหม่" });
     {
         const eiScopeSet = eiScope.scopeFor(sessionUser(db, req));

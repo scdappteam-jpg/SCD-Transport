@@ -12,6 +12,9 @@
  * changes; a refresh with the same people keeps the user's zoom and pan.
  * OsmMap.clear(el) removes the map before el shows an empty state.
  * OsmMap.url(lat, lon) is the "open map" link (openstreetmap.org).
+ * Tiles come from window.SCD_MAP_TILES ({ url, attribution, maxZoom }, set by
+ * /api/map-config.js from the server's MAP_TILE_* settings); without it, the
+ * free OpenStreetMap tile server.
  */
 (function (root) {
     "use strict";
@@ -23,6 +26,15 @@
     const finite = p => p && Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && !(p.lat === 0 && p.lon === 0);
     const url = (lat, lon) => `https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=17/${Number(lat)}/${Number(lon)}`;
     const available = () => Boolean(root.L && root.L.map);
+    const escapeText = value => String(value).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+    function tiles() {
+        const c = root.SCD_MAP_TILES;
+        const custom = c && typeof c.url === "string" && /^https:\/\//.test(c.url) && [ "{z}", "{x}", "{y}" ].every(p => c.url.includes(p));
+        if (!custom || c.url === TILE_URL) return { url: TILE_URL, attribution: ATTRIBUTION, maxZoom: 19 };
+        const zoom = Number(c.maxZoom);
+        return { url: c.url, attribution: escapeText(c.attribution || "© OpenStreetMap contributors"), maxZoom: zoom >= 1 && zoom <= 22 ? zoom : 19 };
+    }
 
     function clear(el) {
         const s = el && maps.get(el);
@@ -39,7 +51,7 @@
         const pts = s.fitPoints;
         if (!pts.length) s.map.setView(DEFAULT_CENTER, 11);
         else if (pts.length === 1) s.map.setView([ pts[0].lat, pts[0].lon ], 16);
-        else s.map.fitBounds(L.latLngBounds(pts.map(p => [ p.lat, p.lon ])), { padding: [ 48, 48 ], maxZoom: 17 });
+        else s.map.fitBounds(L.latLngBounds(pts.map(p => [ p.lat, p.lon ])), { padding: [ 48, 48 ], maxZoom: Math.min(17, s.map.getMaxZoom()) });
     }
 
     function create(el) {
@@ -58,7 +70,8 @@
         // On phones one finger scrolls the page; two fingers pan/zoom the map.
         const map = L.map(host, { center: DEFAULT_CENTER, zoom: 11, scrollWheelZoom: !touch, dragging: !touch, tap: false, zoomControl: false });
         L.control.zoom({ position: "topright" }).addTo(map);
-        L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION, crossOrigin: true }).addTo(map);
+        const t = tiles();
+        L.tileLayer(t.url, { maxZoom: t.maxZoom, attribution: t.attribution }).addTo(map);
         const layer = L.layerGroup().addTo(map);
         const s = { map, host, overlay, layer, key: null, fitPoints: [], pendingFit: false, observer: null };
         if (root.ResizeObserver) {
@@ -95,7 +108,7 @@
         return true;
     }
 
-    const api = { show, clear, url, available, TILE_URL, DEFAULT_CENTER };
+    const api = { show, clear, url, available, tiles, TILE_URL, DEFAULT_CENTER };
     if (typeof module === "object" && module.exports) module.exports = api;
     else root.OsmMap = api;
 })(typeof window !== "undefined" ? window : globalThis);
