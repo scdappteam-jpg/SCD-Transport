@@ -3401,6 +3401,57 @@ function mobileFlightRows() {
       .sort((a, b) => a.min - b.min).slice(0, 6);
 }
 
+/* ══════════ สินค้าที่ WH ต้องหา (ออกใบ Cargo Transfer แล้ว) ══════════ */
+// Houses whose Cargo Transfer is issued but not yet picked, grouped by truck, for WH staff.
+function mobilePickGroups(jobs) {
+    const open = (jobs || []).filter(j => j.cargoTransferIssuedAt && !j.outboundPickedAt && !j.goodsLoadedAt
+        && ![ "Cancelled", "Rejected", "Billed", "InvoiceSent", "Completed" ].includes(j.status));
+    const groups = new Map();
+    for (const j of open) {
+        const key = (j.cargoTransferGroup || [ j.houseNumber ]).slice().sort().join("|");
+        if (!groups.has(key)) groups.set(key, { plate: j.aotVehiclePlate || j.vehiclePlate || "-", to: j.terminalDestination || "-",
+            when: [ j.cargoTransferDate, j.cargoTransferTime ].filter(Boolean).join(" "), issuedAt: j.cargoTransferIssuedAt, jobs: [] });
+        groups.get(key).jobs.push(j);
+    }
+    return [ ...groups.values() ].sort((a, b) => String(a.issuedAt).localeCompare(String(b.issuedAt)));
+}
+
+function mobilePickQty(job) {
+    const packing = mobilePackingSummary([ job ]);
+    if (packing !== "ยังไม่ยืนยันหน่วยบรรจุ") return packing;
+    return job.pieceCount ? `${job.pieceCount} ชิ้น` : packing;
+}
+
+function renderMPick() {
+    const box = $("#foPickCard");
+    if (!box) return;
+    const role = currentUser()?.role;
+    const groups = [ "WH_Staff", "WH3_TeamLeader", "Admin", "Executive" ].includes(role) ? mobilePickGroups(state.dashboard?.jobs) : [];
+    if (!groups.length) { box.hidden = true; box.innerHTML = ""; return; }
+    const total = groups.reduce((n, g) => n + g.jobs.length, 0);
+    box.hidden = false;
+    box.className = "fo-card fo-pick-card";
+    box.innerHTML = `
+      <div class="fo-pick-head"><b>สินค้าที่ต้องหา</b><span>${total} House · ออกใบ Cargo Transfer แล้ว</span></div>
+      ${groups.map(g => `
+        <div class="fo-pick-group">
+          <div class="fo-pick-truck">รถ ${escapeHtmlMobile(g.plate)} → ${escapeHtmlMobile(g.to)}${g.when ? ` · ${escapeHtmlMobile(g.when)}` : ""}</div>
+          ${g.jobs.map(j => `
+            <button type="button" class="fo-pick-row" data-pick-house="${escapeHtmlMobile(j.houseNumber)}">
+              <span class="loc">${escapeHtmlMobile(j.locationId || j.slotNo || "?")}</span>
+              <span class="h"><b>${escapeHtmlMobile(j.houseNumber)}</b><small>${escapeHtmlMobile(mobilePickQty(j))}${j.flightNo ? ` · ${escapeHtmlMobile(j.flightNo)}` : ""}</small></span>
+              <span class="go">${j.outboundFoundAt ? "เจอแล้ว · เบิก" : "หา →"}</span>
+            </button>`).join("")}
+        </div>`).join("")}`;
+    box.querySelectorAll("[data-pick-house]").forEach(btn => btn.addEventListener("click", () => {
+        const house = btn.dataset.pickHouse;
+        smartScanGoTab("outbound");
+        const el = $("#terminalHouse");
+        if (el) el.value = house;
+        try { unlockOutboundWorkflow(house, "manual"); } catch (error) { toast(error.message); }
+    }));
+}
+
 function renderMFlight() {
     const box = $("#foFlightCard");
     if (!box) return;
@@ -3471,6 +3522,7 @@ async function renderMHome() {
         jc.innerHTML = `\n      <div class="ez-summary-head">\n        <div><strong>สรุปคิว</strong><span>ข้อมูลวันนี้ ${formatBangkokMobile((new Date).toISOString())}</span></div>\n        <button type="button" class="ez-refresh-btn" onclick="refresh()">↻ รีเฟรช</button>\n      </div>\n      <div class="ez-summary-tiles">\n        <button type="button" class="active" onclick="showMnav('work')"><span></span><b>${runningJobs.length}</b><small>กำลังดำเนินการ</small></button>\n        <button type="button" onclick="showMnav('map')"><span></span><b>${completedJobs.length}</b><small>เสร็จสิ้น</small></button>\n        <button type="button" onclick="showMnav('work')"><span>✕</span><b>${cancelledJobs.length}</b><small>ยกเลิก</small></button>\n        <button type="button" onclick="showMnav('work')"><span>▦</span><b>${allDriverJobs.length}</b><small>ทั้งหมด</small></button>\n      </div>\n      <div class="ez-queue-title"><strong>จำนวนคิวทั้งหมด: ${allDriverJobs.length}</strong><span>กำลังดำเนินการ (${runningJobs.length}) · เสร็จสิ้น (${completedJobs.length}) · ยกเลิก (${cancelledJobs.length})</span></div>\n      <div class="ez-driver-tabs" role="tablist">\n        <button type="button" class="active">กำลังดำเนินการ (${runningJobs.length})</button>\n        <button type="button" onclick="showMnav('map')">เสร็จสิ้น (${completedJobs.length})</button>\n        <button type="button" onclick="showMnav('work')">ยกเลิก (${cancelledJobs.length})</button>\n        <button type="button" onclick="showMnav('work')">ทั้งหมด (${allDriverJobs.length})</button>\n      </div>\n      ${next ? foDriverJobCard(next) : `<div class="fo-empty">ไม่มีงานค้างตามสิทธิ์ของบัญชีนี้</div>`}`;
     }
     renderMDock();
+    renderMPick();
     renderMFlight();
     const tl = $("#foTimeline");
     if (tl) {

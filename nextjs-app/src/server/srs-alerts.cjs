@@ -5,6 +5,8 @@
 // optional e-mail via ALERT_EMAIL_WEBHOOK_URL.
 "use strict";
 
+const telegram = require("./telegram-notify.cjs");
+
 const AVG_KMH = 35;          // city/expressway mix, used only for an estimate
 const ROAD_FACTOR = 1.3;     // straight line → road distance
 
@@ -50,15 +52,54 @@ async function emailAlert(alert) {
     } finally { clearTimeout(timer); }
 }
 
-async function notify(db, createAlert, { message, severity = "warning", roles, houseNumber = "", kind, title = "" }) {
+async function notify(db, createAlert, { message, severity = "warning", roles, houseNumber = "", kind, title = "", extra = {} }) {
     const alert = await createAlert(db, message, severity);
-    Object.assign(alert, { audience: roles, kind, title, ...(houseNumber ? { houseNumber } : {}) });
+    Object.assign(alert, { audience: roles, kind, title, ...(houseNumber ? { houseNumber } : {}), ...extra });
     await emailAlert(alert);
+    await telegram.send(alert);
     return alert;
 }
 
 const houseList = jobs => [...new Set(jobs.map(j => j.houseNumber))].join(", ");
 const plates = jobs => [...new Set(jobs.map(j => j.vehiclePlate).filter(Boolean))].join(", ") || "-";
+
+// Planned packing such as "3 CTN + 1 PLT"; falls back to the piece count.
+function packing(job) {
+    try {
+        const plan = require("./inbound-receipts.cjs").planned(job);
+        if (plan.known) return Object.entries(plan.counts).map(([unit, qty]) => `${qty} ${unit}`).join(" + ");
+    } catch { /* fall back below */ }
+    return job.pieceCount ? `${job.pieceCount} ชิ้น` : "";
+}
+
+// What the warehouse must find for one Cargo Transfer: each House with its storage slot and count.
+function pickList(jobs) {
+    return jobs.map(job => ({
+        houseNumber: job.houseNumber,
+        location: job.locationId || job.slotNo || "",
+        pieces: packing(job),
+        flightNo: job.flightNo || "",
+        customerName: job.customerName || ""
+    }));
+}
+
+// A Cargo Transfer was issued → WH staff must find these Houses and bring them to the dock.
+async function cargoTransferIssued(db, createAlert, jobs, payload = {}) {
+    if (!jobs.length) return null;
+    const items = pickList(jobs);
+    const plate = payload.vehiclePlate || jobs[0].aotVehiclePlate || jobs[0].vehiclePlate || "-";
+    const vehicle = [plate, payload.vehicleType].filter(Boolean).join(" ");
+    const to = payload.transferTo || jobs[0].terminalDestination || "Terminal";
+    const when = [payload.transferDate, payload.transferTime].filter(Boolean).join(" ");
+    const line = (item, i) => `${i + 1}) ${item.houseNumber} · ช่อง ${item.location || "ยังไม่ระบุ"}${item.pieces ? ` · ${item.pieces}` : ""}${item.flightNo ? ` · ${item.flightNo}` : ""}`;
+    const head = `ใบ Cargo Transfer ออกแล้ว · รถ ${vehicle} ไป ${to}${when ? ` · ${when}` : ""} · WH หาสินค้า ${items.length} House`;
+    return notify(db, createAlert, {
+        kind: "WH-PickList", title: `WH หาสินค้า ${items.length} House`, severity: "warning",
+        roles: ["WH_Staff", "WH3_TeamLeader", "Admin"], houseNumber: items[0].houseNumber,
+        message: `${head}: ${items.map(i => `${i.houseNumber} (${i.location || "ยังไม่ระบุช่อง"})`).join(", ")}`,
+        extra: { pickList: items, telegramText: `${head}\n${items.map(line).join("\n")}` }
+    });
+}
 
 // Step 1: truck left the customer (pickup complete) → Shipping/EI start documents.
 async function leftFactory(db, createAlert, jobs, payload, nowIso) {
@@ -123,4 +164,4 @@ function forViewer(alerts, role) {
     return (alerts || []).filter(alert => !Array.isArray(alert.audience) || alert.audience.includes(role) || role === "Executive");
 }
 
-module.exports = { parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirportArea, arrivedAirport, arrivedTerminal, docsCompleted, holdOpened, reXray, forViewer };
+module.exports = { pickList, cargoTransferIssued, parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirportArea, arrivedAirport, arrivedTerminal, docsCompleted, holdOpened, reXray, forViewer };
