@@ -1885,6 +1885,8 @@ function vehicleTypeForPlate(plate, driver = null) {
 function fillAdminVehicleType(driver = selectedAdminDriver()) {
     const input = $("#adminVehicleType");
     if (!input) return;
+    // The fleet list is loaded on first use; the loader fills this field again.
+    if (state.fleetPlates === undefined && currentWebUser() && typeof loadWizardFleetPlates === "function") loadWizardFleetPlates();
     input.value = vehicleTypeForPlate($("#adminVehiclePlate")?.value, driver) || "";
 }
 
@@ -4236,7 +4238,11 @@ async function loadWizardFleetPlates() {
     try {
         const data = await api("/api/fleet/directory", undefined, "GET");
         state.fleetPlates = (data?.vehicles || []).filter(v => v.plate).map(v => ({ plate: v.plate, primaryPlate: v.primaryPlate || "", vehicleType: v.vehicleType || "" }));
-        if (!$("#adminVehicleType")?.value) fillAdminVehicleType();
+        if ($("#adminVehicleType") && !$("#adminVehicleType").value && $("#adminVehiclePlate")?.value) {
+            fillAdminVehicleType();
+            if (typeof renderCargoPreview === "function" && $("#view-admin")?.classList.contains("active")) renderCargoPreview();
+            if (typeof updateAdminStepSummaries === "function") updateAdminStepSummaries();
+        }
         if (state.groupWizard?.open && state.groupWizard.step === 2) renderGroupWizard();
     } catch (error) {
         state.fleetPlates = null;
@@ -11955,6 +11961,7 @@ function bindEvents() {
     $("#adminEditorPanel")?.addEventListener("input", () => updateAdminStepSummaries());
     $("#adminEditorPanel")?.addEventListener("change", () => updateAdminStepSummaries());
     setAdminStep(1, { force: true });
+    if ($("#adminVehiclePlate")?.value && !$("#adminVehicleType")?.value) fillAdminVehicleType();
     $("#createJobBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const { rows, payload } = adminPayloadFromCurrentForm();
         const data = await api(rows.length > 1 ? "/api/admin/job-batch" : "/api/admin/job", payload);
