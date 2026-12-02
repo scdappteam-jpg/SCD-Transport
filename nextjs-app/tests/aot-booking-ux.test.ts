@@ -81,4 +81,9 @@ test('AOT tab has queue number, status, batch list and an optional AOT link',()=
     const tiles=require('../src/server/map-tiles.cjs');
     assert.match(tiles.script({AOT_QUEUE_URL:'https://queue.example/aot'}),/window\.SCD_AOT_QUEUE_URL="https:\/\/queue\.example\/aot"/);
     assert.match(tiles.script({AOT_QUEUE_URL:'javascript:alert(1)'}),/window\.SCD_AOT_QUEUE_URL="";/);
+    // Unset falls back to the AOT EZ Queue site; mobile step 3 shows the same link.
+    assert.match(tiles.script({}),/window\.SCD_AOT_QUEUE_URL="https:\/\/ezqueue\.airportthai\.co\.th\/fems\/#\/mainmenu\/queue-booking\/view"/);
+    const mobileHtml=readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),mobileJs=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
+    assert.match(mobileHtml,/id="mobileAotQueueLink"[^>]*target="_blank"[^>]*rel="noopener"/);
+    assert.match(mobileJs,/\$\("#mobileAotQueueLink"\)[\s\S]{0,200}window\.SCD_AOT_QUEUE_URL/);
 });

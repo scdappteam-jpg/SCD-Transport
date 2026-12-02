@@ -1628,6 +1628,12 @@ function updateTerminalRequirements() {
     $$(".tgint-only-check").forEach(item => {
         item.style.display = terminal === "TGINT" ? "" : "none";
     });
+    const aotLink = $("#mobileAotQueueLink");
+    if (aotLink) {
+        const url = String(window.SCD_AOT_QUEUE_URL || "");
+        aotLink.hidden = !/^https:\/\//.test(url);
+        if (!aotLink.hidden) aotLink.href = url;
+    }
     $("#lithiumDocLabel").textContent = job?.requiresLithiumDocs ? "เอกสารลิเธียม / Permit (Required)" : "เอกสารเพิ่มเติม / Optional document";
     const info = $("#terminalJobInfo");
     const locationInfo = $("#outboundLocationInfo");
