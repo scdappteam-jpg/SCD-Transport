@@ -25,7 +25,8 @@ function assertChecklist(job,p){
 function locations(db){return [...(db.locations||[]),...(db.warehouseMap?.locations||[]),...(db.warehouseMaps||[]).flatMap(m=>(m.zones||[]).flatMap(z=>z.slots||[]))];}
 function validateLocation(db,job,p){
     const key=String(p.newLocationId||p.locationId||'').trim().toLowerCase();
-    const loc=locations(db).find(l=>[l.id,l.code].some(v=>String(v||'').toLowerCase()===key));
+    // "<prefix>-ZONE" is the shared zone-level area, created on first use.
+    const loc=locations(db).find(l=>[l.id,l.code].some(v=>String(v||'').toLowerCase()===key))||require('./free-slots.cjs').ensureZoneFloor(db,key);
     if(!loc)fail('ไม่พบ Location',404);
     if(loc.active===false||['Closed','Blocked'].includes(loc.status))fail('Location ปิดใช้งานหรือถูกบล็อก');
     const zone=(db.warehouseMap?.zones||[]).find(z=>z.id===loc.zoneId);
@@ -35,10 +36,12 @@ function validateLocation(db,job,p){
     const level=p.level===undefined?1:Number(p.level);
     if(!Number.isSafeInteger(level)||level<1||(loc.maxLevels&&level>loc.maxLevels))fail('ระดับ Location ไม่ถูกต้อง',422);
     const other=(loc.occupiedBy||[]).filter(o=>o.houseNumber!==job.houseNumber);
-    const flexible=zone?.storageMode==='Flexible';
+    const zoneLevel=loc.zoneLevel===true;
+    if(zoneLevel&&!(Number(p.pallets)>0))fail('เก็บแบบเลือกโซน ต้องใส่จำนวนพาเลท (ประมาณได้) เพื่อคิดความจุโซน',422);
+    const flexible=zoneLevel||zone?.storageMode==='Flexible';
     if(loc.status==='Occupied'&&loc.currentHouseId&&loc.currentHouseId!==job.houseNumber&&(!flexible||!other.some(o=>o.houseNumber===loc.currentHouseId)))fail('Location มี House อื่นอยู่');
     if(!flexible&&other.length)fail('Location มี House อื่นอยู่');
-    if(flexible&&other.length&&!['maxPallets','maxBoxes','maxAreaSqm','maxVolumeCbm'].some(k=>Number(loc[k])>0||Number(zone?.[k])>0))fail('ต้องกำหนดความจุ Flexible ก่อนจัดเก็บร่วมกับ House อื่น');
+    if(flexible&&!zoneLevel&&other.length&&!['maxPallets','maxBoxes','maxAreaSqm','maxVolumeCbm'].some(k=>Number(loc[k])>0||Number(zone?.[k])>0))fail('ต้องกำหนดความจุ Flexible ก่อนจัดเก็บร่วมกับ House อื่น');
     for(const [field,max] of [['pallets','maxPallets'],['boxes','maxBoxes'],['areaSqm','maxAreaSqm'],['volumeCbm','maxVolumeCbm']]){
         const value=Number(p[field]??0);
         if(!Number.isFinite(value)||value<0||(['pallets','boxes'].includes(field)&&!Number.isSafeInteger(value)))fail('จำนวนจัดเก็บต้องเป็นค่าที่ไม่ติดลบและถูกหน่วย',422);

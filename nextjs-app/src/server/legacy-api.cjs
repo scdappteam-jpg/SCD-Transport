@@ -6606,6 +6606,13 @@ async function handleApi(req, res, pathname) {
             job.scannedPieceCount = payload.pieces.length;
         }
         job.status = payload.trackType === "Pair" && inboundReceipts.house(job).complete ? "ReadyForTerminal" : "Stored";
+        if (wmLocation?.zoneId) {
+            // Zone capacity counts jobs by warehouseZoneId; a stored House no longer holds a reservation.
+            job.warehouseZoneId = wmLocation.zoneId;
+            job.warehouseReservedZoneId = "";
+            job.warehouseReservedPallets = 0;
+            job.warehouseReservationStatus = "";
+        }
         job.locationId = finalLocId;
         job.warehouseLocation = wmLocation ? `${finalLocId}-L${Number(payload.level)||1}` : finalLocId;
         job.dimensionText = payload.dimensionText || job.dimensionText || "";
@@ -6633,6 +6640,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res,404,{error:"House number not found"});
+        Object.assign(payload, warehouseInbound.storageQuantities(db, job, payload));
         let target;
         try { target=warehouseInbound.validateLocation(db,job,payload); }
         catch(error){return sendJson(res,error.statusCode||409,{error:error.message});}
@@ -8216,7 +8224,12 @@ async function handleApi(req, res, pathname) {
             error: "Location not found"
         });
         const zone = (db.warehouseMap?.zones || []).find(item => item.id === loc.zoneId);
-        const isFlexible = zone?.storageMode === "Flexible";
+        const isFlexible = zone?.storageMode === "Flexible" || loc.zoneLevel === true;
+        if (loc.zoneLevel === true) {
+            const job = (db.jobs || []).find(j => j.houseNumber === houseNumber);
+            try { warehouseInbound.validateLocation(db, job || { houseNumber }, payload); }
+            catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+        }
         const lvl = Number(level) || 1;
         if (!isFlexible && lvl > loc.maxLevels) return sendJson(res, 400, {
             error: `ช่องนี้รองรับสูงสุด ${loc.maxLevels} ระดับ`

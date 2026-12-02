@@ -13177,26 +13177,19 @@ function reservationPalletsFromJob(job) {
     return /pallet|plt|พาเลท/.test(packageType) ? Math.max(0, Number(job.pieceCount) || 0) : 0;
 }
 
-// Free room per zone for the reservation dropdown: free slots from the map and fill % from capacity.
+// Pallet room per zone for the reservation dropdown, from the zone capacity settings.
 async function reservationZoneRoom() {
     const room = new Map();
-    const [slots, capacity] = await Promise.all([
-        api("/api/warehouse/free-slots", null, "GET").catch(() => null),
-        api("/api/warehouse/zones/capacity", null, "GET").catch(() => null)
-    ]);
-    (slots?.zones || []).forEach(z => room.set(z.id, { free: z.freeCount, total: z.total, fillPct: null }));
-    (capacity?.zones || []).forEach(z => room.set(z.id, { ...(room.get(z.id) || { free: null, total: 0 }), fillPct: Number(z.fillPct) || 0 }));
+    const capacity = await api("/api/warehouse/zones/capacity", null, "GET").catch(() => null);
+    (capacity?.zones || []).forEach(z => room.set(z.id, { max: Number(z.maxPallets) || 0, left: Number(z.availablePallets) || 0, fillPct: Number(z.fillPct) || 0 }));
     return room;
 }
 
 function reservationZoneLabel(zone, room) {
     const r = room.get(zone.id);
     if (!r) return zone.name;
-    const parts = [zone.name];
-    if (r.total > 0) parts.push(`ว่าง ${r.free}/${r.total} ช่อง`);
-    if (r.fillPct !== null && r.fillPct !== undefined) parts.push(`ใช้ไป ${r.fillPct}%`);
-    if (r.fillPct >= 90 || (r.total > 0 && r.free === 0)) parts.push("⚠ เกือบเต็ม");
-    return parts.join(" · ");
+    if (!r.max) return `${zone.name} · ยังไม่ตั้งความจุ`;
+    return [zone.name, `เหลือ ${r.left}/${r.max} PLT`, `ใช้ไป ${r.fillPct}%`].concat(r.fillPct >= 90 || r.left <= 0 ? ["⚠ เกือบเต็ม"] : []).join(" · ");
 }
 
 async function openWarehouseReservationModal(jobs) {
@@ -13216,10 +13209,14 @@ async function openWarehouseReservationModal(jobs) {
         const warn = modal.querySelector(`.wh-reserve-warn[data-house="${CSS.escape(select.dataset.house)}"]`);
         const r = room.get(select.value);
         if (!warn) return;
-        warn.hidden = !(r && (r.fillPct >= 90 || (r.total > 0 && r.free === 0)));
-        if (!warn.hidden) warn.textContent = r.free === 0 && r.total > 0 ? "โซนนี้ไม่มีช่องว่างแล้ว — เลือกโซนอื่นหรือแจ้งหัวหน้าคลัง" : `โซนนี้ใช้ไป ${r.fillPct}% (เกือบเต็ม) — ตรวจหน้างานก่อนจอง`;
+        const pallets = Number(modal.querySelector(`.wh-reserve-pallet[data-house="${CSS.escape(select.dataset.house)}"]`)?.value) || 0;
+        warn.hidden = !(r && r.max && (r.fillPct >= 90 || pallets > r.left));
+        if (!warn.hidden) warn.textContent = pallets > r.left ? `โซนนี้เหลือ ${r.left} PLT ไม่พอ ${pallets} PLT — เลือกโซนอื่นหรือแจ้งหัวหน้าคลัง` : `โซนนี้ใช้ไป ${r.fillPct}% (เกือบเต็ม) — ตรวจหน้างานก่อนจอง`;
     };
-    modal.querySelectorAll(".wh-reserve-zone").forEach(select => { warnFull(select); select.addEventListener("change", () => warnFull(select)); });
+    modal.querySelectorAll(".wh-reserve-zone").forEach(select => {
+        select.addEventListener("change", () => warnFull(select));
+        modal.querySelector(`.wh-reserve-pallet[data-house="${CSS.escape(select.dataset.house)}"]`)?.addEventListener("input", () => warnFull(select));
+    });
     list.forEach(job => {
         const input = modal.querySelector(`.wh-reserve-pallet[data-house="${CSS.escape(job.houseNumber)}"]`);
         if (!input) return;
@@ -13232,6 +13229,7 @@ async function openWarehouseReservationModal(jobs) {
             input.title = "งาน Carton จองเฉพาะโซน ไม่คำนวณเป็นพาเลท";
         }
     });
+    modal.querySelectorAll(".wh-reserve-zone").forEach(warnFull);
     Object.assign(modal.querySelector(".modal-box")?.style || {}, {
         background: "#ffffff",
         opacity: "1",
