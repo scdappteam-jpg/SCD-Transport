@@ -8483,6 +8483,11 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, saved });
     }
+    if ((req.method === "GET" || req.method === "POST") && pathname === "/api/warehouse/zones") {
+        // Zone picker for attendance check-in (mobile) and task groups (web).
+        const zones = (readDb().warehouseMap?.zones || []).map(z => ({ id: z.id, name: z.name }));
+        return sendJson(res, 200, { ok: true, zones });
+    }
     if (req.method === "GET" && pathname === "/api/warehouse/zones/capacity") {
         const db = readDb();
         const zones = db.warehouseMap?.zones || [];
