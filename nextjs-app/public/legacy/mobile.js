@@ -2026,7 +2026,14 @@ function bindEvents() {
         if (event.target.id === "releaseDocumentSheet") closeReleaseDocumentSheet();
     });
     $("#releaseDocumentSubmitBtn")?.addEventListener("click", event => runAction(event.currentTarget, submitReleaseDocuments));
+    const pickFreeSlot = target => window.FreeSlotPicker?.open({
+        houseNumber: normalizeHouseBarcode($("#scanHouse").value),
+        onPick: code => { $(target).value = code; toast("เลือก " + code + " แล้ว กดปุ่มยืนยันด้านล่างเพื่อบันทึก"); }
+    });
+    $("#putawayFreeBtn")?.addEventListener("click", () => pickFreeSlot("#scanLocation"));
+    $("#moveFreeBtn")?.addEventListener("click", () => pickFreeSlot("#moveLocationId"));
     $("#twinScanBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
+        if (!$("#scanLocation").value.trim()) throw new Error("กรุณายิงหรือเลือก Location ก่อน");
         await api("/api/inbound/twin-scan", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             locationId: $("#scanLocation").value.trim(),

@@ -13177,18 +13177,49 @@ function reservationPalletsFromJob(job) {
     return /pallet|plt|พาเลท/.test(packageType) ? Math.max(0, Number(job.pieceCount) || 0) : 0;
 }
 
+// Free room per zone for the reservation dropdown: free slots from the map and fill % from capacity.
+async function reservationZoneRoom() {
+    const room = new Map();
+    const [slots, capacity] = await Promise.all([
+        api("/api/warehouse/free-slots", null, "GET").catch(() => null),
+        api("/api/warehouse/zones/capacity", null, "GET").catch(() => null)
+    ]);
+    (slots?.zones || []).forEach(z => room.set(z.id, { free: z.freeCount, total: z.total, fillPct: null }));
+    (capacity?.zones || []).forEach(z => room.set(z.id, { ...(room.get(z.id) || { free: null, total: 0 }), fillPct: Number(z.fillPct) || 0 }));
+    return room;
+}
+
+function reservationZoneLabel(zone, room) {
+    const r = room.get(zone.id);
+    if (!r) return zone.name;
+    const parts = [zone.name];
+    if (r.total > 0) parts.push(`ว่าง ${r.free}/${r.total} ช่อง`);
+    if (r.fillPct !== null && r.fillPct !== undefined) parts.push(`ใช้ไป ${r.fillPct}%`);
+    if (r.fillPct >= 90 || (r.total > 0 && r.free === 0)) parts.push("⚠ เกือบเต็ม");
+    return parts.join(" · ");
+}
+
 async function openWarehouseReservationModal(jobs) {
     const list = Array.isArray(jobs) ? jobs : [];
     if (!list.length) return;
     await loadWarehouseMap();
     const zones = whMapState.zones || [];
     if (!zones.length) return toast("ยังไม่มีโซนในแผนที่คลัง", "error");
+    const room = await reservationZoneRoom();
     document.getElementById("warehouseReservationModal")?.remove();
     const modal = document.createElement("div");
     modal.id = "warehouseReservationModal";
     modal.className = "modal-overlay show";
-    modal.innerHTML = `<div class="modal-box" style="max-width:760px"><div class="modal-header"><span>จองพื้นที่ล่วงหน้า</span><button class="modal-close" onclick="document.getElementById('warehouseReservationModal').remove()">✕</button></div><div class="modal-body" style="padding:18px 20px"><p style="margin:0 0 14px;color:var(--muted);font-size:13px">เลือกโซนให้ House ที่ยืนยันแล้ว และกรอกพาเลทเฉพาะเมื่อทราบจริง — จำนวนกล่องจะไม่ถูกแปลงเป็นพาเลท</p><div style="display:grid;gap:9px">${list.map((job, index) => { const preferred = defaultReservationZone(job, zones); return `<div style="display:grid;grid-template-columns:1.1fr 1.2fr 130px;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px"><div><strong>${safeHtml(job.houseNumber)}</strong><small style="display:block;color:var(--muted)">${safeHtml(job.customerName || "-")}</small></div><select class="form-input wh-reserve-zone" data-house="${safeHtml(job.houseNumber)}">${zones.map(zone => `<option value="${safeHtml(zone.id)}" ${zone.id === preferred?.id ? "selected" : ""}>${safeHtml(zone.name)}</option>`).join("")}</select><input class="form-input wh-reserve-pallet" data-house="${safeHtml(job.houseNumber)}" type="number" min="0" step="1" placeholder="พาเลท (ถ้าทราบ)"></div>`; }).join("")}</div></div><div class="modal-footer"><button class="btn" onclick="saveWarehouseReservations()">บันทึกการจอง</button><button class="btn btn-outline" onclick="document.getElementById('warehouseReservationModal').remove()">ข้ามก่อน</button></div></div>`;
+    modal.innerHTML = `<div class="modal-box" style="max-width:760px"><div class="modal-header"><span>จองพื้นที่ล่วงหน้า</span><button class="modal-close" onclick="document.getElementById('warehouseReservationModal').remove()">✕</button></div><div class="modal-body" style="padding:18px 20px"><p style="margin:0 0 14px;color:var(--muted);font-size:13px">เลือกโซนให้ House ที่ยืนยันแล้ว และกรอกพาเลทเฉพาะเมื่อทราบจริง — จำนวนกล่องจะไม่ถูกแปลงเป็นพาเลท</p><div style="display:grid;gap:9px">${list.map((job, index) => { const preferred = defaultReservationZone(job, zones); return `<div style="display:grid;grid-template-columns:1.1fr 1.2fr 130px;gap:10px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:10px"><div><strong>${safeHtml(job.houseNumber)}</strong><small style="display:block;color:var(--muted)">${safeHtml(job.customerName || "-")}</small></div><select class="form-input wh-reserve-zone" data-house="${safeHtml(job.houseNumber)}">${zones.map(zone => `<option value="${safeHtml(zone.id)}" ${zone.id === preferred?.id ? "selected" : ""}>${safeHtml(reservationZoneLabel(zone, room))}</option>`).join("")}</select><input class="form-input wh-reserve-pallet" data-house="${safeHtml(job.houseNumber)}" type="number" min="0" step="1" placeholder="พาเลท (ถ้าทราบ)"><small class="wh-reserve-warn" data-house="${safeHtml(job.houseNumber)}" style="grid-column:1/-1;color:#b91c1c;font-weight:600" hidden></small></div>`; }).join("")}</div></div><div class="modal-footer"><button class="btn" onclick="saveWarehouseReservations()">บันทึกการจอง</button><button class="btn btn-outline" onclick="document.getElementById('warehouseReservationModal').remove()">ข้ามก่อน</button></div></div>`;
     document.body.appendChild(modal);
+    const warnFull = select => {
+        const warn = modal.querySelector(`.wh-reserve-warn[data-house="${CSS.escape(select.dataset.house)}"]`);
+        const r = room.get(select.value);
+        if (!warn) return;
+        warn.hidden = !(r && (r.fillPct >= 90 || (r.total > 0 && r.free === 0)));
+        if (!warn.hidden) warn.textContent = r.free === 0 && r.total > 0 ? "โซนนี้ไม่มีช่องว่างแล้ว — เลือกโซนอื่นหรือแจ้งหัวหน้าคลัง" : `โซนนี้ใช้ไป ${r.fillPct}% (เกือบเต็ม) — ตรวจหน้างานก่อนจอง`;
+    };
+    modal.querySelectorAll(".wh-reserve-zone").forEach(select => { warnFull(select); select.addEventListener("change", () => warnFull(select)); });
     list.forEach(job => {
         const input = modal.querySelector(`.wh-reserve-pallet[data-house="${CSS.escape(job.houseNumber)}"]`);
         if (!input) return;
