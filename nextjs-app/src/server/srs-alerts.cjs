@@ -91,12 +91,12 @@ async function cargoTransferIssued(db, createAlert, jobs, payload = {}) {
     const vehicle = [plate, payload.vehicleType].filter(Boolean).join(" ");
     const to = payload.transferTo || jobs[0].terminalDestination || "Terminal";
     const when = [payload.transferDate, payload.transferTime].filter(Boolean).join(" ");
-    const line = (item, i) => `${i + 1}) ${item.houseNumber} · ช่อง ${item.location || "ยังไม่ระบุ"}${item.pieces ? ` · ${item.pieces}` : ""}${item.flightNo ? ` · ${item.flightNo}` : ""}`;
+    const line = (item, i) => `${i + 1}) ${item.houseNumber}${item.customerName ? ` · ${item.customerName}` : ""} · ช่อง ${item.location || "ยังไม่ระบุ"}${item.pieces ? ` · ${item.pieces}` : ""}${item.flightNo ? ` · ${item.flightNo}` : ""}`;
     const head = `ใบ Cargo Transfer ออกแล้ว · รถ ${vehicle} ไป ${to}${when ? ` · ${when}` : ""} · WH หาสินค้า ${items.length} House`;
     return notify(db, createAlert, {
         kind: "WH-PickList", title: `WH หาสินค้า ${items.length} House`, severity: "warning",
         roles: ["WH_Staff", "WH3_TeamLeader", "Admin"], houseNumber: items[0].houseNumber,
-        message: `${head}: ${items.map(i => `${i.houseNumber} (${i.location || "ยังไม่ระบุช่อง"})`).join(", ")}`,
+        message: `${head}: ${items.map(i => `${i.houseNumber}${i.customerName ? ` ${i.customerName}` : ""} (${i.location || "ยังไม่ระบุช่อง"})`).join(", ")}`,
         extra: { pickList: items, telegramText: `${head}\n${items.map(line).join("\n")}` }
     });
 }

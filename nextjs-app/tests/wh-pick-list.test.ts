@@ -13,7 +13,7 @@ const html=readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),
 type Alert=Record<string,unknown>;
 const createAlert=async(db:{alerts:Alert[]},message:string,severity:string)=>{const a:Alert={id:'A1',message,severity};if(/\bSIT(?:UI)?[-A-Z0-9]/i.test(message))a.simulation=true;db.alerts.push(a);return a;};
 const jobs=()=>[
-  {houseNumber:'4840814312',locationId:'A-01',pieceCount:3,flightNo:'TG642',aotVehiclePlate:'70-1234'},
+  {houseNumber:'4840814312',locationId:'A-01',pieceCount:3,flightNo:'TG642',aotVehiclePlate:'70-1234',customerName:'QMB CO., LTD'},
   {houseNumber:'4840814313',slotNo:'B-02',flightNo:'TG642'},
 ];
 
@@ -25,8 +25,10 @@ test('issuing a Cargo Transfer tells WH which Houses to find and where they are'
   assert.equal(a.pickList.length,2);
   assert.equal(a.pickList[0].location,'A-01');
   assert.equal(a.pickList[1].location,'B-02');
-  assert.match(a.message,/4840814312 \(A-01\)/);
-  assert.match(a.telegramText,/1\) 4840814312 · ช่อง A-01 · 3 ชิ้น · TG642/);
+  assert.match(a.message,/4840814312 QMB CO\., LTD \(A-01\)/);
+  assert.equal(a.pickList[0].customerName,'QMB CO., LTD');
+  assert.match(a.telegramText,/1\) 4840814312 · QMB CO\., LTD · ช่อง A-01 · 3 ชิ้น · TG642/);
+  assert.match(a.telegramText,/2\) 4840814313 · ช่อง B-02/);
   assert.match(a.telegramText,/รถ 70-1234 6 ล้อ ไป TG · 2026-12-02 14:00/);
   assert.equal(a.telegramStatus,'NotConfigured');
 });
@@ -75,4 +77,9 @@ test('WH mobile home lists Houses to find, grouped by truck, until they are pick
   assert.equal(groups[0].jobs.map((j:{houseNumber:string})=>j.houseNumber).join(','),'H1,H2');
   assert.ok(html.includes('id="foPickCard"'));
   assert.ok(mobile.includes('renderMPick();\n    renderMFlight();'));
+});
+
+test('the WH pick card shows the customer of each House',()=>{
+  const fn=mobile.slice(mobile.indexOf('function renderMPick('),mobile.indexOf('function renderMFlight('));
+  assert.match(fn,/j\.customerName \? `<em class="cust">\$\{escapeHtmlMobile\(j\.customerName\)\}<\/em>`/);
 });

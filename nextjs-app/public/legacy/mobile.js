@@ -3439,7 +3439,7 @@ function renderMPick() {
           ${g.jobs.map(j => `
             <button type="button" class="fo-pick-row" data-pick-house="${escapeHtmlMobile(j.houseNumber)}">
               <span class="loc">${escapeHtmlMobile(j.locationId || j.slotNo || "?")}</span>
-              <span class="h"><b>${escapeHtmlMobile(j.houseNumber)}</b><small>${escapeHtmlMobile(mobilePickQty(j))}${j.flightNo ? ` · ${escapeHtmlMobile(j.flightNo)}` : ""}</small></span>
+              <span class="h"><b>${escapeHtmlMobile(j.houseNumber)}</b>${j.customerName ? `<em class="cust">${escapeHtmlMobile(j.customerName)}</em>` : ""}<small>${escapeHtmlMobile(mobilePickQty(j))}${j.flightNo ? ` · ${escapeHtmlMobile(j.flightNo)}` : ""}</small></span>
               <span class="go">${j.outboundFoundAt ? "เจอแล้ว · เบิก" : "หา →"}</span>
             </button>`).join("")}
         </div>`).join("")}`;
