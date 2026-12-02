@@ -3422,34 +3422,83 @@ function mobilePickQty(job) {
     return job.pieceCount ? `${job.pieceCount} ชิ้น` : packing;
 }
 
+// Text a WH search matches: House, customer, slot, flight and truck.
+function mobilePickText(job, group) {
+    return [ job.houseNumber, job.customerName, job.locationId, job.slotNo, job.flightNo, group?.plate, group?.to ]
+        .filter(Boolean).join(" ").toLowerCase();
+}
+
+// Filter by search text and customer, then order rows by slot so staff walk the aisles once; found rows go last.
+function mobilePickView(groups, { q = "", customer = "" } = {}) {
+    const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
+    const slot = j => String(j.locationId || j.slotNo || "￿");
+    return groups.map(g => ({ ...g, jobs: g.jobs
+        .filter(j => (!customer || (j.customerName || "ไม่ระบุลูกค้า") === customer) && words.every(w => mobilePickText(j, g).includes(w)))
+        .sort((x, y) => (!!x.outboundFoundAt - !!y.outboundFoundAt) || slot(x).localeCompare(slot(y), "en", { numeric: true })) }))
+        .filter(g => g.jobs.length);
+}
+
+const M_PICK_FOLD = 6;
 function renderMPick() {
     const box = $("#foPickCard");
     if (!box) return;
     const role = currentUser()?.role;
     const groups = [ "WH_Staff", "WH3_TeamLeader", "Admin", "Executive" ].includes(role) ? mobilePickGroups(state.dashboard?.jobs) : [];
     if (!groups.length) { box.hidden = true; box.innerHTML = ""; return; }
-    const total = groups.reduce((n, g) => n + g.jobs.length, 0);
+    const all = groups.flatMap(g => g.jobs);
+    const filter = state.mPick ||= { q: "", customer: "", open: {} };
+    const customers = [ ...all.reduce((m, j) => m.set(j.customerName || "ไม่ระบุลูกค้า", (m.get(j.customerName || "ไม่ระบุลูกค้า") || 0) + 1), new Map()) ]
+        .sort((a, b) => b[1] - a[1]);
+    if (filter.customer && !customers.some(([c]) => c === filter.customer)) filter.customer = "";
+    const found = all.filter(j => j.outboundFoundAt).length;
+    const tools = all.length > 4;
     box.hidden = false;
     box.className = "fo-card fo-pick-card";
     box.innerHTML = `
-      <div class="fo-pick-head"><b>สินค้าที่ต้องหา</b><span>${total} House · ออกใบ Cargo Transfer แล้ว</span></div>
-      ${groups.map(g => `
-        <div class="fo-pick-group">
-          <div class="fo-pick-truck">รถ ${escapeHtmlMobile(g.plate)} → ${escapeHtmlMobile(g.to)}${g.when ? ` · ${escapeHtmlMobile(g.when)}` : ""}</div>
-          ${g.jobs.map(j => `
-            <button type="button" class="fo-pick-row" data-pick-house="${escapeHtmlMobile(j.houseNumber)}">
-              <span class="loc">${escapeHtmlMobile(j.locationId || j.slotNo || "?")}</span>
-              <span class="h"><b>${escapeHtmlMobile(j.houseNumber)}</b>${j.customerName ? `<em class="cust">${escapeHtmlMobile(j.customerName)}</em>` : ""}<small>${escapeHtmlMobile(mobilePickQty(j))}${j.flightNo ? ` · ${escapeHtmlMobile(j.flightNo)}` : ""}</small></span>
-              <span class="go">${j.outboundFoundAt ? "เจอแล้ว · เบิก" : "หา →"}</span>
-            </button>`).join("")}
-        </div>`).join("")}`;
-    box.querySelectorAll("[data-pick-house]").forEach(btn => btn.addEventListener("click", () => {
-        const house = btn.dataset.pickHouse;
-        smartScanGoTab("outbound");
-        const el = $("#terminalHouse");
-        if (el) el.value = house;
-        try { unlockOutboundWorkflow(house, "manual"); } catch (error) { toast(error.message); }
+      <div class="fo-pick-head"><b>สินค้าที่ต้องหา</b><span>เจอแล้ว ${found}/${all.length} House · ออกใบ Cargo Transfer แล้ว</span></div>
+      ${tools ? `<div class="fo-pick-tools">
+        <input type="search" id="foPickSearch" inputmode="search" autocomplete="off" placeholder="ค้นหา House ลูกค้า ช่อง เที่ยวบิน" value="${escapeHtmlMobile(filter.q)}" aria-label="ค้นหาสินค้าที่ต้องหา">
+        ${customers.length > 1 ? `<div class="fo-pick-chips" role="group" aria-label="กรองตามลูกค้า">
+          <button type="button" data-pick-cust="" aria-pressed="${!filter.customer}">ทั้งหมด ${all.length}</button>
+          ${customers.map(([c, n]) => `<button type="button" data-pick-cust="${escapeHtmlMobile(c)}" aria-pressed="${filter.customer === c}">${escapeHtmlMobile(c)} ${n}</button>`).join("")}
+        </div>` : ""}
+      </div>` : ""}
+      <div id="foPickList"></div>`;
+    const list = $("#foPickList");
+    const draw = () => {
+        const view = mobilePickView(groups, filter);
+        const searching = !!(filter.q || filter.customer);
+        list.innerHTML = view.length ? view.map((g, gi) => {
+            const key = g.jobs.map(j => j.houseNumber).join("|") + gi;
+            const open = searching || filter.open[key] || g.jobs.length <= M_PICK_FOLD;
+            const rows = open ? g.jobs : g.jobs.slice(0, M_PICK_FOLD);
+            return `<div class="fo-pick-group">
+              <div class="fo-pick-truck">รถ ${escapeHtmlMobile(g.plate)} → ${escapeHtmlMobile(g.to)}${g.when ? ` · ${escapeHtmlMobile(g.when)}` : ""} · ${g.jobs.length} House</div>
+              ${rows.map(j => `
+                <button type="button" class="fo-pick-row${j.outboundFoundAt ? " done" : ""}" data-pick-house="${escapeHtmlMobile(j.houseNumber)}">
+                  <span class="loc">${escapeHtmlMobile(j.locationId || j.slotNo || "?")}</span>
+                  <span class="h"><b>${escapeHtmlMobile(j.houseNumber)}</b>${j.customerName ? `<em class="cust">${escapeHtmlMobile(j.customerName)}</em>` : ""}<small>${escapeHtmlMobile(mobilePickQty(j))}${j.flightNo ? ` · ${escapeHtmlMobile(j.flightNo)}` : ""}</small></span>
+                  <span class="go">${j.outboundFoundAt ? "เจอแล้ว · เบิก" : "หา →"}</span>
+                </button>`).join("")}
+              ${open ? "" : `<button type="button" class="fo-pick-more" data-pick-open="${escapeHtmlMobile(key)}">ดูอีก ${g.jobs.length - M_PICK_FOLD} House</button>`}
+            </div>`;
+        }).join("") : `<p class="fo-pick-empty">ไม่พบ House ที่ตรงกับ "${escapeHtmlMobile(filter.q || filter.customer)}"</p>`;
+        list.querySelectorAll("[data-pick-house]").forEach(btn => btn.addEventListener("click", () => {
+            const house = btn.dataset.pickHouse;
+            smartScanGoTab("outbound");
+            const el = $("#terminalHouse");
+            if (el) el.value = house;
+            try { unlockOutboundWorkflow(house, "manual"); } catch (error) { toast(error.message); }
+        }));
+        list.querySelectorAll("[data-pick-open]").forEach(btn => btn.addEventListener("click", () => { filter.open[btn.dataset.pickOpen] = true; draw(); }));
+    };
+    $("#foPickSearch")?.addEventListener("input", e => { filter.q = e.target.value.trim(); draw(); });
+    box.querySelectorAll("[data-pick-cust]").forEach(btn => btn.addEventListener("click", () => {
+        filter.customer = btn.dataset.pickCust;
+        box.querySelectorAll("[data-pick-cust]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+        draw();
     }));
+    draw();
 }
 
 function renderMFlight() {
