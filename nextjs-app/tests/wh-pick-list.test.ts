@@ -83,3 +83,32 @@ test('the WH pick card shows the customer of each House',()=>{
   const fn=mobile.slice(mobile.indexOf('function renderMPick('),mobile.indexOf('function renderMFlight('));
   assert.match(fn,/j\.customerName \? `<em class="cust">\$\{escapeHtmlMobile\(j\.customerName\)\}<\/em>`/);
 });
+
+test('WH can search the pick list by House, customer, slot or flight, and rows follow slot order',()=>{
+  const start=mobile.indexOf('function mobilePickText(');
+  const fn=mobile.slice(start,mobile.indexOf('const M_PICK_FOLD',start));
+  const g=[{plate:'70-1',to:'TG',jobs:[
+    {houseNumber:'4840814312',customerName:'QMB CO., LTD',locationId:'B-10',flightNo:'TG642'},
+    {houseNumber:'4840814681',customerName:'QMB CO., LTD',locationId:'B-2',flightNo:'TG642',outboundFoundAt:'x'},
+    {houseNumber:'4840814771',customerName:'CELESTICA (THAILAND)',locationId:'A-05',flightNo:'EK371'},
+    {houseNumber:'4840819999',locationId:'A-01'},
+  ]}];
+  const run=(f:object)=>vm.runInNewContext(`${fn}\nmobilePickView(g,f).flatMap(x=>x.jobs.map(j=>j.houseNumber)).join(',')`,{g,f});
+  assert.equal(run({}),'4840819999,4840814771,4840814312,4840814681');
+  assert.equal(run({q:'4312'}),'4840814312');
+  assert.equal(run({q:'qmb'}),'4840814312,4840814681');
+  assert.equal(run({q:'ek371'}),'4840814771');
+  assert.equal(run({q:'b-10'}),'4840814312');
+  assert.equal(run({q:'qmb 4681'}),'4840814681');
+  assert.equal(run({customer:'CELESTICA (THAILAND)'}),'4840814771');
+  assert.equal(run({customer:'ไม่ระบุลูกค้า'}),'4840819999');
+  assert.equal(run({q:'nope'}),'');
+});
+
+test('the pick card offers search and customer chips once the list grows, and folds long trucks',()=>{
+  const fn=mobile.slice(mobile.indexOf('function renderMPick('),mobile.indexOf('function renderMFlight('));
+  assert.match(fn,/const tools = all\.length > 4;/);
+  assert.match(fn,/id="foPickSearch"/);
+  assert.match(fn,/data-pick-cust/);
+  assert.match(fn,/ดูอีก \$\{g\.jobs\.length - M_PICK_FOLD\} House/);
+});
