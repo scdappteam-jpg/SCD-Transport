@@ -1,10 +1,30 @@
 "use strict";
-// Which warehouse-map locations a House can be put away into right now.
-// Mirrors warehouse-inbound.validateLocation so a slot shown as free is one the
-// putaway will accept: a fixed slot holds one House, a Flexible slot can be
-// shared only while it has a capacity limit that is not used up.
+// Where a House can be put away right now.
+// Main choice is a zone, sized in pallets: each zone has a zone-level area
+// (code "<prefix>-ZONE") that many Houses share, limited by the zone's
+// maxPallets. Exact slots stay optional for teams that know them.
+// Mirrors warehouse-inbound.validateLocation so what is shown as free is
+// what the putaway accepts.
 
 const CAP_FIELDS = [["pallets", "maxPallets"], ["boxes", "maxBoxes"], ["areaSqm", "maxAreaSqm"], ["volumeCbm", "maxVolumeCbm"]];
+
+function zoneFloorCode(zone) {
+    return `${String(zone.prefix || zone.id).toUpperCase()}-ZONE`;
+}
+
+// The zone-level area of a zone, created the first time someone stores into it.
+function ensureZoneFloor(db, code) {
+    const map = db.warehouseMap;
+    if (!map) return null;
+    const key = String(code || "").trim().toUpperCase();
+    const existing = (map.locations || []).find(l => l.zoneLevel && String(l.code).toUpperCase() === key);
+    if (existing) return existing;
+    const zone = (map.zones || []).find(z => zoneFloorCode(z) === key);
+    if (!zone) return null;
+    const loc = { id: `zonefloor_${zone.id}`, code: zoneFloorCode(zone), zoneId: zone.id, zoneLevel: true, row: -1, col: -1, maxLevels: 1, occupiedBy: [] };
+    (map.locations ||= []).push(loc);
+    return loc;
+}
 
 function cellState(loc, zone, houseNumber) {
     if (loc.active === false || ["Closed", "Blocked"].includes(loc.status) || zone?.active === false) return "blocked";
@@ -22,10 +42,12 @@ function cellState(loc, zone, houseNumber) {
 
 function freeSlots(db, houseNumber = "") {
     const map = db.warehouseMap || {};
-    const job = houseNumber ? (db.jobs || []).find(j => j.houseNumber === houseNumber) : null;
+    const jobs = db.jobs || [];
+    const job = houseNumber ? jobs.find(j => j.houseNumber === houseNumber) : null;
     const reservedZoneId = job?.warehouseReservedZoneId || job?.warehouseZoneId || "";
     const zones = (map.zones || []).map(zone => {
-        const cells = (map.locations || []).filter(l => l.zoneId === zone.id).map(loc => ({
+        const locs = (map.locations || []).filter(l => l.zoneId === zone.id);
+        const cells = locs.filter(l => !l.zoneLevel).map(loc => ({
             id: loc.id,
             code: loc.code || loc.id,
             row: Number(loc.row) || 0,
@@ -35,6 +57,10 @@ function freeSlots(db, houseNumber = "") {
             houses: (loc.occupiedBy || []).map(o => o.houseNumber)
         }));
         const usable = cells.filter(c => c.state !== "blocked");
+        const occupants = locs.flatMap(l => l.occupiedBy || []).filter(o => o.houseNumber !== houseNumber);
+        const usedPallets = occupants.reduce((s, o) => s + (Number(o.pallets) || 0), 0);
+        const reservedPallets = jobs.filter(j => j.houseNumber !== houseNumber && j.warehouseReservedZoneId === zone.id && !j.warehouseZoneId && j.warehouseReservationStatus === "Reserved")
+            .reduce((s, j) => s + (Number(j.warehouseReservedPallets) || 0), 0);
         return {
             id: zone.id,
             name: zone.name,
@@ -43,13 +69,20 @@ function freeSlots(db, houseNumber = "") {
             rows: Number(zone.rows) || Math.max(1, ...cells.map(c => c.row + 1)),
             cols: Number(zone.cols) || Math.max(1, ...cells.map(c => c.col + 1)),
             reserved: zone.id === reservedZoneId,
+            active: zone.active !== false,
+            floorCode: zoneFloorCode(zone),
+            maxPallets: Number(zone.maxPallets) || 0,
+            usedPallets,
+            reservedPallets,
+            houseCount: new Set(occupants.map(o => o.houseNumber)).size,
             freeCount: usable.filter(c => c.state === "free" || c.state === "partial").length,
             total: usable.length,
             cells
         };
     });
     zones.sort((a, b) => Number(b.reserved) - Number(a.reserved));
-    return { houseNumber, zones };
+    const own = (map.locations || []).flatMap(l => l.occupiedBy || []).find(o => o.houseNumber === houseNumber);
+    return { houseNumber, needPallets: Number(own?.pallets) || Number(job?.warehousePallets) || Number(job?.warehouseReservedPallets) || 0, zones };
 }
 
-module.exports = { freeSlots, cellState };
+module.exports = { freeSlots, cellState, zoneFloorCode, ensureZoneFloor };

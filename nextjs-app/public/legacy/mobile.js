@@ -2028,6 +2028,7 @@ function bindEvents() {
     $("#releaseDocumentSubmitBtn")?.addEventListener("click", event => runAction(event.currentTarget, submitReleaseDocuments));
     const pickFreeSlot = target => window.FreeSlotPicker?.open({
         houseNumber: normalizeHouseBarcode($("#scanHouse").value),
+        needPallets: target === "#scanLocation" ? parseInt($("#inboundPallets")?.value) || 0 : 0,
         onPick: code => { $(target).value = code; toast("เลือก " + code + " แล้ว กดปุ่มยืนยันด้านล่างเพื่อบันทึก"); }
     });
     $("#putawayFreeBtn")?.addEventListener("click", () => pickFreeSlot("#scanLocation"));
