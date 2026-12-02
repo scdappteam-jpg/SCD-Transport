@@ -1231,6 +1231,7 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 .fo-pick-row .loc{min-width:58px;padding:6px 8px;border-radius:8px;background:#0b4ea2;color:#fff;font-weight:800;font-size:14px!important;text-align:center}
 .fo-pick-row .h{flex:1;min-width:0;display:grid}
 .fo-pick-row .h b{font-size:15px!important;color:#0f172a}
+.fo-pick-row .h .cust{font-style:normal;font-size:13px!important;font-weight:700;color:#7c2d12;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fo-pick-row .h small{font-size:12px!important;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fo-pick-row .go{font-size:12.5px!important;font-weight:700;color:#b45309;white-space:nowrap}
 
