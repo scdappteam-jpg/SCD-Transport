@@ -1246,3 +1246,5 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 /* The inbound/outbound details grid must not grow wider than the phone screen */
 .guided-workflow-details{grid-template-columns:minmax(0,1fr)}
 .guided-workflow-details>*{min-width:0;max-width:100%}
+/* Free-slot picker button under Putaway / Move Location */
+button.fsp-open{background:#fff!important;color:#0b4ea2!important;border:1.5px solid #0b4ea2!important;margin:6px 0 10px;width:100%}

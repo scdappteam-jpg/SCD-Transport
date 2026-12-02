@@ -72,6 +72,7 @@ const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
 const mapTiles = require("./map-tiles.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
+const freeSlots = require("./free-slots.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
 const dockPlanning = require("./dock-planning.cjs");
@@ -8440,6 +8441,14 @@ async function handleApi(req, res, pathname) {
             ok: true,
             config: db.warehouseConfig
         });
+    }
+    if ((req.method === "GET" || req.method === "POST") && pathname === "/api/warehouse/free-slots") {
+        // Free-slot picker for putaway (mobile + web inbound) and zone reservation.
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูช่องว่างในคลัง" });
+        const payload = req.method === "POST" ? await parseBody(req) : {};
+        const houseNumber = String(payload.houseNumber || new URL(req.url, "http://localhost").searchParams.get("houseNumber") || "").trim();
+        return sendJson(res, 200, { ok: true, ...freeSlots.freeSlots(readDb(), houseNumber) });
     }
     if (req.method === "GET" && pathname === "/api/warehouse/reservations") {
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ]);
