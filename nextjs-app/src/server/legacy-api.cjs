@@ -5943,9 +5943,9 @@ async function handleApi(req, res, pathname) {
             // Receivers see the choice on their screens; this alert also reaches Telegram when it is set up.
             const houses = result.changed.map(job => job.houseNumber);
             try {
-                await srsAlerts.notify(db, createAlert, { kind: "WH-StorageWarehouse", title: `EI เลือกคลัง ${result.warehouse}`, severity: result.warehouse === "EAGLE" ? "warning" : "info",
+                await srsAlerts.notify(db, createAlert, { kind: "WH-StorageWarehouse", title: `SCD เลือกคลัง ${result.warehouse}`, severity: result.warehouse === "EAGLE" ? "warning" : "info",
                     roles: ["WH_Staff", "WH3_TeamLeader", "Admin"], houseNumber: houses[0],
-                    message: `EI ให้เก็บที่คลัง ${result.warehouse} · ${houses.length} House: ${houses.join(", ")}` });
+                    message: `${actor.name || actor.id} (SCD) ให้เก็บที่คลัง ${result.warehouse} · ${houses.length} House: ${houses.join(", ")}` });
             } catch (error) { console.warn("storage warehouse alert failed", error.message); }
         }
         writeDb(db);

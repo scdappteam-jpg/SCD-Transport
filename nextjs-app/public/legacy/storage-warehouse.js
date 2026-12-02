@@ -1,4 +1,4 @@
-// Which warehouse EI chose for a House (EAGLE or WH3). Shown to receivers and taggers
+// Which warehouse SCD chose for a House (EAGLE or WH3). Shown to receivers and taggers
 // on web and mobile so they know where the goods go before tagging.
 (function () {
     "use strict";
@@ -11,9 +11,9 @@
         const choice = job?.storageWarehouse;
         const name = choice?.warehouse || "";
         const tone = name === "EAGLE" ? "eagle" : name === "WH3" ? "wh3" : "wait";
-        const label = name === "EAGLE" ? "ไปคลัง EAGLE" : name === "WH3" ? "เก็บคลัง WH3" : "รอ EI เลือกคลัง";
+        const label = name === "EAGLE" ? "ไปคลัง EAGLE" : name === "WH3" ? "เก็บคลัง WH3" : "รอ SCD เลือกคลัง";
         if (compact) return `<span class="sw-chip ${tone}">${label}</span>`;
-        const by = choice ? `EI ${esc(choice.byName || choice.by || "")} · ${esc(time(choice.at))}` : "ติดแท็กได้ แต่ควรรอ EI เลือกคลังก่อน";
+        const by = choice ? `เลือกโดย ${esc(choice.byName || choice.by || "")} · ${esc(time(choice.at))}` : "ติดแท็กได้ แต่ควรรอ SCD เลือกคลังก่อน";
         return `<div class="sw-badge ${tone}" role="status"><b>${label}</b><small>${by}</small></div>`;
     }
     const css = `.sw-badge{display:grid;gap:2px;margin:8px 0;padding:10px 14px;border-radius:12px;border:2px solid #cbd5e1;background:#f8fafc;color:#334155}
