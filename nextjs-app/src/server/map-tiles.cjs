@@ -31,13 +31,17 @@ function config(env = process.env) {
     };
 }
 
+const AOT_QUEUE_URL = "https://ezqueue.airportthai.co.th/fems/#/mainmenu/queue-booking/view";
+
 // Script served at /api/map-config.js, loaded before osm-map.js.
 function script(env = process.env) {
     const { url, attribution, maxZoom } = config(env);
     const json = JSON.stringify({ url, attribution, maxZoom }).replace(/</g, "\\u003c");
-    // AOT_QUEUE_URL: the AOT truck-queue booking site, opened from Terminal -> AOT.
-    const aot = /^https:\/\/[^\s"'<>\\]+$/.test(String(env.AOT_QUEUE_URL || "").trim()) ? String(env.AOT_QUEUE_URL).trim().slice(0, 500) : "";
+    // AOT_QUEUE_URL: the AOT truck-queue booking site, opened from Terminal -> AOT and mobile step 3.
+    // Unset means the AOT EZ Queue site; set it to change the link, or to anything not https to hide it.
+    const raw = String(env.AOT_QUEUE_URL ?? "").trim() || AOT_QUEUE_URL;
+    const aot = /^https:\/\/[^\s"'<>\\]+$/.test(raw) ? raw.slice(0, 500) : "";
     return `window.SCD_MAP_TILES=${json};\nwindow.SCD_AOT_QUEUE_URL=${JSON.stringify(aot).replace(/</g, "\\u003c")};\n`;
 }
 
-module.exports = { config, script, OSM_URL, OSM_ATTRIBUTION };
+module.exports = { config, script, OSM_URL, OSM_ATTRIBUTION, AOT_QUEUE_URL };

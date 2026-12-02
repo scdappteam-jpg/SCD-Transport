@@ -1248,3 +1248,7 @@ body.attendance-entry .attendance-logout{display:block!important;width:auto!impo
 .guided-workflow-details>*{min-width:0;max-width:100%}
 /* Free-slot picker button under Putaway / Move Location */
 button.fsp-open{background:#fff!important;color:#0b4ea2!important;border:1.5px solid #0b4ea2!important;margin:6px 0 10px;width:100%}
+
+/* Link to the AOT EZ Queue site, mobile outbound step 3. */
+.aot-queue-open{display:flex;align-items:center;justify-content:center;min-height:48px;margin:12px 0 4px;border:2px solid #0b4ea2;border-radius:12px;color:#0b4ea2;font-weight:700;text-decoration:none;background:#fff}
+.aot-queue-open:active{background:#eef4fd}
