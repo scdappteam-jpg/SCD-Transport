@@ -396,7 +396,7 @@ function assignScdCodes(db, { actor, preview = true, now = new Date().toISOStrin
 
 function isTestPerson(db, user) {
     const profile = db.hr?.employeeProfiles?.[user.id] || db.hr?.employeeProfiles?.[directoryKey(user)] || {};
-    return user.isTestAccount === true || /^SIT/i.test(cleanText(user.code, 32)) || /^sit[-_]/i.test(cleanText(user.id, 120))
+    return user.isTestAccount === true || /^SIT/i.test(cleanText(user.code, 32)) || /^SIT\s/i.test(cleanText(user.name, 200)) || /^sit[-_]/i.test(cleanText(user.id, 120))
         || cleanText(profile.department, 120) === "SIT ทดสอบ";
 }
 
@@ -408,12 +408,15 @@ function photoOf(db, user) {
 
 // Admin clean-up: close people without a photo (except keepKeys), put firstPersonName at SCD001 and
 // renumber everyone else by department. Test accounts are left untouched. Writes an undo snapshot.
-function cleanupAndRenumber(db, { actor, keepKeys = [], firstPersonName = "", preview = true, now = new Date().toISOString() }) {
+function cleanupAndRenumber(db, { actor, keepKeys = [], fixedKeys = [], firstPersonName = "", preview = true, now = new Date().toISOString() }) {
     if (!actor || actor.role !== "Admin") fail("เฉพาะ Admin เท่านั้นที่จัดทะเบียนบุคลากรได้", 403);
     const keep = new Set((keepKeys || []).map(value => cleanText(value, 120)).filter(Boolean));
     const firstName = cleanText(firstPersonName, 200);
     const inDirectory = (db.users || []).filter(user => directoryKey(user) && user.status !== "Inactive" && user.role !== "Admin" && !(user.role === VIEWER_ROLE && user.isTestAccount === true));
-    const people = inDirectory.filter(user => !isTestPerson(db, user));
+    const fixed = new Set((fixedKeys || []).map(value => cleanText(value, 120)).filter(Boolean));
+    for (const key of fixed) if (!inDirectory.some(user => directoryKey(user) === key)) fail(`ไม่พบพนักงานที่ให้คงรหัสเดิม (ID: ${key})`, 404);
+    // Fixed people keep their account and code exactly as they are; their codes stay reserved.
+    const people = inDirectory.filter(user => !isTestPerson(db, user) && !fixed.has(directoryKey(user)));
     for (const key of keep) if (!people.some(user => directoryKey(user) === key)) fail(`ไม่พบพนักงานที่ต้องเก็บไว้ (ID: ${key})`, 404);
     const existingFirst = firstName ? people.find(user => cleanText(user.name, 200) === firstName) : null;
     const close = people.filter(user => user !== existingFirst && !keep.has(directoryKey(user)) && !photoOf(db, user));
@@ -441,7 +444,8 @@ function cleanupAndRenumber(db, { actor, keepKeys = [], firstPersonName = "", pr
         createFirst: Boolean(firstName && !existingFirst),
         firstCode: ordered.length ? codeOf(0) : "",
         lastCode: ordered.length ? codeOf(ordered.length - 1) : "",
-        testUntouched: inDirectory.length - people.length,
+        testUntouched: inDirectory.length - people.length - fixed.size,
+        fixed: inDirectory.filter(user => fixed.has(directoryKey(user))).map(user => ({ id: directoryKey(user), code: cleanText(user.code, 32), name: cleanText(user.name, 200) })),
         close: close.map(user => ({ id: directoryKey(user), code: cleanText(user.code, 32), name: cleanText(user.name, 200), nickname: cleanText(user.nickname, 100), role: user.role, department: department(user) })),
         mapping: ordered.map((user, index) => ({ id: user ? directoryKey(user) : "(ใหม่)", name: user ? cleanText(user.name, 200) : firstName, department: user ? department(user) : "ไม่ระบุแผนก", oldCode: user ? cleanText(user.code, 32) : "", newCode: codeOf(index) }))
     };

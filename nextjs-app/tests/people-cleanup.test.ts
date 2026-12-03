@@ -68,6 +68,20 @@ test('apply closes, creates first person, renumbers, keeps tests, and logins res
   assert.throws(()=>undoCleanup(db,{actor:admin,auditId:r.auditId}),/ย้อนไปแล้ว/);
 });
 
+test('fixed people keep their code untouched and SIT-named records count as tests',()=>{
+  const db=sampleDb();
+  db.users.push({id:'SCD231',code:'SCD231',name:'SIT PHOTO-STORAGE-20261121',role:'Employee',status:'Active'});
+  db.hr.employeeProfiles.SCD231={profilePhotoUrl:'/p/sit.jpg'};
+  const r=cleanupAndRenumber(db,{actor:admin,fixedKeys:['SCD232'],firstPersonName:'คมสัน',preview:false});
+  const by=(id:string)=>db.users.find((u:any)=>u.id===id)!;
+  assert.equal(by('u_viewer_yui').code,'SCD232');
+  assert.equal(by('u_viewer_yui').status,'Active');
+  assert.equal(by('SCD231').code,'SCD231');
+  assert.deepEqual(r.mapping.map((x:any)=>x.newCode),['SCD001','SCD002','SCD003']);
+  assert.deepEqual(r.fixed.map((x:any)=>x.code),['SCD232']);
+  assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:admin,fixedKeys:['NOPE']}),/NOPE/);
+});
+
 test('only Admin, and unknown keep ids are rejected',()=>{
   assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:{id:'x',role:'Executive'}}),/Admin/);
   assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:admin,keepKeys:['NOPE']}),/NOPE/);
