@@ -12,13 +12,26 @@ function matchingCodes(db, job) {
     const refs = references.grouped(job,references.createIndex(db.jobs || []));
     return new Set([job.houseNumber,...refs.house,...refs.onhand].map(clean).filter(Boolean));
 }
+// Carton labels encode House + "+" + carton number (4840815431+0004); the scanner drops the "+",
+// so 48408154310004 counts as House 4840815431 when the tail is a 3-4 digit carton number
+// within the House's piece count. The tag records the House, so QA may scan another carton.
+function labelCode(code, expected, job) {
+    const value = clean(code);
+    if (expected.has(value)) return value;
+    const pieces = Number(job.pieceCount) || 0;
+    for (const house of expected) {
+        const tail = value.startsWith(house) ? value.slice(house.length) : '';
+        if (/^\d{3,4}$/.test(tail) && Number(tail) >= 1 && (!pieces || Number(tail) <= pieces)) return house;
+    }
+    return value;
+}
 function scanSet(db, job, mode, scans) {
     const count = mode === 'Pair' ? 2 : mode === 'Single' ? 1 : 0;
     if (!count || !Array.isArray(scans) || scans.length !== count) fail('ต้องสแกนรูปแท็กให้ครบตามชนิด Single/Pair',422);
     const expected = matchingCodes(db,job), hashes = new Set();
     return scans.map(scan => {
         if (!scan.imageHash || !Array.isArray(scan.barcodes)) fail('ต้องใช้ผลสแกนภาพจากเซิร์ฟเวอร์เท่านั้น',422);
-        const matches = [...new Set(scan.barcodes.map(clean))];
+        const matches = [...new Set(scan.barcodes.map(code => labelCode(code, expected, job)))];
         if (matches.length !== 1 || !expected.has(matches[0])) fail('บาร์โค้ดไม่ตรงกับ House/Onhand หรือมีหลายเลขที่ไม่ชัดเจน',422);
         if (hashes.has(scan.imageHash)) fail('แท็กคู่ต้องสแกนหลักฐานคนละภาพ ห้ามใช้ภาพเดิมซ้ำ',422);
         hashes.add(scan.imageHash);
@@ -104,4 +117,4 @@ function enforceMovement(db,path,p) {
         if ((p.trackType && p.trackType!==(job.trackType||'Single')) || (p.stickerColor && p.stickerColor!==(job.inboundStickerColor||''))) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
     }
 }
-module.exports={tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
+module.exports={labelCode,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
