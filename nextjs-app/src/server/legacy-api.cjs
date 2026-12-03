@@ -4132,7 +4132,7 @@ async function handleApi(req, res, pathname) {
             const actor = sessionUser(currentDb, req);
             result = pathname.endsWith("/undo")
                 ? peopleViewer.undoCleanup(currentDb, { actor, auditId: String(payload.auditId || ""), now: nowIso() })
-                : peopleViewer.cleanupAndRenumber(currentDb, { actor, keepKeys: payload.keepKeys, firstPersonName: payload.firstPersonName, preview: payload.preview !== false, now: nowIso() });
+                : peopleViewer.cleanupAndRenumber(currentDb, { actor, keepKeys: payload.keepKeys, fixedKeys: payload.fixedKeys, firstPersonName: payload.firstPersonName, preview: payload.preview !== false, now: nowIso() });
         } catch (error) {
             return sendJson(res, error.statusCode || 400, { error: error.message });
         }
