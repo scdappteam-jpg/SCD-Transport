@@ -4002,7 +4002,8 @@ async function handleApi(req, res, pathname) {
         db = readDb();
         const actor = sessionUser(db, req);
         if (!actor || ![peopleViewer.VIEWER_ROLE, "Admin"].includes(actor.role)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูทะเบียนบุคลากร" });
-        const items = peopleViewer.directory(db);
+        const includeInactive = new URL(req.url, "http://localhost").searchParams.get("all") === "1";
+        const items = peopleViewer.directory(db, { includeInactive });
         return sendJson(res, 200, { items, count: items.length });
     }
     if (req.method === "GET" && pathname === "/api/people-directory/export") {

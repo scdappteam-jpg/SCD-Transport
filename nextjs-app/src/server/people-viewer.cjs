@@ -313,9 +313,9 @@ function createPerson(db, { actor, changes, photoUrl = "", preview = false, now 
     return directory(db).find(item => item.id === code);
 }
 
-function directory(db) {
+function directory(db, { includeInactive = false } = {}) {
     return (db.users || [])
-        .filter(user => directoryKey(user) && user.status !== "Inactive" && user.role !== "Admin" && !(user.role === VIEWER_ROLE && user.isTestAccount === true))
+        .filter(user => directoryKey(user) && (includeInactive || user.status !== "Inactive") && user.role !== "Admin" && !(user.role === VIEWER_ROLE && user.isTestAccount === true))
         .map(user => {
             const key = directoryKey(user);
             const profile = db.hr?.employeeProfiles?.[user.id] || db.hr?.employeeProfiles?.[user.employeeId] || db.hr?.employeeProfiles?.[key] || {};
@@ -335,6 +335,8 @@ function directory(db) {
                 position: cleanText(profile.position || (user.recoveryPendingDetails ? '' : user.role), 120),
                 department: cleanText(profile.department || (user.recoveryPendingDetails ? '' : "ไม่ระบุแผนก"), 120),
                 recoveryPendingDetails: user.recoveryPendingDetails === true,
+                active: user.status !== "Inactive",
+                isRegisterEditor: user.role === VIEWER_ROLE,
                 hasBeenEdited: edits.length > 0,
                 lastEditedAt: cleanText(edits[0]?.at, 80),
                 isReviewed: Boolean(profile.directoryReviewedAt),
@@ -522,7 +524,10 @@ function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new
     if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่แก้ไขข้อมูลได้", 403);
     const key = cleanText(employeeId, 120);
     const user = findByDirectoryKey(db, key);
-    if (!user || user.status === "Inactive" || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่แก้ไขได้ (ID: ${key || "ไม่ระบุ"})`, 404);
+    if (!user || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่แก้ไขได้ (ID: ${key || "ไม่ระบุ"})`, 404);
+    const wantActive = typeof changes?.active === "boolean" ? changes.active : user.status !== "Inactive";
+    const statusChanged = wantActive !== (user.status !== "Inactive");
+    if (statusChanged && user.role === VIEWER_ROLE) fail("ไม่สามารถเปิด/ปิดบัญชีผู้ดูแลทะเบียนจากหน้านี้ได้", 403);
     const firstName = cleanText(changes?.firstName, 120);
     const lastName = cleanText(changes?.lastName, 120);
     if (!firstName) fail("กรุณาระบุชื่อ");
@@ -557,6 +562,17 @@ function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new
         updatedAt: now
     };
     Object.assign(user, { code: protectedSnapshot.code, role: protectedSnapshot.role, vehiclePlate: protectedSnapshot.vehiclePlate });
+    let reassignedCode = "";
+    if (statusChanged && !wantActive) {
+        Object.assign(user, { status: "Inactive", deactivatedAt: now, deactivatedBy: actor.id, deactivatedReason: "ปิดใช้งานจากทะเบียนบุคลากร" });
+    } else if (statusChanged && wantActive) {
+        // A code handed to someone else while this person was closed gets replaced by the next free one.
+        const code = cleanText(user.code, 32).toUpperCase();
+        const taken = code && (db.users || []).some(other => other !== user && other.status !== "Inactive" && [other.code, ...(other.loginAliases || [])].some(value => cleanText(value, 32).toUpperCase() === code));
+        if (!code || taken) { reassignedCode = nextEmployeeCode(db); user.code = reassignedCode; }
+        user.loginAliases = (user.loginAliases || []).filter(alias => !(db.users || []).some(other => other !== user && other.status !== "Inactive" && cleanText(other.code, 32).toUpperCase() === cleanText(alias, 32).toUpperCase()));
+        Object.assign(user, { status: "Active", reactivatedAt: now, reactivatedBy: actor.id });
+    }
     Object.assign(db.hr.employeeProfiles[profileKey], {
         salary: protectedSnapshot.salary,
         baseSalary: protectedSnapshot.baseSalary,
@@ -568,10 +584,11 @@ function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new
         action: "PeopleDirectoryProfileUpdated",
         actorId: actor.id,
         employeeId: userKey,
-        fields: ["name", "phone", "nickname", "position", "department", ...(photoUrl ? ["photo"] : [])],
+        fields: ["name", "phone", "nickname", "position", "department", ...(photoUrl ? ["photo"] : []), ...(statusChanged ? ["status"] : [])],
+        ...(statusChanged ? { status: wantActive ? "Active" : "Inactive", ...(reassignedCode ? { newCode: reassignedCode } : {}) } : {}),
         at: now
     });
-    return directory(db).find(item => item.id === userKey);
+    return directory(db, { includeInactive: true }).find(item => item.id === userKey);
 }
 
 function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() }) {
