@@ -3868,7 +3868,11 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/auth/login") {
         const payload = await parseBody(req);
         const loginKey = String(payload.userId || payload.code || "").trim().toUpperCase();
-        const user = (db.users || []).find(item => (item.id === payload.userId || String(item.code || "").toUpperCase() === loginKey || (item.loginAliases || []).some(alias => String(alias || "").toUpperCase() === loginKey)) && item.status !== "Inactive");
+        // Current code wins over an id or an old code kept as alias, so renumbered codes never log into someone else.
+        const activeUsers = (db.users || []).filter(item => item.status !== "Inactive");
+        const user = activeUsers.find(item => String(item.code || "").toUpperCase() === loginKey)
+            || activeUsers.find(item => item.id === payload.userId)
+            || activeUsers.find(item => (item.loginAliases || []).some(alias => String(alias || "").toUpperCase() === loginKey));
         if (!user) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         const supabaseAuth = await authenticateWithSupabaseAuth(user, payload.password);
         if (supabaseAuth.managed && supabaseAuth.unavailable) return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
@@ -4117,6 +4121,22 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, error.statusCode || 400, { error: error.message });
         }
         if (!result.preview) writeDb(currentDb);
+        return sendJson(res, 200, { ok: true, ...result });
+    }
+    if (req.method === "POST" && (pathname === "/api/admin/people-cleanup" || pathname === "/api/admin/people-cleanup/undo")) {
+        const payload = await parseBody(req);
+        await refreshDbIfSharedStateChanged(true);
+        const currentDb = readDb();
+        let result;
+        try {
+            const actor = sessionUser(currentDb, req);
+            result = pathname.endsWith("/undo")
+                ? peopleViewer.undoCleanup(currentDb, { actor, auditId: String(payload.auditId || ""), now: nowIso() })
+                : peopleViewer.cleanupAndRenumber(currentDb, { actor, keepKeys: payload.keepKeys, firstPersonName: payload.firstPersonName, preview: payload.preview !== false, now: nowIso() });
+        } catch (error) {
+            return sendJson(res, error.statusCode || 400, { error: error.message });
+        }
+        if (result.preview !== true) writeDb(currentDb);
         return sendJson(res, 200, { ok: true, ...result });
     }
     if (req.method === "POST" && mobileOnly.PATHS.has(pathname)) {

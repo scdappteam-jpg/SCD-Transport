@@ -104,7 +104,10 @@ function recordAttempt(db, userId, result, reason, at) {
 
 function findUser(db, login) {
     const key = clean(login, 120).toUpperCase();
-    return (db.users || []).find(user => user.status !== 'Inactive' && (String(user.id).toUpperCase() === key || String(user.code || '').toUpperCase() === key || (user.loginAliases || []).some(alias => String(alias || '').toUpperCase() === key)));
+    const active = (db.users || []).filter(user => user.status !== 'Inactive');
+    return active.find(user => String(user.code || '').toUpperCase() === key)
+        || active.find(user => String(user.id).toUpperCase() === key)
+        || active.find(user => (user.loginAliases || []).some(alias => String(alias || '').toUpperCase() === key));
 }
 
 function deviceHash(token) {

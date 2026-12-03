@@ -214,6 +214,14 @@ function directoryKey(user) {
     return cleanText(user?.id || user?.employeeId || user?.code, 120);
 }
 
+function findByDirectoryKey(db, key) {
+    const users = db.users || [];
+    const expected = cleanText(key, 120);
+    return users.find(user => directoryKey(user) === expected)
+        || users.find(user => cleanText(user?.code, 120) === expected)
+        || users.find(user => matchesDirectoryKey(user, expected));
+}
+
 function matchesDirectoryKey(user, key) {
     const expected = cleanText(key, 120);
     return [user?.id, user?.employeeId, user?.code, ...(user?.loginAliases || [])].some(value => cleanText(value, 120) === expected);
@@ -225,13 +233,14 @@ function profileKeyFor(db, user, fallback) {
 }
 
 function nextEmployeeCode(db) {
-    const highest = (db.users || []).reduce((max, user) => {
+    const active = (db.users || []).filter(user => user?.status !== "Inactive");
+    const highest = active.reduce((max, user) => {
         const match = cleanText(user?.code, 32).toUpperCase().match(/^SCD(\d+)$/);
         return match ? Math.max(max, Number(match[1]) || 0) : max;
     }, 0);
     let sequence = highest + 1;
     let code = `SCD${String(sequence).padStart(3, "0")}`;
-    const used = new Set((db.users || []).flatMap(user => [user?.id, user?.employeeId, user?.code]).map(value => cleanText(value, 120).toUpperCase()).filter(Boolean));
+    const used = new Set(active.flatMap(user => [user?.id, user?.employeeId, user?.code, ...(user?.loginAliases || [])]).map(value => cleanText(value, 120).toUpperCase()).filter(Boolean));
     for (const reserved of db.hr?.settings?.reservedEmployeeCodes || []) used.add(cleanText(reserved, 32).toUpperCase());
     while (used.has(code)) {
         sequence += 1;
@@ -385,6 +394,115 @@ function assignScdCodes(db, { actor, preview = true, now = new Date().toISOStrin
     return { ...result, preview: false, items: directory(db) };
 }
 
+function isTestPerson(db, user) {
+    const profile = db.hr?.employeeProfiles?.[user.id] || db.hr?.employeeProfiles?.[directoryKey(user)] || {};
+    return user.isTestAccount === true || /^SIT/i.test(cleanText(user.code, 32)) || /^sit[-_]/i.test(cleanText(user.id, 120))
+        || cleanText(profile.department, 120) === "SIT ทดสอบ";
+}
+
+function photoOf(db, user) {
+    const key = directoryKey(user);
+    const profile = db.hr?.employeeProfiles?.[user.id] || db.hr?.employeeProfiles?.[user.employeeId] || db.hr?.employeeProfiles?.[key] || {};
+    return cleanText(profile.profilePhotoUrl || profile.photoUrl || user.profilePhotoUrl, 1000);
+}
+
+// Admin clean-up: close people without a photo (except keepKeys), put firstPersonName at SCD001 and
+// renumber everyone else by department. Test accounts are left untouched. Writes an undo snapshot.
+function cleanupAndRenumber(db, { actor, keepKeys = [], firstPersonName = "", preview = true, now = new Date().toISOString() }) {
+    if (!actor || actor.role !== "Admin") fail("เฉพาะ Admin เท่านั้นที่จัดทะเบียนบุคลากรได้", 403);
+    const keep = new Set((keepKeys || []).map(value => cleanText(value, 120)).filter(Boolean));
+    const firstName = cleanText(firstPersonName, 200);
+    const inDirectory = (db.users || []).filter(user => directoryKey(user) && user.status !== "Inactive" && user.role !== "Admin" && !(user.role === VIEWER_ROLE && user.isTestAccount === true));
+    const people = inDirectory.filter(user => !isTestPerson(db, user));
+    for (const key of keep) if (!people.some(user => directoryKey(user) === key)) fail(`ไม่พบพนักงานที่ต้องเก็บไว้ (ID: ${key})`, 404);
+    const existingFirst = firstName ? people.find(user => cleanText(user.name, 200) === firstName) : null;
+    const close = people.filter(user => user !== existingFirst && !keep.has(directoryKey(user)) && !photoOf(db, user));
+    const closing = new Set(close);
+    const remain = people.filter(user => !closing.has(user) && user !== existingFirst);
+    const department = user => {
+        const profile = db.hr?.employeeProfiles?.[user.id] || db.hr?.employeeProfiles?.[user.employeeId] || db.hr?.employeeProfiles?.[directoryKey(user)] || {};
+        return cleanText(profile.department || "ไม่ระบุแผนก", 120);
+    };
+    remain.sort((a, b) => departmentPriority(department(a)) - departmentPriority(department(b))
+        || department(a).localeCompare(department(b), "th")
+        || cleanText(a.name, 200).localeCompare(cleanText(b.name, 200), "th")
+        || directoryKey(a).localeCompare(directoryKey(b)));
+    const ordered = [...(firstName ? [existingFirst || null] : []), ...remain];
+    const codeOf = index => `SCD${String(index + 1).padStart(3, "0")}`;
+    const newCodes = new Set(ordered.map((_, index) => codeOf(index)));
+    const renumbered = new Set(ordered.filter(Boolean));
+    const reserved = new Set((db.hr?.settings?.reservedEmployeeCodes || []).map(code => cleanText(code, 32).toUpperCase()));
+    for (const user of db.users || []) if (user.status !== "Inactive" && !closing.has(user) && !renumbered.has(user)) reserved.add(cleanText(user.code, 32).toUpperCase());
+    for (const code of newCodes) if (reserved.has(code)) fail(`รหัส ${code} ถูกใช้โดยบัญชีอื่นหรือสำรองไว้แล้ว`, 409);
+    const summary = {
+        preview: Boolean(preview),
+        closeCount: close.length,
+        keepCount: ordered.length,
+        createFirst: Boolean(firstName && !existingFirst),
+        firstCode: ordered.length ? codeOf(0) : "",
+        lastCode: ordered.length ? codeOf(ordered.length - 1) : "",
+        testUntouched: inDirectory.length - people.length,
+        close: close.map(user => ({ id: directoryKey(user), code: cleanText(user.code, 32), name: cleanText(user.name, 200), nickname: cleanText(user.nickname, 100), role: user.role, department: department(user) })),
+        mapping: ordered.map((user, index) => ({ id: user ? directoryKey(user) : "(ใหม่)", name: user ? cleanText(user.name, 200) : firstName, department: user ? department(user) : "ไม่ระบุแผนก", oldCode: user ? cleanText(user.code, 32) : "", newCode: codeOf(index) }))
+    };
+    if (preview) return summary;
+    const undo = [];
+    const snap = user => undo.push({ id: user.id, status: user.status, code: user.code, loginAliases: [...(user.loginAliases || [])], deactivatedAt: user.deactivatedAt, deactivatedReason: user.deactivatedReason });
+    for (const user of close) {
+        snap(user);
+        user.status = "Inactive";
+        user.deactivatedAt = now;
+        user.deactivatedBy = actor.id;
+        user.deactivatedReason = "ไม่มีรูปในทะเบียนบุคลากร (จัดทะเบียนใหม่)";
+        user.updatedAt = now;
+    }
+    let createdId = "";
+    if (firstName && !existingFirst) {
+        createdId = `u_employee_${Date.now()}`;
+        const created = { id: createdId, code: codeOf(0), name: firstName, thaiName: firstName, role: "Employee", status: "Active", createdAt: now, updatedAt: now };
+        db.users.push(created);
+        db.hr ||= {};
+        db.hr.employeeProfiles ||= {};
+        db.hr.employeeProfiles[createdId] = { employeeId: createdId, department: "ไม่ระบุแผนก", position: "", updatedAt: now };
+        ordered[0] = created;
+    }
+    ordered.forEach((user, index) => {
+        if (user.id === createdId) return;
+        snap(user);
+        const code = codeOf(index);
+        const aliases = new Set((user.loginAliases || []).map(value => cleanText(value, 32).toUpperCase()).filter(Boolean));
+        const old = cleanText(user.code, 32).toUpperCase();
+        if (old && old !== code) aliases.add(old);
+        user.loginAliases = [...aliases];
+        user.code = code;
+        user.updatedAt = now;
+    });
+    // An old code kept for login must never equal someone's new code.
+    for (const user of db.users || []) if (user.loginAliases?.length) user.loginAliases = user.loginAliases.filter(alias => !newCodes.has(cleanText(alias, 32).toUpperCase()) || cleanText(user.code, 32).toUpperCase() === cleanText(alias, 32).toUpperCase());
+    db.hr ||= {};
+    db.hr.auditLogs ||= [];
+    const auditId = `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+    db.hr.auditLogs.push({ id: auditId, action: "PeopleDirectoryCleanup", actorId: actor.id, at: now, detail: { closed: close.length, renumbered: ordered.length, createdId, firstCode: summary.firstCode, lastCode: summary.lastCode }, undo });
+    return { ...summary, preview: false, auditId, createdId };
+}
+
+function undoCleanup(db, { actor, auditId, now = new Date().toISOString() }) {
+    if (!actor || actor.role !== "Admin") fail("เฉพาะ Admin เท่านั้นที่ย้อนการจัดทะเบียนได้", 403);
+    const log = (db.hr?.auditLogs || []).find(item => item.id === auditId && item.action === "PeopleDirectoryCleanup");
+    if (!log) fail("ไม่พบรายการจัดทะเบียนที่จะย้อน", 404);
+    if (log.undoneAt) fail("รายการนี้ย้อนไปแล้ว", 409);
+    for (const item of log.undo || []) {
+        const user = (db.users || []).find(candidate => candidate.id === item.id);
+        if (!user) continue;
+        Object.assign(user, { status: item.status, code: item.code, loginAliases: item.loginAliases, deactivatedAt: item.deactivatedAt, deactivatedReason: item.deactivatedReason, updatedAt: now });
+    }
+    const created = log.detail?.createdId && (db.users || []).find(user => user.id === log.detail.createdId);
+    if (created) Object.assign(created, { status: "Inactive", code: "", updatedAt: now });
+    log.undoneAt = now;
+    log.undoneBy = actor.id;
+    return { ok: true, restored: (log.undo || []).length };
+}
+
 function changePassword(user, password, now = new Date().toISOString()) {
     if (!user || user.role !== VIEWER_ROLE) fail("บัญชีนี้ไม่มีสิทธิ์เปลี่ยนรหัสผ่านทะเบียนบุคลากร", 403);
     const nextPassword = String(password || "");
@@ -399,7 +517,7 @@ function changePassword(user, password, now = new Date().toISOString()) {
 function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new Date().toISOString() }) {
     if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่แก้ไขข้อมูลได้", 403);
     const key = cleanText(employeeId, 120);
-    const user = (db.users || []).find(item => matchesDirectoryKey(item, key));
+    const user = findByDirectoryKey(db, key);
     if (!user || user.status === "Inactive" || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่แก้ไขได้ (ID: ${key || "ไม่ระบุ"})`, 404);
     const firstName = cleanText(changes?.firstName, 120);
     const lastName = cleanText(changes?.lastName, 120);
@@ -455,7 +573,7 @@ function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new
 function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() }) {
     if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่ยืนยันการตรวจได้", 403);
     const key = cleanText(employeeId, 120);
-    const user = (db.users || []).find(item => matchesDirectoryKey(item, key));
+    const user = findByDirectoryKey(db, key);
     if (!user || user.status === "Inactive" || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่ตรวจได้ (ID: ${key || "ไม่ระบุ"})`, 404);
     if (user.recoveryPendingDetails) fail('กรุณาเติมชื่อ ตำแหน่ง และแผนกก่อนยืนยันการตรวจ', 409);
     const userKey = directoryKey(user);
@@ -482,4 +600,4 @@ function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() })
     return directory(db).find(item => item.id === userKey);
 }
 
-module.exports = { VIEWER_ROLE, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, changePassword, createPerson, updatePerson, reviewPerson };
+module.exports = { VIEWER_ROLE, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, cleanupAndRenumber, undoCleanup, changePassword, createPerson, updatePerson, reviewPerson };
