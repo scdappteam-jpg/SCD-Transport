@@ -4585,7 +4585,9 @@ function outboundPreparationJobs() {
     return (state.dashboard?.jobs || []).filter(job => {
         if (closed.has(job.status)) return false;
         const route = String(job.terminalDestination || job.destination || job.routeType || job.destAirport || "").toUpperCase();
-        return [ "TG", "TGINT", "BFS", "CROSSDOCK" ].some(value => route.includes(value)) || job.trackType === "Pair" || Boolean(job.cargoTransferIssuedAt);
+        if ([ "TG", "TGINT", "BFS", "CROSSDOCK" ].some(value => route.includes(value)) || job.trackType === "Pair" || Boolean(job.cargoTransferIssuedAt)) return true;
+        // Jobs routed through WH3 get their terminal only at AOT, so a WH3 job shows once the Load Plan has matched it.
+        return route.includes("WH3") && Boolean(job.planMatched);
     });
 }
 
