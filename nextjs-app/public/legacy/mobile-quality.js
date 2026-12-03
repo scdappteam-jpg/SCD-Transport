@@ -108,17 +108,18 @@
         inputs[0].closest(".receipt-form")?.scrollIntoView({ block: "center", behavior: "smooth" });
     }
     let inspectRevision = 0;
-    async function loadInspection(house) {
+    // keepTicks: only refresh the revision, so a save never wipes what the user just ticked.
+    async function loadInspection(house, { keepTicks = false } = {}) {
         const s = await api("/api/warehouse/inbound-control?houseNumber=" + encodeURIComponent(house), null, "GET");
         inspectRevision = s.job?.inboundControlRevision || 0;
         const checks = s.job?.inboundInspection?.checks || {};
-        document.querySelectorAll(".m-inspect-check").forEach(box => { box.checked = Boolean(checks[box.value]); });
+        if (!keepTicks) document.querySelectorAll(".m-inspect-check").forEach(box => { box.checked = Boolean(checks[box.value]); });
         byId("mInspectMsg").textContent = s.job?.inboundInspection ? "บันทึกตรวจสภาพแล้ว " + time(s.job.inboundInspection.at) : "";
     }
     async function saveInspection() {
         const house = inboundHouse();
         if (!house) throw new Error("สแกน House ในช่องด้านบนก่อน");
-        await loadInspection(house);
+        await loadInspection(house, { keepTicks: true });
         const checks = Object.fromEntries([...document.querySelectorAll(".m-inspect-check")].map(box => [ box.value, box.checked ]));
         if (!Object.values(checks).every(Boolean)) throw new Error("ติ๊กตรวจให้ครบทุกข้อก่อนบันทึก");
         await api("/api/warehouse/inbound-control", {
