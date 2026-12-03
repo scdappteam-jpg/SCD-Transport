@@ -606,8 +606,8 @@ const pageCopy = {
         title: "งานบริการรายวัน · เตรียมวางบิล"
     },
     mobile: {
-        breadcrumb: "Field Ops",
-        title: "งานภาคสนาม / Field Operation"
+        breadcrumb: "Operations",
+        title: "งานปฏิบัติการ / Operations"
     },
     admin: {
         breadcrumb: "เปิดใบงาน / Job Opening",
