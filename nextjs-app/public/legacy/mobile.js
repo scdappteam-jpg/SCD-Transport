@@ -1472,6 +1472,11 @@ function showOperation(target) {
     panel.querySelectorAll("[data-operation-target]").forEach(item => {
         item.classList.toggle("active", item.dataset.operationTarget === target);
     });
+    // Narrow phones scroll the one-row tab bar sideways: keep the chosen tab in sight.
+    const menu = button.closest(".operation-menu");
+    if (menu && menu.scrollWidth > menu.clientWidth) {
+        menu.scrollLeft = button.offsetLeft - (menu.clientWidth - button.offsetWidth) / 2;
+    }
     panel.querySelectorAll("[data-operation-section]").forEach(section => {
         section.classList.toggle("active", section.dataset.operationSection === target);
     });
