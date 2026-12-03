@@ -2,6 +2,8 @@
 const crypto = require("crypto");
 
 const VIEWER_ROLE = "People_Viewer";
+// Register editors (People_Viewer) and Admin may add, edit and review people in the register.
+const canEditRegister = actor => Boolean(actor) && (actor.role === VIEWER_ROLE || actor.role === "Admin");
 const VIEWER_CODE = /^VIEW\d{3,6}$/;
 const TEST_VIEWER_CODE = "VIEW999";
 
@@ -250,7 +252,7 @@ function nextEmployeeCode(db) {
 }
 
 function createPerson(db, { actor, changes, photoUrl = "", preview = false, now = new Date().toISOString() }) {
-    if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่เพิ่มพนักงานได้", 403);
+    if (!canEditRegister(actor)) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรหรือ Admin เท่านั้นที่เพิ่มพนักงานได้", 403);
     const firstName = cleanText(changes?.firstName, 120);
     const lastName = cleanText(changes?.lastName, 120);
     const phone = cleanText(changes?.phone, 80);
@@ -521,7 +523,7 @@ function changePassword(user, password, now = new Date().toISOString()) {
 }
 
 function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new Date().toISOString() }) {
-    if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่แก้ไขข้อมูลได้", 403);
+    if (!canEditRegister(actor)) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรหรือ Admin เท่านั้นที่แก้ไขข้อมูลได้", 403);
     const key = cleanText(employeeId, 120);
     const user = findByDirectoryKey(db, key);
     if (!user || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่แก้ไขได้ (ID: ${key || "ไม่ระบุ"})`, 404);
@@ -592,7 +594,7 @@ function updatePerson(db, { actor, employeeId, changes, photoUrl = "", now = new
 }
 
 function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() }) {
-    if (!actor || actor.role !== VIEWER_ROLE) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่ยืนยันการตรวจได้", 403);
+    if (!canEditRegister(actor)) fail("เฉพาะผู้ดูแลทะเบียนบุคลากรหรือ Admin เท่านั้นที่ยืนยันการตรวจได้", 403);
     const key = cleanText(employeeId, 120);
     const user = findByDirectoryKey(db, key);
     if (!user || user.status === "Inactive" || user.role === "Admin" || (user.role === VIEWER_ROLE && user.isTestAccount === true)) fail(`ไม่พบพนักงานที่ตรวจได้ (ID: ${key || "ไม่ระบุ"})`, 404);
@@ -621,4 +623,4 @@ function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() })
     return directory(db).find(item => item.id === userKey);
 }
 
-module.exports = { VIEWER_ROLE, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, cleanupAndRenumber, undoCleanup, changePassword, createPerson, updatePerson, reviewPerson };
+module.exports = { VIEWER_ROLE, canEditRegister, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, cleanupAndRenumber, undoCleanup, changePassword, createPerson, updatePerson, reviewPerson };

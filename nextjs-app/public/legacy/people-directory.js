@@ -179,7 +179,7 @@
     const response = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("code").value.trim(), password: $("password").value }) });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) { $("message").textContent = body.error || "เข้าสู่ระบบไม่สำเร็จ"; return; }
-    if (body.user?.role !== "People_Viewer") { $("message").textContent = "บัญชีนี้ไม่ใช่ผู้ดูแลทะเบียนบุคลากร"; return; }
+    if (!["People_Viewer", "Admin"].includes(body.user?.role)) { $("message").textContent = "บัญชีนี้ไม่ใช่ผู้ดูแลทะเบียนบุคลากรหรือ Admin"; return; }
     sessionStorage.setItem(TOKEN_KEY, body.token); $("password").value = ""; $("message").textContent = "";
     if (body.user.mustChangePassword) { $("login").classList.add("hidden"); $("changePassword").classList.remove("hidden"); return; }
     if (!await loadDirectory()) $("message").textContent = "ไม่สามารถโหลดทะเบียนบุคลากรได้";
