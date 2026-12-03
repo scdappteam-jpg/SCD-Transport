@@ -31,7 +31,9 @@ function createPersonnelReader({shared, request, stateId, readLocal, actorFor, d
         if (!['People_Viewer', 'Admin'].includes(actor.role) || (pathname.endsWith('/export') && actor.role !== 'People_Viewer')) {
             return sendJson(res, 403, {error:'ไม่มีสิทธิ์ใช้งานทะเบียนบุคลากรส่วนนี้'});
         }
-        const items = directory(db);
+        // ?all=1 lets register editors see closed people so they can reopen them; export stays active-only.
+        const includeInactive = !pathname.endsWith('/export') && new URL(req.url || '/', 'http://localhost').searchParams.get('all') === '1';
+        const items = directory(db, {includeInactive});
         if (pathname.endsWith('/export')) return exportZip(res, items);
         return sendJson(res, 200, {items, count: items.length});
     }
