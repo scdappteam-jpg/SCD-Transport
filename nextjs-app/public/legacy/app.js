@@ -1290,6 +1290,9 @@ function normalizeHouseBarcode(value) {
     // The numeric extraction is only valid for a whole AWB/H-AWB scan.
     const houseMatch = compact.match(/^(?:H-?)?(\d{8,12})$/i);
     if (houseMatch?.[1]) return houseMatch[1];
+    // Carton labels print House + "+" + carton number (e.g. 4840815431+0004).
+    const pieceMatch = compact.match(/^(?:H-?)?(\d{8,12})\+\d{1,4}$/i);
+    if (pieceMatch?.[1]) return pieceMatch[1];
     return compact.toUpperCase();
 }
 
