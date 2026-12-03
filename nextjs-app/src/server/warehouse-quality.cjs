@@ -29,9 +29,15 @@ function scanSet(db, job, mode, scans) {
     const count = mode === 'Pair' ? 2 : mode === 'Single' ? 1 : 0;
     if (!count || !Array.isArray(scans) || scans.length !== count) fail('ต้องสแกนรูปแท็กให้ครบตามชนิด Single/Pair',422);
     const expected = matchingCodes(db,job), hashes = new Set();
+    const mawb = clean(job.mawbNumber);
     return scans.map(scan => {
         if (!scan.imageHash || !Array.isArray(scan.barcodes)) fail('ต้องใช้ผลสแกนภาพจากเซิร์ฟเวอร์เท่านั้น',422);
-        const matches = [...new Set(scan.barcodes.map(code => labelCode(code, expected, job)))];
+        // A tag photo may also show the invoice, MAWB and shipper labels. Ignore this job's MAWB and
+        // codes that cannot be a House (letters, or under 8 digits); any other House-like number,
+        // known or not, still makes the photo ambiguous.
+        const codes = scan.barcodes.map(code => labelCode(code, expected, job))
+            .filter(code => expected.has(code) || (code !== mawb && /^\d{8,}$/.test(code)));
+        const matches = [...new Set(codes)];
         if (matches.length !== 1 || !expected.has(matches[0])) fail('บาร์โค้ดไม่ตรงกับ House/Onhand หรือมีหลายเลขที่ไม่ชัดเจน',422);
         if (hashes.has(scan.imageHash)) fail('แท็กคู่ต้องสแกนหลักฐานคนละภาพ ห้ามใช้ภาพเดิมซ้ำ',422);
         hashes.add(scan.imageHash);

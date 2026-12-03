@@ -668,6 +668,18 @@ function normalizeHouseBarcode(value) {
         String(job.houseNumber || "").trim().toUpperCase() === compact.toUpperCase()
     )?.houseNumber;
     if (exactKnownHouse) return exactKnownHouse;
+    // The barcode reader drops the "+", so a carton label arrives as House + carton
+    // digits (48408154310004). Map it to a loaded House when the tail is a 3-4 digit
+    // carton number within that House's piece count.
+    if (/^\d{11,16}$/.test(compact)) {
+        const carton = state.dashboard?.jobs?.find(job => {
+            const house = String(job.houseNumber || "").trim();
+            const tail = /^\d{8,12}$/.test(house) && compact.startsWith(house) ? compact.slice(house.length) : "";
+            const pieces = Number(job.pieceCount) || 0;
+            return /^\d{3,4}$/.test(tail) && Number(tail) >= 1 && (!pieces || Number(tail) <= pieces);
+        });
+        if (carton) return carton.houseNumber;
+    }
     // Only parse the numeric barcode form when the entire scan is an AWB/H-AWB
     // number.  Do not strip a valid alphanumeric House just because it embeds
     // an 8+ digit sequence (e.g. SITUI-20261010-FULL02).
