@@ -11588,15 +11588,32 @@ function bindEvents() {
         await api("/api/inbound/scan-house", payload);
         toast(payload.flightChanged ? "บันทึก Flight แล้ว ยอดรับ สถานะและ Location คงเดิม แจ้งเตือนและเก็บประวัติการเปลี่ยนแล้ว" : "ตรวจ House แล้ว สถานะงานที่ดำเนินการแล้วคงเดิม");
     }));
+    const moveCartons = window.MoveCartons.create({
+        input: $("#moveCartonCode"),
+        list: $("#moveCartonList"),
+        clear: $("#moveCartonClearBtn"),
+        camera: $("#moveCartonCameraBtn"),
+        job: () => findExactJob($("#scanHouse").value),
+        toast
+    });
+    $("#scanHouse")?.addEventListener("change", () => moveCartons.reset());
     $("#moveLocationBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const newLocationId = ($("#moveLocationId").value || $("#scanLocation").value).trim();
         if (!newLocationId) throw new Error("กรุณากรอก Location ใหม่");
+        const cartonScans = moveCartons.codes();
+        if (!cartonScans.length) throw new Error("ยิงบาร์โค้ดกล่องที่ย้ายอย่างน้อย 1 กล่องก่อน");
+        const msg = $("#whConfirmMsg");
+        if (msg) msg.style.whiteSpace = "pre-line";
+        if (!await showWhConfirm(moveCartons.confirmText(newLocationId))) return;
         await api("/api/inbound/move-location", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             newLocationId: newLocationId,
             userId: "u_wh_01",
-            note: $("#dimensionText").value.trim()
+            note: $("#dimensionText").value.trim(),
+            cartonScans,
+            confirmMoved: true
         });
+        moveCartons.reset();
         toast("ย้าย Location สำเร็จ / Location moved");
     }));
     $("#closeInboundBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {

@@ -96,11 +96,11 @@ test('G07 SIT actual handlers: configured Flexible permits shared capacity, Fixe
  const original=structuredClone({users:db.users,hr:db.hr,other:db.jobs[1]});
  const stored=await placementRoute(db,'/api/inbound/twin-scan',{houseNumber:H,locationId:'SIT-01',boxes:3});assert.equal(stored.result.status,200);assert.equal(stored.writes,1);
  assert.deepEqual(db.warehouseMap.locations[0].occupiedBy.map((r:any)=>r.houseNumber),['SIT-OTHER',H]);
- const moved=await placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-02'});assert.equal(moved.result.status,200);assert.equal(db.warehouseMap.locations[0].occupiedBy.length,1);assert.equal(job.previousLocationId,'SIT-01');
+ const moved=await placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-02',cartonScans:[H],confirmMoved:true});assert.equal(moved.result.status,200);assert.equal(db.warehouseMap.locations[0].occupiedBy.length,1);assert.equal(job.previousLocationId,'SIT-01');
  db.warehouseMap.zones[0].storageMode='Fixed';const before=structuredClone(db);
- await assert.rejects(placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-01'}),/House อื่น/);assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(before)));
+ await assert.rejects(placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-01',cartonScans:[H],confirmMoved:true}),/House อื่น/);assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(before)));
  db.warehouseMap.zones[0].storageMode='Flexible';db.warehouseMap.zones[0].maxBoxes=4;const noRoom=structuredClone(db);
- await assert.rejects(placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-01'}),/ความจุ/);assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(noRoom)));
+ await assert.rejects(placementRoute(db,'/api/inbound/move-location',{houseNumber:H,newLocationId:'SIT-01',cartonScans:[H],confirmMoved:true}),/ความจุ/);assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(noRoom)));
  assert.deepEqual({users:db.users,hr:db.hr,other:db.jobs[1]},original);
 });
 

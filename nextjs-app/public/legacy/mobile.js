@@ -2071,15 +2071,33 @@ function bindEvents() {
         });
         toast("ล็อกตำแหน่งสำเร็จ / Location locked");
     }));
+    const moveCartons = window.MoveCartons.create({
+        input: $("#moveCartonCode"),
+        list: $("#moveCartonList"),
+        clear: $("#moveCartonClearBtn"),
+        camera: $("#moveCartonCameraBtn"),
+        job: () => findAnyJob($("#scanHouse").value),
+        toast
+    });
+    $("#scanHouse")?.addEventListener("change", () => moveCartons.reset());
     $("#moveLocationBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const newLocationId = ($("#moveLocationId").value || $("#scanLocation").value).trim();
         if (!newLocationId) throw new Error("กรุณากรอก Location ใหม่");
+        const cartonScans = moveCartons.codes();
+        if (!cartonScans.length) throw new Error("ยิงบาร์โค้ดกล่องที่ย้ายอย่างน้อย 1 กล่องก่อน");
+        const desc = $("#confirmSheetDesc");
+        if (desc) desc.style.whiteSpace = "pre-line";
+        const confirmed = await new Promise(resolve => showConfirmSheet("ยืนยันย้ายของครบแล้ว?", moveCartons.confirmText(newLocationId), () => resolve(true), () => resolve(false)));
+        if (!confirmed) return;
         await api("/api/inbound/move-location", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             newLocationId: newLocationId,
             userId: state.currentUserId,
-            note: $("#dimensionText").value.trim()
+            note: $("#dimensionText").value.trim(),
+            cartonScans,
+            confirmMoved: true
         });
+        moveCartons.reset();
         toast("ย้าย Location สำเร็จ / Location moved");
     }));
     $("#docCheckBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
@@ -3024,7 +3042,7 @@ async function completeMyTask(groupId) {
     }
 }
 
-function showConfirmSheet(title, desc, onOk) {
+function showConfirmSheet(title, desc, onOk, onCancel) {
     const sheet = document.getElementById("confirmSheet");
     if (!sheet) {
         onOk();
@@ -3044,9 +3062,15 @@ function showConfirmSheet(title, desc, onOk) {
         close();
         onOk();
     };
-    cancelBtn.onclick = close;
+    cancelBtn.onclick = () => {
+        close();
+        onCancel?.();
+    };
     sheet.onclick = e => {
-        if (e.target === sheet) close();
+        if (e.target === sheet) {
+            close();
+            onCancel?.();
+        }
     };
 }
 

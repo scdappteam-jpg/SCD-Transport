@@ -25,6 +25,26 @@ function labelCode(code, expected, job) {
     }
     return value;
 }
+// A move needs at least one carton of the House scanned on the spot, then the mover confirms that
+// every carton went to the new location. Scanning every carton is optional and is recorded.
+function moveScan(db, job, p) {
+    const scans = (Array.isArray(p.cartonScans) ? p.cartonScans : []).map(code => String(code || '').trim()).filter(Boolean).slice(0, 2000);
+    if (!scans.length) fail(`ยิงบาร์โค้ดกล่องของ House ${job.houseNumber} อย่างน้อย 1 กล่องก่อนย้าย`,422);
+    const expected = matchingCodes(db,job), total = Number(job.pieceCount) || 0;
+    const range = {pieceCount: Number(job.splitTotalPieceCount) || total};
+    const cartons = new Set();
+    let houseLabels = 0;
+    for (const raw of scans) {
+        const value = clean(raw);
+        if (expected.has(value)) { houseLabels++; continue; }
+        const house = labelCode(raw, expected, range);
+        if (!expected.has(house)) fail(`บาร์โค้ด ${raw} ไม่ใช่กล่องของ House ${job.houseNumber}`,422);
+        cartons.add(Number(value.slice(house.length)));
+    }
+    if (p.confirmMoved !== true) fail(`ต้องกดยืนยันว่าย้ายของ House ${job.houseNumber} ครบทุกกล่องแล้ว`,422);
+    const allScanned = total > 0 && cartons.size >= total;
+    return {mode: allScanned ? 'AllScanned' : 'Confirmed', scannedCartons: [...cartons].sort((a,b)=>a-b), houseLabels, totalCartons: total};
+}
 function scanSet(db, job, mode, scans) {
     const count = mode === 'Pair' ? 2 : mode === 'Single' ? 1 : 0;
     if (!count || !Array.isArray(scans) || scans.length !== count) fail('ต้องสแกนรูปแท็กให้ครบตามชนิด Single/Pair',422);
@@ -120,7 +140,8 @@ function enforceMovement(db,path,p) {
         }
         if (!inboundPutawayPaths.has(path) && path !== '/api/warehouse/location/release') require('./inbound-receipts.cjs').assertReceiptComplete(job);
         if(inboundPutawayPaths.has(path))inbound.assertPutaway(db,job,p);
+        if (path==='/api/inbound/move-location') p.moveScan = moveScan(db,job,p);
         if ((p.trackType && p.trackType!==(job.trackType||'Single')) || (p.stickerColor && p.stickerColor!==(job.inboundStickerColor||''))) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
     }
 }
-module.exports={labelCode,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
+module.exports={labelCode,moveScan,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};

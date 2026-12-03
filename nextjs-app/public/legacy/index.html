@@ -1077,6 +1077,13 @@
                   <p class="step-note">สแกน House ก่อน แล้วกรอก Location ใหม่เพื่อย้ายตำแหน่งทันที</p>
                   <label>Location ใหม่ / New Location</label>
                   <input id="moveLocationId" inputmode="text" autocomplete="off" placeholder="เช่น B-02">
+                  <label for="moveCartonCode">ยิงบาร์โค้ดกล่องที่ย้าย (อย่างน้อย 1 กล่อง)</label>
+                  <input id="moveCartonCode" autocomplete="off" inputmode="text" placeholder="ยิงบาร์โค้ดกล่องแล้วกด Enter">
+                  <div class="button-row">
+                    <button id="moveCartonCameraBtn" type="button" class="secondary">สแกนกล่องด้วยกล้อง</button>
+                    <button id="moveCartonClearBtn" type="button" class="secondary">ล้างรายการ</button>
+                  </div>
+                  <div id="moveCartonList" class="move-carton-list"></div>
                   <button id="moveLocationBtn" type="button">ย้าย Location / Move</button>
                 </div>
                 <div class="ops-section" data-ops-section="web-inbound-close">
@@ -2779,6 +2786,7 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
         <script src="config.js"></script>
     <script src="demo-data.js"></script>
     <script src="live-scan.js?v=20261029-close-camera"></script>
+    <script src="move-cartons.js?v=20261203"></script>
     <script src="transport-round-core.js?v=20261124-cargo-gates"></script>
     <script src="storage-warehouse.js?v=20261202"></script>
     <script src="shipping-ei-page.js?v=20261128b&amp;wh=20261202b"></script>
@@ -2801,6 +2809,6 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
     <script src="ctf-core/index.js?v=20261125-confirmed-units"></script>
     <script src="personnel-photo-preview.js?v=20261124"></script>
     <script src="operations-workspace.js?v=20261125-unified"></script>
-    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129&amp;eiscope=20261129&amp;permit=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;pickupflight=20261201&amp;aotq=20261201&amp;airline=20261201&amp;openwiz=20261201&amp;fleettype=20261201&amp;ctfopen=20261201&amp;freeslot=20261202b&amp;piecebar=20261203&amp;carton=20261203"></script>
+    <script src="app.js?v=20261121-unified-credential&amp;cargo=20261125-header&amp;performance=20261124&amp;session=20261124-restore&amp;roles=20261122e&amp;full-loop=3&amp;ctf=20261125-invoice-charge&amp;workspace=20261125&amp;alerts=20261126&amp;dash=20261127&amp;work=20261127b&amp;popups=20261127e&amp;dash2=20261127&amp;fleet=20261127&amp;split=20261127&amp;srs1=20261127&amp;srs2=20261128&amp;ei=20261128&amp;srs3=20261128&amp;srs4=20261128&amp;sitre=20261128&amp;wslip=20261129&amp;offline=20261129&amp;eiscope=20261129&amp;permit=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;pickupflight=20261201&amp;aotq=20261201&amp;airline=20261201&amp;openwiz=20261201&amp;fleettype=20261201&amp;ctfopen=20261201&amp;freeslot=20261202b&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203"></script>
   </body>
 </html>
