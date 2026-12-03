@@ -2383,9 +2383,24 @@ function bindEvents() {
         toast("ยืนยันรับสินค้าตีกลับเรียบร้อยแล้ว");
     }));
     $("#generateBillBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
+        const house = $("#billingHouse").value.trim();
+        const job = findAnyJob(house);
+        const typed = String($("#billingAmount")?.value || "").replace(/,/g, "").trim();
+        let amount;
+        if (job && !(Number(job.amount) > 0)) {
+            // A job opened at 0 baht: Billing states the charge (0 for a free job) before the invoice.
+            if (!typed) {
+                $("#billingAmount")?.focus();
+                throw new Error(`ใบงาน ${job.houseNumber} ยอด 0 บาท กรอกยอดค่าขนส่งก่อนสร้าง Invoice (ไม่คิดเงินให้พิมพ์ 0)`);
+            }
+            amount = Number(typed);
+            if (!Number.isFinite(amount) || amount < 0) throw new Error("ยอดค่าขนส่งต้องเป็นตัวเลขไม่ติดลบ");
+        }
         const data = await api("/api/billing/generate", {
-            houseNumber: $("#billingHouse").value.trim()
+            houseNumber: house,
+            ...(amount !== undefined ? { amount } : {})
         });
+        if ($("#billingAmount")) $("#billingAmount").value = "";
         $("#invoiceId").value = data.bill.id;
         $("#billingResult").innerHTML = `<strong>${data.bill.id}</strong><br>Draft · <a href="${assetUrl(data.bill.pdfUrl)}" target="_blank">Preview Invoice</a>`;
         toast("สร้าง Draft แล้ว / Invoice draft created");
