@@ -89,5 +89,20 @@
     };
   }
 
-  window.MoveCartons = { create: create, cartonOf: cartonOf };
+  /* Lock Location on a House that is already stored elsewhere is a move: open the
+   * Move step with the new location filled in instead of locking. */
+  function sendRelocationToMove(job, location, openMove, toast) {
+    var target = String(location || "").trim();
+    var current = String((job && job.locationId) || "").trim();
+    if (!job || !target || !current || job.locationReleasedAt || current.toUpperCase() === target.toUpperCase()) return false;
+    var field = document.getElementById("moveLocationId");
+    if (field) field.value = target;
+    openMove();
+    var section = field && field.closest("section, .ops-section");
+    if (section) section.scrollIntoView({ block: "start", behavior: "smooth" });
+    toast("House " + job.houseNumber + " อยู่ที่ " + current + " แล้ว: ยิงกล่องแล้วกด ย้าย Location");
+    return true;
+  }
+
+  window.MoveCartons = { create: create, cartonOf: cartonOf, sendRelocationToMove: sendRelocationToMove };
 })();

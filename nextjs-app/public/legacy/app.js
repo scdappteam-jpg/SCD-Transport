@@ -6956,6 +6956,20 @@ async function confirmPickerAssign(locId, level, isFlexible = false) {
     const houseNumber = modal._houseNumber;
     const loc = whMapState.locations.find(l => l.id === locId);
     if (!houseNumber || !loc) return;
+    // A House already stored elsewhere is a move: scan one of its cartons, then confirm.
+    let moveFields = {};
+    const heldLoc = whMapState.locations.find(l => l.id !== locId && (l.occupiedBy || []).some(o => o.houseNumber === houseNumber));
+    if (heldLoc) {
+        const job = findExactJob(houseNumber) || { houseNumber };
+        const code = String(await scdPrompt({ title: `ย้าย ${houseNumber} จาก ${heldLoc.code} ไป ${loc.code}`, note: "House นี้มีที่เก็บแล้ว การย้ายต้องยิงกล่องและยืนยัน", label: "ยิงบาร์โค้ดกล่องของ House นี้ (อย่างน้อย 1 กล่อง)", placeholder: "เช่น " + houseNumber + "+0001" }) ?? "").trim();
+        if (!code) return toast("ยังไม่ย้าย: ต้องยิงบาร์โค้ดกล่องอย่างน้อย 1 กล่อง", "error");
+        if (window.MoveCartons.cartonOf(code, job) === null) return toast(`บาร์โค้ด ${code} ไม่ใช่กล่องของ House ${houseNumber}`, "error");
+        const total = Number(job.pieceCount) || 0;
+        const msg = $("#whConfirmMsg");
+        if (msg) msg.style.whiteSpace = "pre-line";
+        if (!await showWhConfirm(`ย้าย House ${houseNumber} จาก ${heldLoc.code} ไป ${loc.code}\nยิงแล้ว 1${total ? "/" + total : ""} กล่อง\nกด ยืนยัน = ยืนยันว่าย้ายของ House นี้ไปครบทุกกล่องแล้ว`)) return;
+        moveFields = { cartonScans: [code], confirmMoved: true };
+    }
     const pieces = isFlexible ? Number(await scdPrompt({ title: "จองพื้นที่แบบยืดหยุ่น", label: "จำนวนชิ้นของ Lot นี้", type: "number", value: "1" })) || 0 : 0;
     if (isFlexible && pieces < 1) return toast("กรุณาระบุจำนวนชิ้นมากกว่า 0", "error");
     const areaSqm = isFlexible ? Number(await scdPrompt({ title: "จองพื้นที่แบบยืดหยุ่น", label: "พื้นที่ใช้โดยประมาณ (ตร.ม.)", note: "เว้นว่างได้", type: "number" })) || 0 : 0;
@@ -6967,7 +6981,8 @@ async function confirmPickerAssign(locId, level, isFlexible = false) {
             houseNumber: houseNumber,
             pieces: pieces,
             areaSqm: areaSqm,
-            volumeCbm: volumeCbm
+            volumeCbm: volumeCbm,
+            ...moveFields
         });
         toast(`จัดเก็บ ${houseNumber} ที่ ${loc.code}${isFlexible ? ` · ${pieces} ชิ้น` : `-L${level}`} แล้ว`);
         modal.classList.remove("show");
@@ -11553,6 +11568,7 @@ function bindEvents() {
         toast("จบงาน Pickup แล้ว / Pickup completed");
     }));
     $("#twinScanBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
+        if (window.MoveCartons.sendRelocationToMove(findExactJob($("#scanHouse").value), $("#scanLocation").value, () => showOpsSection("web-inbound-move"), toast)) return;
         await api("/api/inbound/twin-scan", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             locationId: $("#scanLocation").value.trim(),
