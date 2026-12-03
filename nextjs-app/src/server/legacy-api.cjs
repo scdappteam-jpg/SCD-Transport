@@ -6679,6 +6679,7 @@ async function handleApi(req, res, pathname) {
         }
         job.locationMovedAt = nowIso();
         job.locationMoveNote = payload.note || "";
+        if (payload.moveScan) job.lastMoveScan = { ...payload.moveScan, from: previousLocationId, to: finalMoveId, userId: payload.userId, at: job.locationMovedAt };
         job.status = job.status === "ReadyForTerminal" && inboundReceipts.house(job).complete ? job.status : "Stored";
         job.updatedAt = nowIso();
         logActivity(db, {
