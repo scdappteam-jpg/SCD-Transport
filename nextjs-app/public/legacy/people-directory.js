@@ -7,7 +7,7 @@
   let items = [];
   let photoBase64 = "";
   let editorMode = "edit";
-  let statusFilter = "all";
+  let statusFilter = "active";
   const photoExtension = (url, contentType = "") => {
     const normalizedType = String(contentType || "").toLowerCase();
     if (normalizedType.includes("png")) return "png";
@@ -71,12 +71,13 @@
   const authHeaders = () => ({ "Content-Type": "application/json", Authorization: `Bearer ${sessionStorage.getItem(TOKEN_KEY) || ""}` });
   const initials = item => `${item.firstName || ""} ${item.lastName || ""}`.trim().split(/\s+/).map(part => part[0]).join("").slice(-2).toUpperCase() || "SCD";
   const foldThaiSearch = value => String(value || "").normalize("NFC").toLocaleLowerCase("th-TH").replace(/[\u0e47-\u0e4c]/g, "").replace(/\s+/g, " ").trim();
-  const matchesStatus = item => statusFilter === "all" || (statusFilter === "edited" && item.hasBeenEdited) || (statusFilter === "untouched" && !item.hasBeenEdited) || (statusFilter === "photo" && item.photoUrl) || (statusFilter === "no-photo" && !item.photoUrl) || (statusFilter === "reviewed" && item.isReviewed) || (statusFilter === "pending-review" && !item.isReviewed);
-  const progressCounts = () => ({ all: items.length, edited: items.filter(item => item.hasBeenEdited).length, untouched: items.filter(item => !item.hasBeenEdited).length, photo: items.filter(item => item.photoUrl).length, "no-photo": items.filter(item => !item.photoUrl).length, reviewed: items.filter(item => item.isReviewed).length, "pending-review": items.filter(item => !item.isReviewed).length });
+  const isActive = item => item.active !== false;
+  const matchesStatus = item => statusFilter === "all" || (statusFilter === "active" && isActive(item)) || (statusFilter === "inactive" && !isActive(item)) || (isActive(item) && ((statusFilter === "edited" && item.hasBeenEdited) || (statusFilter === "untouched" && !item.hasBeenEdited) || (statusFilter === "photo" && item.photoUrl) || (statusFilter === "no-photo" && !item.photoUrl) || (statusFilter === "reviewed" && item.isReviewed) || (statusFilter === "pending-review" && !item.isReviewed)));
+  const progressCounts = () => { const live = items.filter(isActive); return { all: items.length, active: live.length, inactive: items.length - live.length, edited: live.filter(item => item.hasBeenEdited).length, untouched: live.filter(item => !item.hasBeenEdited).length, photo: live.filter(item => item.photoUrl).length, "no-photo": live.filter(item => !item.photoUrl).length, reviewed: live.filter(item => item.isReviewed).length, "pending-review": live.filter(item => !item.isReviewed).length }; };
 
   function renderKpis() {
     const counts = progressCounts();
-    const cards = [["all", "ทั้งหมด"], ["edited", "แก้ไขแล้ว"], ["untouched", "ยังไม่เคยแก้ไข"], ["photo", "มีรูปแล้ว"], ["no-photo", "ยังไม่มีรูป"], ["reviewed", "ตรวจเรียบร้อย"], ["pending-review", "รอตรวจ"]];
+    const cards = [["active", "เปิดใช้งาน"], ["inactive", "ปิดใช้งาน"], ["all", "ทั้งหมด"], ["edited", "แก้ไขแล้ว"], ["untouched", "ยังไม่เคยแก้ไข"], ["photo", "มีรูปแล้ว"], ["no-photo", "ยังไม่มีรูป"], ["reviewed", "ตรวจเรียบร้อย"], ["pending-review", "รอตรวจ"]];
     $("kpiGrid").innerHTML = cards.map(([key, label]) => `<button class="kpi-card${statusFilter === key ? " active" : ""}" type="button" data-status="${key}" aria-pressed="${statusFilter === key}"><span class="kpi-value">${counts[key].toLocaleString("th-TH")}</span><span class="kpi-label">${label}</span></button>`).join("");
   }
 
@@ -87,14 +88,14 @@
     $("count").textContent = `${visible.length.toLocaleString("th-TH")} จาก ${items.length.toLocaleString("th-TH")} คน`;
     renderKpis();
     $("grid").innerHTML = visible.length ? visible.map(item => `
-      <article class="person card">
+      <article class="person card${isActive(item) ? "" : " inactive"}">
         <div class="photo">${item.photoUrl ? `<img src="${esc(window.SCDPersonnelPhotos.previewUrl(item.photoUrl))}" data-original-source="${esc(item.photoUrl)}" loading="lazy" decoding="async" width="120" height="120" alt="รูปถ่าย ${esc(item.firstName)} ${esc(item.lastName)}"><div class="initials photo-fallback hidden">${esc(initials(item))}</div>` : `<div class="initials">${esc(initials(item))}</div>`}</div>
         <strong>${esc(item.firstName || (item.recoveryPendingDetails ? "รอเติมข้อมูล" : "-"))} ${esc(item.lastName)}</strong>
         <span class="meta"><b>${esc(item.employeeCode || item.id)}</b></span>
         ${item.recoveryPendingDetails ? '' : `<span>${esc(item.nickname ? `ชื่อเล่น ${item.nickname}` : "ยังไม่ระบุชื่อเล่น")}</span>
         <span class="meta">${esc(item.position || "ยังไม่ระบุตำแหน่ง")} · ${esc(item.department || "ไม่ระบุแผนก")}</span>
         <span class="meta">${esc(item.phone || "ยังไม่ระบุเบอร์โทร")}</span>`}
-        <div class="status-row"><span class="status-badge ${item.hasBeenEdited ? "edited" : "untouched"}">${item.hasBeenEdited ? "แก้ไขแล้ว" : "ยังไม่เคยแก้ไข"}</span><span class="status-badge ${item.photoUrl ? "photo-ready" : "photo-missing"}">${item.photoUrl ? "มีรูปแล้ว" : "ยังไม่มีรูป"}</span><span class="status-badge ${item.isReviewed ? "reviewed" : "pending-review"}">${item.isReviewed ? "ตรวจเรียบร้อย" : "รอตรวจ"}</span></div>
+        <div class="status-row"><span class="status-badge ${isActive(item) ? "active-on" : "active-off"}">${isActive(item) ? "เปิดใช้งาน" : "ปิดใช้งาน"}</span><span class="status-badge ${item.hasBeenEdited ? "edited" : "untouched"}">${item.hasBeenEdited ? "แก้ไขแล้ว" : "ยังไม่เคยแก้ไข"}</span><span class="status-badge ${item.photoUrl ? "photo-ready" : "photo-missing"}">${item.photoUrl ? "มีรูปแล้ว" : "ยังไม่มีรูป"}</span><span class="status-badge ${item.isReviewed ? "reviewed" : "pending-review"}">${item.isReviewed ? "ตรวจเรียบร้อย" : "รอตรวจ"}</span></div>
         <div class="person-actions"><button class="edit" type="button" data-id="${esc(item.id)}">แก้ไขข้อมูล</button>${item.photoUrl ? `<button class="export" type="button" data-export-id="${esc(item.id)}">ส่งออกรูป</button>` : ""}${item.recoveryPendingDetails ? `<button class="review" type="button" disabled>รอเติมข้อมูล</button>` : item.isReviewed ? `<button class="review done" type="button" disabled>✓ ตรวจแล้ว</button>` : `<button class="review" type="button" data-review-id="${esc(item.id)}">ตรวจเรียบร้อยแล้ว</button>`}</div>
       </article>`).join("") : '<div class="card empty">ไม่พบรายชื่อพนักงาน</div>';
     $("grid").querySelectorAll(".photo img").forEach(image => {
@@ -147,7 +148,7 @@
     };
     let response;
     try {
-      response = await fetch("/api/people-directory", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+      response = await fetch("/api/people-directory?all=1", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
     } catch {
       return failed();
     }
@@ -205,6 +206,10 @@
     for (const field of ["firstName", "lastName", "phone", "nickname"]) $(field).value = item[field] || "";
     populateEditorSelect("position", [...items.map(person => person.position), ...FIXED_POSITIONS], item.position, "เลือกตำแหน่ง");
     populateEditorSelect("editDepartment", items.map(person => person.department), item.department, "เลือกแผนก");
+    $("activeStatus").value = isActive(item) ? "active" : "inactive";
+    $("activeStatus").disabled = Boolean(item.isRegisterEditor);
+    $("statusField").classList.remove("hidden");
+    $("statusHint").textContent = item.isRegisterEditor ? "บัญชีผู้ดูแลทะเบียน เปิด/ปิดจากหน้านี้ไม่ได้" : "ปิดใช้งาน = ไม่แสดงในทะเบียนและเข้าสู่ระบบไม่ได้ เปิดกลับได้ทุกเมื่อ";
     $("photo").value = ""; photoBase64 = "";
     $("photoPreview").src = item.photoUrl || ""; $("photoPreviewBlock").classList.toggle("hidden", !item.photoUrl); $("downloadPhoto").href = item.photoUrl || "#"; $("downloadPhoto").download = photoFilename(item); $("downloadPhoto").dataset.itemId = item.id || ""; $("editorMessage").textContent = "";
     $("editorModal").classList.remove("hidden");
@@ -219,6 +224,7 @@
     for (const field of ["firstName", "lastName", "phone", "nickname"]) $(field).value = "";
     populateEditorSelect("position", [...items.map(person => person.position), ...FIXED_POSITIONS], "", "เลือกตำแหน่ง");
     populateEditorSelect("editDepartment", items.map(person => person.department), "", "เลือกแผนก");
+    $("statusField").classList.add("hidden");
     $("photo").value = ""; photoBase64 = "";
     $("photoPreview").src = ""; $("photoPreviewBlock").classList.add("hidden"); $("downloadPhoto").href = "#"; $("downloadPhoto").dataset.itemId = ""; $("editorMessage").textContent = "ระบบจะสร้างรหัสพนักงาน SCD ให้อัตโนมัติ";
     $("editorModal").classList.remove("hidden");
@@ -229,7 +235,7 @@
   async function saveEditor(event) {
     event.preventDefault(); $("editorMessage").textContent = editorMode === "create" ? "กำลังเพิ่มพนักงาน…" : "กำลังบันทึก…";
     $("editorSubmit").disabled = true;
-    const payload = { employeeId: $("employeeId").value, firstName: $("firstName").value.trim(), lastName: $("lastName").value.trim(), phone: $("phone").value.trim(), nickname: $("nickname").value.trim(), position: $("position").value.trim(), department: $("editDepartment").value.trim(), ...(photoBase64 ? { photoBase64 } : {}) };
+    const payload = { employeeId: $("employeeId").value, firstName: $("firstName").value.trim(), lastName: $("lastName").value.trim(), phone: $("phone").value.trim(), nickname: $("nickname").value.trim(), position: $("position").value.trim(), department: $("editDepartment").value.trim(), ...(editorMode === "edit" && !$("activeStatus").disabled ? { active: $("activeStatus").value === "active" } : {}), ...(photoBase64 ? { photoBase64 } : {}) };
     try {
       const endpoint = editorMode === "create" ? "/api/people-directory/create" : "/api/people-directory/update";
       const response = await fetch(endpoint, { method: "POST", headers: authHeaders(), body: JSON.stringify(payload) });
@@ -239,8 +245,11 @@
         items.push(body.item);
         $("directoryMessage").textContent = `เพิ่ม ${body.item.firstName} ${body.item.lastName || ""} เรียบร้อย · รหัสพนักงาน ${body.item.id}`;
       } else {
-        const index = items.findIndex(item => item.id === body.item.id); if (index >= 0) items[index] = body.item;
-        $("directoryMessage").textContent = `บันทึกข้อมูล ${body.item.firstName} ${body.item.lastName || ""} เรียบร้อย`;
+        const index = items.findIndex(item => item.id === body.item.id);
+        const wasActive = index >= 0 ? isActive(items[index]) : true;
+        if (index >= 0) items[index] = body.item;
+        const statusNote = wasActive === isActive(body.item) ? "" : isActive(body.item) ? ` · เปิดใช้งานแล้ว (รหัส ${body.item.employeeCode})` : " · ปิดใช้งานแล้ว";
+        $("directoryMessage").textContent = `บันทึกข้อมูล ${body.item.firstName} ${body.item.lastName || ""} เรียบร้อย${statusNote}`;
       }
       refreshDepartments(); render(); closeEditor();
     } finally {

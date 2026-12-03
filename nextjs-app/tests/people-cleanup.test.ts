@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {cleanupAndRenumber,undoCleanup,directory,createPerson}=require('../src/server/people-viewer.cjs');
+const {cleanupAndRenumber,undoCleanup,directory,createPerson,updatePerson}=require('../src/server/people-viewer.cjs');
 const deviceAuth=require('../src/server/attendance-device-auth.cjs');
 const admin={id:'u_admin_01',role:'Admin'};
 
@@ -85,4 +85,30 @@ test('fixed people keep their code untouched and SIT-named records count as test
 test('only Admin, and unknown keep ids are rejected',()=>{
   assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:{id:'x',role:'Executive'}}),/Admin/);
   assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:admin,keepKeys:['NOPE']}),/NOPE/);
+});
+
+test('register editors can close and reopen staff; a reopened person whose code was reused gets a free one',()=>{
+  const db:any={users:[
+    {id:'SCD010',code:'SCD010',name:'เปิด อยู่',role:'WH_Staff',status:'Active'},
+    {id:'SCD011',code:'SCD004',name:'ได้ รหัสใหม่',role:'WH_Staff',status:'Active'},
+    {id:'SCD004',code:'SCD004',name:'ปิด ไปแล้ว',role:'Billing',status:'Inactive'},
+    {id:'u_viewer',code:'SCD233',name:'พลอย',role:'People_Viewer',status:'Active'}
+  ],hr:{employeeProfiles:{},auditLogs:[]}};
+  const viewer={id:'u_viewer',role:'People_Viewer'};
+  const all=directory(db,{includeInactive:true});
+  assert.equal(all.length,4);
+  assert.equal(all.find((p:any)=>p.id==='SCD004').active,false);
+  assert.equal(directory(db).length,3);
+  const base={firstName:'เปิด',lastName:'อยู่',position:'x',department:'คลังสินค้า WH3'};
+  const closed=updatePerson(db,{actor:viewer,employeeId:'SCD010',changes:{...base,active:false}});
+  assert.equal(closed.active,false);
+  assert.equal(db.users[0].status,'Inactive');
+  const reopened=updatePerson(db,{actor:viewer,employeeId:'SCD004',changes:{firstName:'ปิด',lastName:'ไปแล้ว',position:'x',department:'ธุรการ',active:true}});
+  assert.equal(reopened.active,true);
+  assert.notEqual(reopened.employeeCode,'SCD004');
+  assert.equal(db.users.filter((u:any)=>u.status!=='Inactive'&&u.code===reopened.employeeCode).length,1);
+  assert.throws(()=>updatePerson(db,{actor:viewer,employeeId:'SCD233',changes:{firstName:'พลอย',position:'x',department:'บริหาร',active:false}}),/ผู้ดูแลทะเบียน/);
+  // saving without the status field keeps the current status
+  updatePerson(db,{actor:viewer,employeeId:'SCD010',changes:base});
+  assert.equal(db.users[0].status,'Inactive');
 });
