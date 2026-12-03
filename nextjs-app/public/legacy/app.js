@@ -4603,7 +4603,7 @@ function renderOutboundPreparationQueue() {
     const visible = jobs.filter(job => filter.value === "All" || job.flightNo === filter.value);
     const selected = new Set(transferSelectedTextNumbers());
     $("#outboundPrepCount").textContent = `${visible.length} ${localizeText("งาน / jobs")}`;
-    list.innerHTML = visible.length ? visible.map(job => `\n    <label class="outbound-prep-item ${selected.has(job.houseNumber) ? "selected" : ""}">\n      <input class="outbound-prep-check" type="checkbox" value="${job.houseNumber}" ${selected.has(job.houseNumber) ? "checked" : ""}>\n      <span class="prep-house"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${job.customerName || "-"}</small></span>\n      <span><b>${job.flightNo || "No flight"}</b><small>${job.terminalDestination || job.destination || job.routeType || "-"}</small></span>\n      <span class="prep-docs">\n        <em class="${job.cargoTransferIssuedAt ? "ready" : "waiting"}">${job.cargoTransferIssuedAt ? "Cargo issued" : "รอออก Cargo"}</em>\n        <em class="${job.requiresLithiumDocs ? "danger" : "ready"}">${job.requiresLithiumDocs ? "Lithium required" : "General"}</em>\n      </span>\n    </label>`).join("") : `<div class="empty-state">${localizeText("ไม่มีงาน Outbound ตามตัวกรอง / No outbound jobs")}</div>`;
+    list.innerHTML = visible.length ? visible.map(job => `\n    <label class="outbound-prep-item ${selected.has(job.houseNumber) ? "selected" : ""}">\n      <input class="outbound-prep-check" type="checkbox" value="${job.houseNumber}" ${selected.has(job.houseNumber) ? "checked" : ""}>\n      <span class="prep-house"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${job.customerName || "-"}</small></span>\n      <span><b>${job.flightNo || "No flight"}</b><small>${job.terminalDestination || job.destination || job.routeType || "-"}</small></span>\n      <span class="prep-docs">\n        <em class="${job.cargoTransferIssuedAt ? "ready" : "waiting"}">${job.cargoTransferIssuedAt ? "Cargo issued" : "รอออก Cargo"}</em>\n        <em class="${job.requiresLithiumDocs ? "danger" : "ready"}">${job.requiresLithiumDocs ? "Lithium required" : "General"}</em>${job.mawbNumber || job.masterNumber ? "" : `<em class="danger" title="ปิดงาน Close Complete ไม่ได้จนกว่าจะนำเข้า Consol Planning">ยังไม่มี Master</em>`}\n      </span>\n    </label>`).join("") : `<div class="empty-state">${localizeText("ไม่มีงาน Outbound ตามตัวกรอง / No outbound jobs")}</div>`;
     const lithiumRequired = visible.some(job => selected.has(job.houseNumber) && job.requiresLithiumDocs);
     $("#transferLithiumHint").textContent = localizeText(lithiumRequired ? "ชุดงานนี้มี Lithium: ต้องแนบเอกสารก่อนออกใบ / Lithium items: attach docs first" : "แนบเมื่อในชุดงานมีสินค้าลิเทียม / Attach when lithium items present");
     $("#transferLithiumHint").classList.toggle("required-hint", lithiumRequired);
@@ -5192,7 +5192,9 @@ function renderLpTable(plan) {
     }
     const rows = allRows.map((r, i) => {
         const isNew = addedSet.has(r.houseNumber);
-        const matchBadge = r.matched ? `<span style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">✓ พบ</span>` : `<span style="display:inline-flex;align-items:center;gap:4px;background:#fee2e2;color:#dc2626;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">✕ ไม่พบ</span>`;
+        const lpJob = r.matched ? (state.dashboard?.jobs || []).find(j => j.houseNumber === r.houseNumber) : null;
+        const noMaster = lpJob && !(lpJob.mawbNumber || lpJob.masterNumber) ? `<span title="ปิดงาน Close Complete ไม่ได้จนกว่าจะนำเข้า Consol Planning" style="display:inline-flex;margin-left:4px;background:#fee2e2;color:#b91c1c;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">ยังไม่มี Master</span>` : "";
+        const matchBadge = r.matched ? `<span style="display:inline-flex;align-items:center;gap:4px;background:#dcfce7;color:#15803d;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">✓ พบ</span>${noMaster}` : `<span style="display:inline-flex;align-items:center;gap:4px;background:#fee2e2;color:#dc2626;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">✕ ไม่พบ</span>`;
         const locBadge = r.warehouseLocation ? `<span style="background:#eff6ff;color:#1d4ed8;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700">${r.warehouseLocation}</span>` : `<span style="color:var(--muted);font-size:12px">—</span>`;
         const statusColor = {
             Completed: "#22c55e",
@@ -11908,9 +11910,20 @@ function bindEvents() {
         toast("อัปโหลด Loading Detail แล้ว / Loading detail uploaded");
     }));
     $("#generateBillBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
+        const house = $("#billingHouse").value.trim();
+        const job = findExactJob(normalizeHouseBarcode(house));
+        let amount;
+        if (job && !(Number(job.amount) > 0)) {
+            const answer = await scdPrompt({ title: `ยังไม่มียอดค่าขนส่ง ${job.houseNumber}`, note: "ใบงานนี้ยอด 0 บาท กรอกยอดค่าขนส่งก่อนสร้าง Draft Invoice (งานไม่คิดเงินให้พิมพ์ 0)", label: "ยอดค่าขนส่ง (บาท)", type: "number", okText: "บันทึกยอดและสร้าง Invoice" });
+            if (answer === null) return;
+            if (!String(answer).trim()) throw new Error("กรุณากรอกยอดค่าขนส่ง (งานไม่คิดเงินให้พิมพ์ 0)");
+            amount = Number(String(answer).replace(/,/g, ""));
+            if (!Number.isFinite(amount) || amount < 0) throw new Error("ยอดค่าขนส่งต้องเป็นตัวเลขไม่ติดลบ");
+        }
         const data = await api("/api/billing/generate", {
             ...billingSitOptions(),
-            houseNumber: $("#billingHouse").value.trim()
+            houseNumber: house,
+            ...(amount !== undefined ? { amount } : {})
         });
         state.dashboard = data.dashboard;
         $("#invoiceId").value = data.bill.id;

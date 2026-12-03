@@ -7556,6 +7556,13 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "Job not found"
         });
+        // A job opened without a charge: Billing types the amount when creating the invoice.
+        if (payload.amount != null && String(payload.amount).trim() !== "" && !(Number(job.amount) > 0)) {
+            const amount = Number(String(payload.amount).replace(/,/g, ""));
+            if (!Number.isFinite(amount) || amount < 0) return sendJson(res, 422, { error: "ยอดค่าขนส่งต้องเป็นตัวเลขไม่ติดลบ" });
+            job.amount = String(amount);
+            job.amountSetAtBilling = { by: actor.id, at: nowIso(), amount: amount };
+        }
         try { workflowIntegrity.billing(db, [job], payload, billingDocumentStatus); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!job.readyForBilling) return sendJson(res, 409, {
