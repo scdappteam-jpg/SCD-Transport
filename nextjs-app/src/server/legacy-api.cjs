@@ -66,6 +66,7 @@ const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
+const adminPinReset = require("./admin-pin-reset.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
@@ -3953,6 +3954,24 @@ async function handleApi(req, res, pathname) {
         const payload=await parseBody(req);
         try { const result=attendanceDeviceAuth.resetBinding(db,sessionUser(db,req),payload.userId,payload.reason,nowIso());writeDb(db);return sendJson(res,200,result); }
         catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
+    }
+    if (req.method === "POST" && pathname === "/api/admin/users/reset-pin") {
+        const payload = await parseBody(req);
+        try {
+            const actor = sessionUser(db, req);
+            const { target, pin } = adminPinReset.prepare(db, { actor, userId: payload.userId, pin: payload.pin });
+            // Accounts signed in through Supabase Auth must get the same temporary PIN there, or login would still use the old one.
+            await updateSupabaseAuthPassword(target, pin);
+            const result = adminPinReset.apply(db, { actor, target, pin, reason: payload.reason, at: nowIso() });
+            writeDb(db);
+            if (supabaseEnabled()) {
+                dbCache = db;
+                await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
+            }
+            return sendJson(res, 200, result);
+        } catch (error) {
+            return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code });
+        }
     }
     const restrictedViewer = sessionUser(db, req);
     if (restrictedViewer?.initialCredentialRequired === true && pathname !== "/api/auth/change-password") {

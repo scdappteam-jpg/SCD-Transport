@@ -7762,6 +7762,28 @@ function renderStaffDetail(user) {
     $("#staffDetailKpi").textContent = `${stat.kpi}%`;
     $("#staffCompletedMetric").textContent = stat.completedJobs;
     $("#staffErrorMetric").textContent = stat.errors;
+    const resetPin = $("#staffResetPinBtn");
+    if (resetPin) resetPin.hidden = currentWebUser()?.role !== "Admin" || user.id === currentWebUser()?.id || user.active === false;
+}
+
+async function resetStaffPin(button) {
+    const user = (state.personnelDirectory || []).find(person => person.id === state.selectedStaffId);
+    if (!user) return toast("กรุณาเลือกพนักงานก่อน");
+    const label = `${user.code || user.id} ${user.name || ""}`.trim();
+    const pin = await scdPrompt({
+        title: `รีเซ็ต PIN · ${label}`,
+        note: "พิมพ์ PIN ชั่วคราว 6 หลัก แล้วแจ้งเจ้าของบัญชี ระบบจะให้เขาตั้ง PIN ใหม่ทันทีที่เข้าสู่ระบบ และออกจากระบบทุกเครื่องที่ค้างอยู่",
+        label: "PIN ชั่วคราว",
+        placeholder: "ตัวเลข 6 หลัก",
+        okText: "รีเซ็ต PIN"
+    });
+    if (pin === null) return;
+    const value = String(pin).trim();
+    if (!/^\d{6}$/.test(value)) return toast("PIN ชั่วคราวต้องเป็นตัวเลข 6 หลัก");
+    await runAction(button, async () => {
+        const result = await api("/api/admin/users/reset-pin", { userId: user.id, pin: value });
+        toast(`รีเซ็ต PIN ของ ${result.code || label} แล้ว — ต้องตั้ง PIN ใหม่เมื่อเข้าสู่ระบบ${result.sessionsEnded ? ` (ออกจากระบบ ${result.sessionsEnded} เครื่อง)` : ""}`);
+    });
 }
 
 function renderStaff() {
@@ -10758,6 +10780,7 @@ function bindEvents() {
         window.location.href = "/legacy/people-directory.html";
     });
     $("#assignScdCodesBtn").addEventListener("click", event => standardizeEmployeeCodes(event.currentTarget));
+    $("#staffResetPinBtn")?.addEventListener("click", event => resetStaffPin(event.currentTarget));
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());
