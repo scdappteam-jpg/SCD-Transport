@@ -4029,7 +4029,7 @@ async function handleApi(req, res, pathname) {
         await refreshDbIfSharedStateChanged(true);
         db = readDb();
         const actor = sessionUser(db, req);
-        if (!actor || actor.role !== peopleViewer.VIEWER_ROLE) return sendJson(res, 403, { error: "เฉพาะผู้ดูแลทะเบียนบุคลากรเท่านั้นที่ส่งออกชุดข้อมูลได้" });
+        if (!peopleViewer.canEditRegister(actor)) return sendJson(res, 403, { error: "เฉพาะผู้ดูแลทะเบียนบุคลากรหรือ Admin เท่านั้นที่ส่งออกชุดข้อมูลได้" });
         await exportPeopleDirectoryZip(res, peopleViewer.directory(db));
         return;
     }

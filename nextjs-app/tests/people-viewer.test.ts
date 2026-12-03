@@ -89,7 +89,7 @@ test("people viewers can enter the personnel registry from the main login", () =
 test("people directory batch export is protected and contains the expected package files", () => {
   const api = readFileSync(new URL("../src/server/legacy-api.cjs", import.meta.url), "utf8");
   assert.match(api, /pathname === "\/api\/people-directory\/export"/);
-  assert.match(api, /actor\.role !== peopleViewer\.VIEWER_ROLE/);
+  assert.match(api, /if \(!peopleViewer\.canEditRegister\(actor\)\) return sendJson\(res, 403/);
   assert.match(api, /name: "personnel\.csv"/);
   assert.match(api, /name: "missing-photos\.csv"/);
   assert.match(api, /name: "generation-brief\.txt"/);
@@ -205,7 +205,8 @@ test("viewer creates a directory-only employee with an automatic code and no log
 test("new employee creation requires a viewer and rejects matching active people", () => {
   const db = state();
   const changes = { firstName: "นาย สมชาย", lastName: "ใจดี", phone: "081-111-1111", nickname: "ชาย", position: "Driver", department: "Transport" };
-  assert.throws(() => createPerson(db, { actor: db.users[0], changes }), /เฉพาะผู้ดูแลทะเบียนบุคลากร/);
+  assert.throws(() => createPerson(db, { actor: { id: "u_exec", role: "Executive" }, changes }), /เฉพาะผู้ดูแลทะเบียนบุคลากร/);
+  assert.throws(() => createPerson(db, { actor: { id: "u_admin", role: "Admin" }, changes }), /รายชื่อพนักงานซ้ำ/);
   assert.throws(() => createPerson(db, { actor: { id: "u_view", role: "People_Viewer" }, changes }), /รายชื่อพนักงานซ้ำ/);
   assert.throws(() => createPerson(db, { actor: { id: "u_view", role: "People_Viewer" }, changes: { firstName: "คนใหม่" } }), /ตำแหน่งและแผนก/);
 });
@@ -282,7 +283,8 @@ test("viewer review is audited, filterable, and a later edit returns the person 
   const edited = updatePerson(db, { actor, employeeId: "u_emp1", changes: { firstName: "นาย สมชาย", lastName: "ใจดี", position: "Driver", department: "Transport" }, now: "2026-11-21T09:00:00.000Z" });
   assert.equal(edited.isReviewed, false);
   assert.equal(edited.reviewedAt, "");
-  assert.throws(() => reviewPerson(db, { actor: db.users[0], employeeId: "u_emp1" }), /ผู้ดูแลทะเบียน/);
+  assert.throws(() => reviewPerson(db, { actor: { id: "u_exec", role: "Executive" }, employeeId: "u_emp1" }), /ผู้ดูแลทะเบียน/);
+  assert.equal(reviewPerson(db, { actor: { id: "u_admin", role: "Admin", name: "แอดมิน" }, employeeId: "u_emp1" }).isReviewed, true);
 });
 
 test("Got and Wai use only their real SCD login with a one-time initial password reset", () => {

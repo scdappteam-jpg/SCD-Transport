@@ -39,7 +39,7 @@ test('each personnel read uses fresh projected state, excludes payroll and crede
  f.fail();assert.equal((await f.reader.handle({}, {}, '/api/people-directory')).status,503);
 });
 test('isolated reads preserve role boundaries',async()=>{
- for(const [role,path,status] of [['Driver','/api/people-directory',403],['Admin','/api/people-directory',200],['Admin','/api/people-directory/export',403],['People_Viewer','/api/people-directory/export',200],['','/api/people-directory',401],['People_Viewer','/api/auth/users',403],['','/api/auth/users',200]] as const)
+ for(const [role,path,status] of [['Driver','/api/people-directory',403],['Admin','/api/people-directory',200],['Admin','/api/people-directory/export',200],['People_Viewer','/api/people-directory/export',200],['','/api/people-directory',401],['People_Viewer','/api/auth/users',403],['','/api/auth/users',200]] as const)
  assert.equal((await fixture(role).reader.handle({}, {},path)).status,status);
 });
 test('thumbnail sources stay on the same origin and retry originals only once',()=>{

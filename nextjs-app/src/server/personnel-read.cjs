@@ -28,7 +28,7 @@ function createPersonnelReader({shared, request, stateId, readLocal, actorFor, d
         if (actor.initialCredentialRequired === true || (actor.role === 'People_Viewer' && actor.mustChangePassword === true)) {
             return sendJson(res, 428, {error:'กรุณาตั้ง PIN ใหม่ก่อนใช้งาน', code:'PASSWORD_CHANGE_REQUIRED'});
         }
-        if (!['People_Viewer', 'Admin'].includes(actor.role) || (pathname.endsWith('/export') && actor.role !== 'People_Viewer')) {
+        if (!['People_Viewer', 'Admin'].includes(actor.role)) {
             return sendJson(res, 403, {error:'ไม่มีสิทธิ์ใช้งานทะเบียนบุคลากรส่วนนี้'});
         }
         // ?all=1 lets register editors see closed people so they can reopen them; export stays active-only.
