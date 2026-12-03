@@ -41,11 +41,24 @@ test("split legs accept carton numbers up to the total of all legs", () => {
     assert.deepEqual(r.scannedCartons, [5]);
 });
 
-test("the move gate runs the carton check only for move-location", () => {
+test("the move rule covers Move Location, Lock Location to another slot and the warehouse map", () => {
+    const mapDb = { jobs: [{ ...job }], locations: [{ id: "L-OLD", code: "OLD", currentHouseId: "" }], warehouseMap: { locations: [
+        { id: "m1", code: "A-01", occupiedBy: [{ houseNumber: "4840815431" }] }, { id: "m2", code: "B-02", occupiedBy: [] }] } };
+    const j = mapDb.jobs[0];
+    assert.equal(qa.relocates(mapDb, j, "/api/inbound/move-location", {}), true);
+    assert.equal(qa.relocates(mapDb, j, "/api/inbound/twin-scan", { locationId: "B-02" }), true);
+    assert.equal(qa.relocates(mapDb, j, "/api/inbound/twin-scan", { locationId: "a-01" }), false); // same slot again
+    assert.equal(qa.relocates(mapDb, j, "/api/warehouse/location/assign", { locationId: "m2" }), true);
+    assert.equal(qa.relocates(mapDb, j, "/api/warehouse/location/assign", { locationId: "m1" }), false);
+    const fresh = { jobs: [{ ...job }], warehouseMap: { locations: [{ id: "m2", code: "B-02", occupiedBy: [] }] } };
+    assert.equal(qa.relocates(fresh, fresh.jobs[0], "/api/inbound/twin-scan", { locationId: "B-02" }), false); // first putaway
+    assert.equal(qa.relocates(mapDb, j, "/api/outbound/picking", { locationId: "B-02" }), false);
+    const legacy = { jobs: [{ ...job }], locations: [{ id: "L1", code: "A-09", currentHouseId: "4840815431" }] };
+    assert.equal(qa.relocates(legacy, legacy.jobs[0], "/api/inbound/twin-scan", { locationId: "A-10" }), true);
     const src = readFileSync(new URL("../src/server/warehouse-quality.cjs", import.meta.url), "utf8");
-    assert.match(src, /path==='\/api\/inbound\/move-location'\) p\.moveScan = moveScan\(db,job,p\)/);
+    assert.match(src, /if \(relocates\(db,job,path,p\)\) p\.moveScan = moveScan\(db,job,p\)/);
     const api = readFileSync(new URL("../src/server/legacy-api.cjs", import.meta.url), "utf8");
-    assert.match(api, /job\.lastMoveScan = \{ \.\.\.payload\.moveScan/);
+    assert.equal(api.match(/job\.lastMoveScan = \{ \.\.\.payload\.moveScan/g)?.length, 3);
 });
 
 test("mobile and web read carton labels the same way and send the scans with a confirmation", () => {
@@ -66,4 +79,25 @@ test("mobile and web read carton labels the same way and send the scans with a c
         const html = readFileSync(new URL(file, import.meta.url), "utf8");
         assert.ok(html.indexOf("move-cartons.js") < html.indexOf(file.includes("mobile") ? "mobile.js?" : "app.js?"), file);
     }
+});
+
+test("Lock Location on a stored House opens the Move step instead", () => {
+    const src = readFileSync(new URL("../public/legacy/move-cartons.js", import.meta.url), "utf8");
+    const field = { value: "", closest: () => null };
+    const ctx = vm.createContext({ window: {} as Record<string, unknown>, document: { getElementById: () => field } });
+    vm.runInContext(src, ctx);
+    const send = (ctx.window as { MoveCartons: { sendRelocationToMove: (j: unknown, l: string, o: () => void, t: (m: string) => void) => boolean } }).MoveCartons.sendRelocationToMove;
+    let opened = 0, said = "";
+    const open = () => { opened++; }, toast = (m: string) => { said = m; };
+    assert.equal(send({ houseNumber: "4840815431" }, "B-02", open, toast), false);
+    assert.equal(send({ houseNumber: "4840815431", locationId: "A-01" }, "a-01", open, toast), false);
+    assert.equal(send({ houseNumber: "4840815431", locationId: "A-01", locationReleasedAt: "x" }, "B-02", open, toast), false);
+    assert.equal(send({ houseNumber: "4840815431", locationId: "A-01" }, "B-02", open, toast), true);
+    assert.equal(opened, 1);
+    assert.equal(field.value, "B-02");
+    assert.match(said, /อยู่ที่ A-01/);
+    const web = readFileSync(new URL("../public/legacy/app.js", import.meta.url), "utf8");
+    assert.match(web, /\.\.\.moveFields/);
+    assert.match(web, /sendRelocationToMove\(findExactJob/);
+    assert.match(readFileSync(new URL("../public/legacy/mobile.js", import.meta.url), "utf8"), /sendRelocationToMove\(findAnyJob/);
 });

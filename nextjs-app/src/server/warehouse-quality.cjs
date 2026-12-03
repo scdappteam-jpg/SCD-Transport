@@ -45,6 +45,18 @@ function moveScan(db, job, p) {
     const allScanned = total > 0 && cartons.size >= total;
     return {mode: allScanned ? 'AllScanned' : 'Confirmed', scannedCartons: [...cartons].sort((a,b)=>a-b), houseLabels, totalCartons: total};
 }
+// Moving goods that are already stored follows the move rule on every path: Move Location,
+// a Lock Location to a different slot, and assigning from the warehouse map.
+function relocates(db, job, path, p) {
+    if (path === '/api/inbound/move-location') return true;
+    if (path !== '/api/inbound/twin-scan' && path !== '/api/warehouse/location/assign') return false;
+    const house = job.houseNumber;
+    const held = (db.warehouseMap?.locations || []).find(l => (l.occupiedBy || []).some(o => o.houseNumber === house))
+        || (db.locations || []).find(l => l.currentHouseId === house);
+    if (!held) return false;
+    const target = String(p.locationId || '').trim().toUpperCase();
+    return ![held.id, held.code].filter(Boolean).some(ref => String(ref).trim().toUpperCase() === target);
+}
 function scanSet(db, job, mode, scans) {
     const count = mode === 'Pair' ? 2 : mode === 'Single' ? 1 : 0;
     if (!count || !Array.isArray(scans) || scans.length !== count) fail('ต้องสแกนรูปแท็กให้ครบตามชนิด Single/Pair',422);
@@ -140,8 +152,8 @@ function enforceMovement(db,path,p) {
         }
         if (!inboundPutawayPaths.has(path) && path !== '/api/warehouse/location/release') require('./inbound-receipts.cjs').assertReceiptComplete(job);
         if(inboundPutawayPaths.has(path))inbound.assertPutaway(db,job,p);
-        if (path==='/api/inbound/move-location') p.moveScan = moveScan(db,job,p);
+        if (relocates(db,job,path,p)) p.moveScan = moveScan(db,job,p);
         if ((p.trackType && p.trackType!==(job.trackType||'Single')) || (p.stickerColor && p.stickerColor!==(job.inboundStickerColor||''))) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
     }
 }
-module.exports={labelCode,moveScan,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
+module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};

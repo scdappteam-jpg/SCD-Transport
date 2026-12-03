@@ -897,14 +897,18 @@ function renderInboundGuide() {
     const unlocked = Boolean(job && state.inboundUnlockedHouse === job.houseNumber);
     if ($("#inboundWorkflowDetails")) $("#inboundWorkflowDetails").hidden = !unlocked;
     if (!unlocked) return;
+    state.moveCartons?.render();
     let target = "inbound-doc";
     if ([ "InboundOpened" ].includes(job.status)) target = "inbound-scan";
     if ([ "HouseIdentified" ].includes(job.status)) target = job.trackType === "Pair" && InboundReceipts.house(job).complete ? "inbound-close" : "inbound-putaway";
     if ([ "Stored", "ReadyForTerminal", "Inbound" ].includes(job.status)) target = "inbound-close";
+    // Lock Location on a stored House sent the user to Move: stay there until the move is done.
+    if (state.inboundMoveHouse === job.houseNumber && job.locationId) target = "inbound-move";
     const targetIndex = {
         "inbound-doc": 1,
         "inbound-scan": 2,
         "inbound-putaway": 3,
+        "inbound-move": 3,
         "inbound-close": 4
     }[target] ?? 1;
     $("#inboundFlowSummary")?.querySelectorAll("span").forEach((item, index) => {
@@ -2056,6 +2060,10 @@ function bindEvents() {
     $("#moveFreeBtn")?.addEventListener("click", () => pickFreeSlot("#moveLocationId"));
     $("#twinScanBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         if (!$("#scanLocation").value.trim()) throw new Error("กรุณายิงหรือเลือก Location ก่อน");
+        if (window.MoveCartons.sendRelocationToMove(findAnyJob($("#scanHouse").value), $("#scanLocation").value, () => {
+            state.inboundMoveHouse = normalizeHouseBarcode($("#scanHouse").value);
+            showOperation("inbound-move");
+        }, toast)) return;
         await api("/api/inbound/twin-scan", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             locationId: $("#scanLocation").value.trim(),
@@ -2080,6 +2088,7 @@ function bindEvents() {
         toast
     });
     $("#scanHouse")?.addEventListener("change", () => moveCartons.reset());
+    state.moveCartons = moveCartons;
     $("#moveLocationBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const newLocationId = ($("#moveLocationId").value || $("#scanLocation").value).trim();
         if (!newLocationId) throw new Error("กรุณากรอก Location ใหม่");
@@ -2098,6 +2107,7 @@ function bindEvents() {
             confirmMoved: true
         });
         moveCartons.reset();
+        state.inboundMoveHouse = "";
         toast("ย้าย Location สำเร็จ / Location moved");
     }));
     $("#docCheckBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {

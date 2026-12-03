@@ -6580,6 +6580,7 @@ async function handleApi(req, res, pathname) {
             }
             job.previousLocationId = job.locationId;
             job.locationMovedAt = nowIso();
+            if (payload.moveScan) job.lastMoveScan = { ...payload.moveScan, from: job.previousLocationId, to: finalLocId, userId: payload.userId, at: job.locationMovedAt };
         }
         if (location) {
             location.status = "Occupied";
@@ -8272,6 +8273,11 @@ async function handleApi(req, res, pathname) {
             job.warehousePieces = pieceCount;
             job.warehouseAreaSqm = areaCount;
             job.warehouseVolumeCbm = volumeCount;
+            if (payload.moveScan) {
+                job.previousLocationId = existingLoc ? existingLoc.code || existingLoc.id : job.previousLocationId;
+                job.locationMovedAt = nowIso();
+                job.lastMoveScan = { ...payload.moveScan, from: job.previousLocationId, to: job.locationId, userId: payload.userId, at: job.locationMovedAt };
+            }
             job.updatedAt = nowIso();
         }
         logActivity(db, {
