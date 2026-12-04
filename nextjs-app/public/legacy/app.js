@@ -9702,7 +9702,8 @@ async function confirmPendingImport() {
             notIssued: data.notIssued || 0
         }, `${pending.fileName} / ${kindLabel}`);
         const planNote = data.plan ? ` · แผนรอจับคู่: Master ${data.plan.masters} · House ${data.plan.houses}` : "";
-        toast(`Import ${kindLabel} สำเร็จ: งานใหม่ ${data.newJobs || 0} · อัปเดต ${data.changedJobs || 0} รายการ${planNote}`);
+        const mergeNote = data.autoMerge?.merged ? ` · รวมงานซ้ำ Pickup+Consol ${data.autoMerge.merged} คู่` : "";
+        toast(`Import ${kindLabel} สำเร็จ: งานใหม่ ${data.newJobs || 0} · อัปเดต ${data.changedJobs || 0} รายการ${planNote}${mergeNote}`);
     } else {
         const data = await api("/api/admin/import-flight", {
             csvText: pending.csvText

@@ -6,15 +6,18 @@ const fingerprint = value => crypto.createHash('sha256').update(JSON.stringify(v
 const positive = value => Number.isFinite(Number(value)) && Number(value) > 0;
 const workCollections = ['billing', 'loadPlans', 'taskGroups', 'attachments', 'activityLogs', 'pickupRequests', 'warehouseReceipts', 'terminalBookings'];
 
-function hasReferences(db, job) {
-    // Unknown operational collections also block a merge. Import/audit history
-    // is retained as source history and is not a live workflow reference.
-    const ignored = new Set(['jobs', 'importChanges', 'importHistory', 'alerts', 'notifications', 'shipmentMergeArchive', 'shipmentReferenceArchive']);
+// Every operational collection as text, built once per plan so hundreds of pairs stay fast.
+// Unknown operational collections also block a merge. Import/audit history is retained as
+// source history and is not a live workflow reference. Test-Master mutes follow the Master
+// number and all of its House/HAWB/ONHAND numbers, so a merge does not change them.
+function referenceText(db) {
+    const ignored = new Set(['jobs', 'importChanges', 'importHistory', 'alerts', 'notifications', 'shipmentMergeArchive', 'shipmentReferenceArchive', 'testMasterMutes']);
     const collections = new Set([...workCollections, ...Object.keys(db).filter(key => !ignored.has(key) && Array.isArray(db[key]))]);
-    return [...collections].some(key => {
-        const text = JSON.stringify(db[key] || []);
-        return text.includes(JSON.stringify(job.houseNumber)) || (job.id && text.includes(JSON.stringify(job.id)));
-    });
+    return [...collections].map(key => JSON.stringify(db[key] || [])).join('\n');
+}
+
+function hasReferences(db, job, text = referenceText(db)) {
+    return text.includes(JSON.stringify(job.houseNumber)) || Boolean(job.id && text.includes(JSON.stringify(job.id)));
 }
 
 function planShipmentMerges(db, evidence) {
@@ -23,6 +26,7 @@ function planShipmentMerges(db, evidence) {
     const counts = new Map();
     for (const job of fJobs) counts.set(job.hawbNumber, (counts.get(job.hawbNumber) || 0) + 1);
     const checked = new Map((evidence || []).map(row => [row.onhand, row]));
+    let refs;
     return fJobs.map(source => {
         const target = byHouse.get(source.hawbNumber);
         const proof = checked.get(source.houseNumber);
@@ -44,7 +48,7 @@ function planShipmentMerges(db, evidence) {
         if (source.csConfirmed && (source.csInvoiceNo || '') !== (target.csInvoiceNo || '') && !preserveBulk) reasons.push('invoice_conflict');
         if ((source.invoiceNo || '') !== (target.invoiceNo || '')) reasons.push('actual_invoice_conflict');
         if ([source, target].some(job => job.cargoIssuedAt || job.driverId || job.vehiclePlate || job.readyForBilling)) reasons.push('workflow_assigned');
-        if (hasReferences(db, source)) reasons.push('source_has_references');
+        if (hasReferences(db, source, refs ??= referenceText(db))) reasons.push('source_has_references');
         return {
             onhand: source.houseNumber, hawb: target.houseNumber,
             eligible: reasons.length === 0, reasons,

@@ -23,12 +23,15 @@ function csHistory(job) {
         pickupDate: job.pickupDate || '', status: job.status
     };
 }
+// Pairs a Pickup job (keyed by ONHAND) with the Consol job whose House is the Pickup row's HAWB.
+// With a master, only that Master's Consol jobs; with null, every Consol job (used after each import).
 function sourceLinks(db, master) {
     const key=value=>String(value||'').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
-    if(!key(master))throw new Error('กรุณาระบุ Master ที่ต้องการตรวจเชื่อม');
-    const targets=(db.jobs||[]).filter(j=>key(j.mawbNumber||j.masterNumber)===key(master)&&j.source==='GlobalConsolCSV');
+    if(master!==null&&!key(master))throw new Error('กรุณาระบุ Master ที่ต้องการตรวจเชื่อม');
+    const targets=(db.jobs||[]).filter(j=>(master===null||key(j.mawbNumber||j.masterNumber)===key(master))&&j.source==='GlobalConsolCSV');
+    const byHouse=new Map(targets.map(j=>[j.houseNumber,j]));
     return (db.jobs||[]).filter(j=>j.source==='PickupReportXlsx').flatMap(source=>{
-        const target=targets.find(j=>j.houseNumber===source.hawbNumber);
+        const target=source.hawbNumber?byHouse.get(source.hawbNumber):null;
         if(!target)return [];
         return [{onhand:source.houseNumber,hawb:target.houseNumber,pickupPieces:Number(source.pieceCount),consolPieces:Number(target.pieceCount),quantityCheck:Number(source.pieceCount)===Number(target.pieceCount)?'equal':'different_units',source:{sheetRow:'Pickup HAWB matches Consol House; imported source values',units:packageCounts([target])}}];
     });
