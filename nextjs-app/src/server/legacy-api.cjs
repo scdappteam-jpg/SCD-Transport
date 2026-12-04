@@ -4586,12 +4586,20 @@ async function handleApi(req, res, pathname) {
         if(actor?.role!=='Admin')return sendJson(res,403,{error:'Admin required'});
         try {
             if(req.method==='GET'){
-                const p=masterRehearsal.prepare(db,actor);
+                const wanted=new URL(req.url,'http://local').searchParams.get('master');
+                if(!wanted)return sendJson(res,200,{masters:masterRehearsal.list(db,actor),maxHouses:masterRehearsal.MAX_HOUSES});
+                const p=masterRehearsal.prepare(db,actor,wanted);
                 return sendJson(res,200,{master:p.master,houseNumbers:p.houseNumbers,sha256:p.sha256,attachmentCount:p.snapshot.records.attachments.length,invoices:p.snapshot.records.billing.map(b=>({id:b.id,status:b.status,testOnly:b.testOnly})),jobs:p.snapshot.jobs.map(j=>({houseNumber:j.houseNumber,status:j.status}))});
             }
             const p=await parseBody(req);
+            if(p.action==='register'){
+                const entry=masterRehearsal.register(db,actor,p.master,p.confirm,nowIso());
+                logActivity(db,{userId:actor.id,activityType:'SITMasterRegistered',detail:JSON.stringify({master:entry.master,houseNumbers:entry.houseNumbers})});
+                writeDb(db,{isolatedWorkflow:true});
+                return sendJson(res,200,{ok:true,...entry});
+            }
             if(p.action==='backup'){
-                const plan=masterRehearsal.prepare(db,actor);
+                const plan=masterRehearsal.prepare(db,actor,p.master);
                 if(p.sha256!==plan.sha256)return sendJson(res,409,{error:'ข้อมูลเปลี่ยน กรุณาตรวจใหม่'});
                 const files=await masterRehearsal.backupFiles(plan.snapshot,async file=>{
                     const expected='/storage/'+encodeURIComponent(file.houseNumber)+'/';
@@ -4608,7 +4616,7 @@ async function handleApi(req, res, pathname) {
                     if(!bytes?.length)throw new Error('ไม่พบหลักฐาน '+file.fileId+' ยังไม่รีเซ็ต');
                     return bytes;
                 });
-                const record=masterRehearsal.archive(db,actor,p.sha256,files,nowIso());
+                const record=masterRehearsal.archive(db,actor,plan.master,p.sha256,files,nowIso());
                 writeDb(db,{isolatedWorkflow:true});
                 return sendJson(res,200,{ok:true,archiveId:record.id,filename:`Master-${plan.master}-before-CS-reset-${record.id}.json`,backup:{...record,files}});
             }
