@@ -81,7 +81,7 @@ function attach(db, { actor, id, file, mimeType, size, at }) {
 function checkView(db, { actor, id }) {
     if (!actor) fail('กรุณาเข้าสู่ระบบ', 401, 'AUTH_REQUIRED');
     const request = findLeave(db, id);
-    if (!hrSecurity.canView(db, actor, request.employeeId)) fail('ไม่มีสิทธิ์ดูเอกสารนี้', 403, 'FORBIDDEN');
+    if (!hrSecurity.canView(db, actor, request.employeeId) && !hrSecurity.canLead(db, actor, request.employeeId)) fail('ไม่มีสิทธิ์ดูเอกสารนี้', 403, 'FORBIDDEN');
     if (!request.medicalCertificate?.file || !validFilename(request.medicalCertificate.file)) fail('ยังไม่ได้แนบใบรับรองแพทย์', 404, 'NO_CERTIFICATE');
     return request;
 }

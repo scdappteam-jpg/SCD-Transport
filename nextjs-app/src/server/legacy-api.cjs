@@ -71,6 +71,7 @@ const staffAccess = require("./staff-access.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const attendanceSelfie = require("./attendance-selfie.cjs");
+const hrApprovals = require("./hr-approvals.cjs");
 const myProfile = require("./my-profile.cjs");
 const sickCertificate = require("./sick-certificate.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
@@ -9674,6 +9675,20 @@ async function handleApi(req, res, pathname) {
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());
         writeDb(db);
         return sendJson(res, 201, { ok: true, run, payrollRuns: db.hr.payrollRuns });
+    }
+    if (req.method === "GET" && pathname === "/api/hr/approvals") {
+        const db = readDb();
+        try { return sendJson(res, 200, { ...hrApprovals.inbox(db, sessionUser(db, req)), firstApprover: hrApprovals.firstApprover(db) }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
+    if (req.method === "POST" && pathname === "/api/hr/first-approver") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        try {
+            const firstApprover = hrApprovals.setFirstApprover(db, { actor: sessionUser(db, req), userId: payload.userId, at: nowIso() });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, firstApprover, settings: db.hr.settings });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (req.method === "POST" && pathname === "/api/hr/attendance-correction") {
         const payload = await parseBody(req);

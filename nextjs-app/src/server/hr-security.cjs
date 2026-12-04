@@ -11,9 +11,31 @@ function canView(db, actor, employeeId) {
         db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id);
 }
 
+function activeUser(db, id) {
+    return id ? (db.users || []).find(user => user.id === id && user.status !== 'Inactive') || null : null;
+}
+
+// The person HR named to approve step 1 for anyone who has no supervisor yet.
+function firstApproverId(db) {
+    return activeUser(db, db.hr?.settings?.firstApproverId)?.id || '';
+}
+
+// Step-1 approver: the assigned supervisor, otherwise the first approver.
+function stepOneLead(db, employeeId) {
+    const supervisorId = db.hr?.employeeProfiles?.[employeeId]?.supervisorId;
+    const lead = activeUser(db, supervisorId)?.id || firstApproverId(db);
+    return lead && lead !== employeeId ? lead : '';
+}
+
 function canLead(db, actor, employeeId) {
     return !!actor && actor.id !== employeeId && (manages(actor) ||
-        db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id);
+        db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id || stepOneLead(db, employeeId) === actor.id);
+}
+
+function isApprover(db, actor) {
+    if (!actor) return false;
+    return manages(actor) || firstApproverId(db) === actor.id ||
+        Object.values(db.hr?.employeeProfiles || {}).some(profile => profile?.supervisorId === actor.id);
 }
 
 function scoped(db, actor, rows, key = 'employeeId') {
@@ -33,16 +55,15 @@ function notificationVisible(notification, actor) {
 }
 
 function approvalRecipients(db, employeeId) {
-    const supervisorId = db.hr?.employeeProfiles?.[employeeId]?.supervisorId;
-    const supervisor = (db.users || []).find(user => user.id === supervisorId && user.id !== employeeId);
-    // An unassigned employee must never fall back to an unrelated team's lead.
-    return supervisor ? [supervisor.id] : (db.users || []).filter(user => manages(user) && user.id !== employeeId).map(user => user.id);
+    const lead = stepOneLead(db, employeeId);
+    // An unassigned employee goes to the first approver HR named, never to an unrelated team's lead.
+    return lead ? [lead] : (db.users || []).filter(user => manages(user) && user.id !== employeeId).map(user => user.id);
 }
 
 function preflight(db, path, payload, actor) {
     if (!actor) fail('กรุณาเข้าสู่ระบบใหม่', 401);
     if (['/api/hr/profile', '/api/hr/checkin-location', '/api/hr/attendance-settings',
-        '/api/hr/payroll-profile', '/api/hr/payroll-run', '/api/hr/close-month', '/api/hr/policy'].includes(path) && !manages(actor)) {
+        '/api/hr/payroll-profile', '/api/hr/payroll-run', '/api/hr/close-month', '/api/hr/policy', '/api/hr/first-approver'].includes(path) && !manages(actor)) {
         fail('เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น');
     }
     if (['/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction'].includes(path)) {
@@ -124,4 +145,4 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
 }
 
-module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation };
+module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, activeUser, firstApproverId, stepOneLead, isApprover };

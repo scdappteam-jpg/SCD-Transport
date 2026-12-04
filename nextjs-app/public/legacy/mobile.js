@@ -3888,6 +3888,7 @@ async function renderMHr(force) {
             mhrState.data = res.ok ? await res.json() : null;
             mhrState.at = Date.now();
         } catch (e) { mhrState.data = null; }
+        await mhrLoadApprovals();
     }
     renderMHrQuota();
     renderMHrBody();
@@ -3920,9 +3921,11 @@ function renderMHrBody() {
     var box = $("#mhrBody");
     if (!box) return;
     document.querySelectorAll("[data-mhr]").forEach(function (b) { b.classList.toggle("on", b.dataset.mhr === mhrState.tab); });
+    mhrApproveBar();
     if (mhrState.tab === "history") return renderMHrHistory(box);
     if (mhrState.tab === "ot") return renderMHrOtForm(box);
     if (mhrState.tab === "fix") return renderMHrFixForm(box);
+    if (mhrState.tab === "approve") return renderMHrApprovals(box);
     renderMHrLeaveForm(box);
 }
 
@@ -4228,6 +4231,97 @@ async function mhrFixCancel(id) {
         await renderMHr(true);
         toast("ยกเลิกคำขอแล้ว");
     } catch (e) { toast(e.message || "ยกเลิกไม่สำเร็จ"); }
+}
+
+/* ══ อนุมัติคำขอบนมือถือ: หัวหน้า (หรือผู้อนุมัติขั้นแรกที่ HR ตั้ง) อนุมัติขั้นแรก · Admin หรือผู้บริหารอนุมัติขั้นสุดท้าย ══ */
+var mhrApprove = { isApprover: false, items: [] };
+var MHR_HALF = { am: "ครึ่งเช้า", pm: "ครึ่งบ่าย" };
+
+async function mhrLoadApprovals() {
+    try {
+        var res = await fetch(apiUrl("/api/hr/approvals"));
+        var data = res.ok ? await res.json() : null;
+        mhrApprove = { isApprover: !!data?.isApprover, items: Array.isArray(data?.items) ? data.items : [] };
+    } catch (e) { mhrApprove = { isApprover: false, items: [] }; }
+    mhrApproveBar();
+}
+
+function mhrApproveBar() {
+    var bar = document.getElementById("mhrApproveBar");
+    if (!bar) return;
+    bar.hidden = !mhrApprove.isApprover;
+    var n = mhrApprove.items.length;
+    bar.classList.toggle("has", n > 0);
+    bar.classList.toggle("on", mhrState.tab === "approve");
+    var label = n ? "รออนุมัติ " + n + " รายการ" : "ไม่มีคำขอรออนุมัติ";
+    var html = '<b>อนุมัติคำขอ</b><span>' + label + '</span>' + (n ? '<i>' + n + '</i>' : "");
+    // Rewrite only when it changed, so a tap is never lost to a re-render.
+    if (bar.innerHTML !== html) bar.innerHTML = html;
+    bar.setAttribute("aria-label", "อนุมัติคำขอ · " + label);
+    var quota = document.getElementById("mhrQuota");
+    if (quota) quota.hidden = mhrState.tab === "approve";
+    if (!mhrApprove.isApprover && mhrState.tab === "approve") mhrState.tab = "leave";
+}
+
+function mhrApproveTitle(r) {
+    if (r.kind === "leave") return ((MHR_LEAVE_TYPES.find(function (t) { return t[0] === r.type; }) || [ "", "ลา" ])[1]);
+    if (r.kind === "ot") return "โอที " + (r.requestedHours || 0) + " ชม.";
+    return MHR_MISSED[mhrMissed(r)] || "ขอแก้เวลา";
+}
+
+function mhrApproveDetail(r) {
+    if (r.kind === "leave") {
+        var range = mhrDateTh(r.startDate) + (r.endDate && r.endDate !== r.startDate ? " – " + mhrDateTh(r.endDate) : "");
+        return range + " · " + (MHR_HALF[r.part] || (r.days || 1) + " วัน");
+    }
+    if (r.kind === "ot") return mhrDateTh(r.date) + " · " + (r.startTime || "") + "–" + (r.endTime || "") + (r.workRef ? " · " + r.workRef : "");
+    return mhrDateTh(r.targetDate) + " · " + mhrFixTimes(r);
+}
+
+function renderMHrApprovals(box) {
+    var e = escapeHtmlMobile;
+    if (!mhrApprove.items.length) {
+        box.innerHTML = '<div class="fo-card"><div class="fo-empty">ไม่มีคำขอรออนุมัติ</div></div>';
+        return;
+    }
+    box.innerHTML = mhrApprove.items.map(function (r) {
+        var step = r.step === "lead" ? [ "ขั้นแรก", "amber" ] : [ "ขั้นสุดท้าย", "blue" ];
+        var kindIc = r.kind === "leave" ? [ "lv", "ล" ] : r.kind === "ot" ? [ "ot", "O" ] : [ "tm", "⏱" ];
+        var cert = r.certificate === "attached" ? '<button type="button" class="mhr-ap-link" onclick="mhrCertOpen(\'' + e(r.id) + '\')">ดูใบรับรองแพทย์</button>'
+            : r.certificate === "missing" ? '<div class="mhr-ap-warn">ยังไม่แนบใบรับรองแพทย์</div>' : "";
+        return '<div class="fo-card mhr-ap">' +
+          '<div class="mhr-item"><div class="mhr-ic ' + kindIc[0] + '">' + kindIc[1] + '</div>' +
+          '<div class="mhr-it"><b>' + e(r.name) + '</b><span>' + e([ r.code, r.position ].filter(Boolean).join(" · ")) + '</span></div>' +
+          '<span class="pill ' + step[1] + '">' + step[0] + '</span></div>' +
+          '<div class="mhr-ap-what"><b>' + e(mhrApproveTitle(r)) + '</b><span>' + e(mhrApproveDetail(r)) + '</span></div>' +
+          (r.reason ? '<div class="mhr-ap-reason">เหตุผล: ' + e(r.reason) + '</div>' : "") +
+          (r.leadApprovedBy ? '<div class="mhr-ap-by">หัวหน้าอนุมัติแล้ว: ' + e(r.leadApprovedBy) + '</div>' : "") +
+          cert +
+          '<div class="mhr-ap-actions">' +
+            '<button type="button" class="no" onclick="mhrDecide(\'' + e(r.kind) + '\',\'' + e(r.id) + '\',\'reject\')">ไม่อนุมัติ</button>' +
+            '<button type="button" class="yes" onclick="mhrDecide(\'' + e(r.kind) + '\',\'' + e(r.id) + '\',\'approve\')">อนุมัติ</button>' +
+          '</div></div>';
+    }).join("");
+}
+
+async function mhrDecide(kind, id, action) {
+    var item = mhrApprove.items.find(function (r) { return r.id === id; });
+    var who = item ? item.name + " · " + mhrApproveTitle(item) : "คำขอนี้";
+    var payload = { kind: kind, id: id, action: action };
+    if (action === "reject") {
+        var why = prompt("เหตุผลที่ไม่อนุมัติ " + who, "");
+        if (why === null) return;
+        if (!why.trim()) return toast("ใส่เหตุผลที่ไม่อนุมัติ");
+        payload.reason = why.trim();
+    } else if (!confirm("อนุมัติ " + who + " ?")) return;
+    try {
+        await api("/api/hr/request-action", payload);
+        toast(action === "approve" ? "อนุมัติแล้ว" : "ไม่อนุมัติแล้ว แจ้งพนักงานแล้ว");
+        await renderMHr(true);
+    } catch (err) {
+        toast(err.message || "ทำรายการไม่สำเร็จ");
+        await renderMHr(true);
+    }
 }
 
 async function submitMHrLeave() {
