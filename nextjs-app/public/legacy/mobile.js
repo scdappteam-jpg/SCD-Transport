@@ -1836,7 +1836,7 @@ function bindEvents() {
     applyMobileFontScale();
     if (new URLSearchParams(location.search).get("verified") === "device") {
         const camera = $(".att-camera-area"); if (camera) camera.hidden = true;
-        const gps = $("#attGpsStatus"); if (gps) gps.insertAdjacentHTML("beforebegin", '<div class="soft-note ok"><b>ยืนยัน PIN และอุปกรณ์ประจำตัวแล้ว</b><br>ลงเวลาเข้าและออกได้อย่างละ 1 ครั้งต่อวัน</div>');
+        const gps = $("#attGpsStatus"); if (gps) gps.insertAdjacentHTML("beforebegin", '<div class="soft-note ok att-pin-note"><b>ยืนยัน PIN และอุปกรณ์ประจำตัวแล้ว</b><br>ลงเวลาเข้าและออกได้อย่างละ 1 ครั้งต่อวัน</div>');
     }
     $("#driverPickupCase").addEventListener("change", () => updatePickupFlowNotice());
     $("#driverCustomerName").addEventListener("input", () => updatePickupFlowNotice());
@@ -2533,6 +2533,7 @@ const attState = {
     gpsLat: null,
     gpsLon: null,
     currentRecord: null,
+    todayDone: null,
     deviceVerified: false,
     currentLocation: null,
     locationWatchId: null,
@@ -2595,6 +2596,36 @@ function renderSimulatedCheckinControl(record) {
     if (hint) hint.hidden = !visible;
 }
 
+// After check-out there is nothing left to do today, so the GPS, camera and check-in parts are hidden
+// (they used to stay on "รอตรวจ GPS..." and looked like the phone was still waiting).
+function renderAttendanceDayDone(record) {
+    const panel = $("#tab-attendance");
+    if (!panel) return;
+    panel.classList.toggle("att-day-done", Boolean(record));
+    if (!document.getElementById("attDayDoneStyle")) {
+        const style = document.createElement("style");
+        style.id = "attDayDoneStyle";
+        style.textContent = "#tab-attendance.att-day-done :is(.att-camera-area,#attGpsStatus,#attGeofenceStatus,#attOpenGpsBtn,#attSelectors,#attCheckinBtn,#attTrackingStatus,.att-pin-note){display:none!important}" +
+            "#attResult:empty{display:none}#attDayDone{margin:10px 0;padding:14px 16px;border-radius:14px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}#attDayDone strong{display:block;font-size:18px}#attDayDone span{display:block;margin-top:4px}";
+        document.head.appendChild(style);
+    }
+    let box = $("#attDayDone");
+    if (!record) { if (box) box.hidden = true; return; }
+    if (!box) {
+        box = document.createElement("div");
+        box.id = "attDayDone";
+        box.setAttribute("role", "status");
+        panel.querySelector(".guided-module-head")?.insertAdjacentElement("afterend", box);
+    }
+    box.hidden = false;
+    box.innerHTML = `<strong>ลงเวลาครบแล้ววันนี้ ✓</strong><span>เข้างาน ${escapeHtmlMobile(formatBangkokMobile(record.checkInTime))} · ออกงาน ${escapeHtmlMobile(formatBangkokMobile(record.checkOutTime))}</span><span>พรุ่งนี้เช็คอินได้ตามปกติ</span>`;
+    const badge = $("#attStatusBadge");
+    if (badge) {
+        badge.textContent = "เช็คเอาต์แล้ว ✓";
+        badge.className = "att-status-badge att-status-in";
+    }
+}
+
 async function loadAttendanceStatus() {
     const user = currentUser();
     if (!user) return;
@@ -2602,6 +2633,8 @@ async function loadAttendanceStatus() {
         const res = await api("/api/attendance/today", undefined, "GET");
         const record = (res.records || []).find(r => r.userId === user.id && !r.checkOutTime);
         attState.currentRecord = record || null;
+        // One check-in and one check-out per day: after check-out the day is done.
+        attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && r.checkOutTime && r.isSimulation !== true) || null;
         renderAttendanceStatus(record);
     } catch (e) {}
 }
@@ -2651,7 +2684,15 @@ function renderAttendanceStatus(record) {
         if (checkoutBtn) checkoutBtn.hidden = false;
         if (!record.isSimulation) startAttendanceLocationTracking(record);
         stopAttCamera();
+    } else if (attState.todayDone) {
+        renderAttendanceDayDone(attState.todayDone);
+        if (card) card.hidden = true;
+        if (checkinBtn) checkinBtn.hidden = true;
+        if (checkoutBtn) checkoutBtn.hidden = true;
+        stopAttendanceLocationTracking("inactive", false);
+        stopAttCamera();
     } else {
+        renderAttendanceDayDone(null);
         badge.textContent = "ยังไม่ได้เช็คอิน";
         badge.className = "att-status-badge att-status-out";
         if (card) card.hidden = true;
@@ -2738,7 +2779,7 @@ async function updateAttendanceGeofenceStatus(latitude, longitude) {
             status.className = "att-geofence-status warning";
             status.innerHTML = "<strong>ยังไม่ได้ผูกจุดเช็กอิน</strong><span>แจ้งผู้ดูแลเพื่อกำหนดจุดลงเวลา</span>";
         }
-        if (button && !attState.currentRecord) {
+        if (button && !attState.currentRecord && !attState.todayDone) {
             button.disabled = result.canCheckIn === false;
             button.textContent = result.canCheckIn === false ? "อยู่นอกพื้นที่" : "✓ เช็คอิน";
         }
@@ -3083,6 +3124,7 @@ async function submitAttCheckout() {
             ...gps
         });
         attState.currentRecord = null;
+        attState.todayDone = res.record;
         attState.photoBase64 = null;
         await stopAttendanceLocationTracking("checkout", false);
         renderAttendanceStatus(null);

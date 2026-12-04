@@ -86,6 +86,7 @@
       return false;
     } catch (e) { return true; }
   }
+  function dayDone() { try { return Boolean(attState.todayDone); } catch (e) { return false; } }
   function hasFiles(id) { var el = $(id); return Boolean(el && el.files && el.files.length); }
   function simulated() { try { return state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible(); } catch (e) { return false; } }
   function photosReady() { return simulated() || (hasFiles('productImages') && hasFiles('cargoImages') && hasFiles('doorClosedImages')); }
@@ -324,7 +325,7 @@
   function action(key) {
     var loaded = false; try { loaded = Boolean(state.cargoLoaded); } catch (e) {}
     switch (key) {
-      case 'checkin': return ['ไปหน้าเช็คอิน', function () { showTab('attendance'); }];
+      case 'checkin': return dayDone() ? [null] : ['ไปหน้าเช็คอิน', function () { showTab('attendance'); }];
       case 'pick': return ['เริ่มงานนี้', 'openPickupWorkflowBtn'];
       case 'depart': return ['เริ่มออกรถ', 'startPickupRouteBtn'];
       case 'arrive': return ['📷 ถึงจุดรับแล้ว · ถ่ายรูป', 'checkInBtn'];
@@ -410,6 +411,11 @@
       var note = $('dwPickNote');
       note.hidden = !(doneHere && remaining.length);
       note.textContent = 'รับจุดนี้แล้ว ยังเหลือ ' + remaining.length + ' House ในรอบรถ เลือกจุดรับถัดไป';
+    }
+    if (key === 'checkin') {
+      var card = document.querySelector('#dwBody [data-step="checkin"] .dw-card');
+      if (card) card.innerHTML = dayDone() ? '<b>เช็คเอาต์แล้ว ลงเวลาครบแล้ววันนี้ ✓</b><small>พรุ่งนี้เช็คอินแล้วเริ่มงานได้ตามปกติ</small>' : '<b>ยังไม่ได้เช็คอินเข้างาน</b><small>ต้องเช็คอินก่อนเริ่มงานทุกวัน</small>';
+      $('dwHint').textContent = dayDone() ? '' : STEPS[0].hint;
     }
     if (key === 'confirm') summary();
     if (key === 'photos') document.querySelectorAll('#dwBody .dw-photo').forEach(function (c) { c.classList.toggle('ok', simulated() || hasFiles(c.getAttribute('data-photo'))); });
