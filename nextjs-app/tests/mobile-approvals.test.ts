@@ -53,6 +53,24 @@ test('only Admin or Executive names the first approver, and it must be an active
   assert.throws(()=>sec.preflight(db,'/api/hr/first-approver',{},by(db,'u_lead')),/เฉพาะผู้ดูแลระบบ/);
 });
 
+test('several first approvers: any one of them decides step 1 and all are notified',()=>{
+  const db=sampleDb();
+  ap.setFirstApprover(db,{actor:by(db,'u_admin'),userIds:['u_yui','u_lead','u_yui'],at:AT});
+  assert.deepEqual(db.hr.settings.firstApproverIds,['u_yui','u_lead']);
+  assert.equal(db.hr.settings.firstApproverId,'u_yui','kept for older readers');
+  assert.deepEqual(ap.firstApprovers(db).map((u:{code:string})=>u.code),['SCD232','SCD020']);
+  assert.deepEqual(sec.approvalRecipients(db,'u_b'),['u_yui','u_lead']);
+  assert.equal(sec.canLead(db,by(db,'u_lead'),'u_b'),true);
+  assert.equal(sec.canLead(db,by(db,'u_yui'),'u_b'),true);
+  assert.deepEqual(sec.approvalRecipients(db,'u_yui'),['u_lead'],'her own request goes to the other first approver');
+  assert.deepEqual(sec.approvalRecipients(db,'u_a'),['u_lead'],'an assigned supervisor still wins');
+  assert.equal(ap.inbox(db,by(db,'u_lead')).items.some((i:{id:string})=>i.id==='LV-B'),true);
+  assert.throws(()=>ap.setFirstApprover(db,{actor:by(db,'u_admin'),userIds:['u_yui','u_gone'],at:AT}),/ไม่พบผู้ใช้/);
+  assert.deepEqual(db.hr.settings.firstApproverIds,['u_yui','u_lead'],'a rejected change keeps the old list');
+  ap.setFirstApprover(db,{actor:by(db,'u_admin'),userIds:[],at:AT});
+  assert.deepEqual(sec.approvalRecipients(db,'u_b'),['u_admin']);
+});
+
 test('the phone inbox lists what this person can decide, and nothing else',()=>{
   const db=sampleDb();
   ap.setFirstApprover(db,{actor:by(db,'u_admin'),userId:'u_yui',at:AT});
@@ -82,5 +100,6 @@ test('server, phone and web are wired',()=>{
   assert.match(mobile,/fetch\(apiUrl\("\/api\/hr\/approvals"\)\)/);
   assert.match(mobile,/api\("\/api\/hr\/request-action", payload\)/);
   const web=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
-  assert.match(web,/api\("\/api\/hr\/first-approver", \{ userId \}\)/);
+  assert.match(web,/api\("\/api\/hr\/first-approver", \{ userIds \}\)/);
+  assert.match(web,/id="hrFirstApproverSelect" multiple/);
 });

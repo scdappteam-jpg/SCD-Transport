@@ -9755,16 +9755,16 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "GET" && pathname === "/api/hr/approvals") {
         const db = readDb();
-        try { return sendJson(res, 200, { ...hrApprovals.inbox(db, sessionUser(db, req)), firstApprover: hrApprovals.firstApprover(db) }); }
+        try { return sendJson(res, 200, { ...hrApprovals.inbox(db, sessionUser(db, req)), firstApprover: hrApprovals.firstApprover(db), firstApprovers: hrApprovals.firstApprovers(db) }); }
         catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (req.method === "POST" && pathname === "/api/hr/first-approver") {
         const payload = await parseBody(req);
         const db = readDb();
         try {
-            const firstApprover = hrApprovals.setFirstApprover(db, { actor: sessionUser(db, req), userId: payload.userId, at: nowIso() });
+            const firstApprover = hrApprovals.setFirstApprover(db, { actor: sessionUser(db, req), userId: payload.userId, userIds: payload.userIds, at: nowIso() });
             writeDb(db);
-            return sendJson(res, 200, { ok: true, firstApprover, settings: db.hr.settings });
+            return sendJson(res, 200, { ok: true, firstApprover, firstApprovers: hrApprovals.firstApprovers(db), settings: db.hr.settings });
         } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (req.method === "POST" && pathname === "/api/hr/attendance-correction") {
