@@ -766,3 +766,9 @@ body.hr-only .top-links a[href="/cargo-import"] { display: none !important; }
 .profile-report-msg{margin:0 0 4px;font-size:14px;white-space:pre-wrap}
 .profile-report-meta{color:#64748b;font-size:12px}
 .hr-span-2{grid-column:span 2}
+
+/* ใบลาป่วย · ใบรับรองแพทย์ */
+.hr-row-main .hr-cert{display:inline-flex;align-items:center;gap:8px;margin-top:6px;padding:4px 6px 4px 10px;border-radius:999px;font-size:11px;font-weight:800}
+.hr-row-main .hr-cert.wait{background:#fff7e6;color:#b45309}
+.hr-row-main .hr-cert.ok{background:#ecfdf5;color:#047857}
+.hr-row-main .hr-cert button{min-height:24px;padding:0 9px;border:1px solid currentColor;border-radius:999px;background:#fff;color:inherit;font-size:11px;font-weight:800;cursor:pointer}

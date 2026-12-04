@@ -1,12 +1,14 @@
 'use strict';
 // "ข้อมูลของฉัน": every employee sees their own record.
-//  - Contact details they may fill in themselves, but only while empty. Once a
-//    value is there it is locked; a wrong value is fixed by HR after a report.
+//  - Name and contact details they may edit themselves at any time; every
+//    change is audited with the old and new value.
+//  - The profile photo can only be added (live camera) while there is none.
 //  - Salary is read-only and shows only the caller's own payroll profile.
-//  - "แจ้งข้อมูลไม่ถูกต้อง" files a report for Admin / Executive to resolve.
+//  - "แจ้งเงินเดือนไม่ถูกต้อง" files a report for Admin / Executive to resolve.
 const crypto = require('node:crypto');
 
 const SELF_FILL = {
+    name: { label: 'ชื่อ-นามสกุล', where: 'user', max: 200 },
     phone: { label: 'เบอร์โทร', where: 'user', max: 20 },
     nickname: { label: 'ชื่อเล่น', where: 'user', max: 60 },
     email: { label: 'อีเมล', where: 'profile', max: 120 },
@@ -14,7 +16,7 @@ const SELF_FILL = {
     emergencyContactName: { label: 'ผู้ติดต่อฉุกเฉิน', where: 'profile', max: 120 },
     emergencyContactPhone: { label: 'เบอร์ผู้ติดต่อฉุกเฉิน', where: 'profile', max: 20 }
 };
-const TOPICS = { profile: 'ข้อมูลส่วนตัว', salary: 'เงินเดือน' };
+const TOPICS = { salary: 'เงินเดือน' };
 const MANAGERS = new Set(['Admin', 'Executive']);
 
 function fail(message, statusCode = 422, code = 'INVALID') {
@@ -56,7 +58,7 @@ function view(db, { actor, photoOf }) {
         startDate: text(profile.startDate, 10), employmentType: text(profile.employmentType, 60),
         supervisorName: supervisor ? text(supervisor.name, 200) : '',
         ...fields,
-        fillable: Object.keys(SELF_FILL).filter(field => !fields[field]),
+        editable: Object.keys(SELF_FILL),
         canAddPhoto: !photoOf(db, user),
         salary: salaryOf(db, user),
         reports: (db.hr?.profileReports || []).filter(r => r.employeeId === user.id).slice(-10).reverse()
@@ -74,20 +76,23 @@ function cleanValue(field, value) {
     }
     if (field === 'email' && clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) fail('อีเมลไม่ถูกต้อง');
     if (field === 'address' && clean && clean.length < 10) fail('กรอกที่อยู่ให้ครบ (บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด)');
+    if (field === 'name' && clean.length < 2) fail('กรอกชื่อ-นามสกุล');
     return clean;
 }
 
-// Fill empty fields only. Returns the names of the fields written.
+// Edit own name / contact details. Only the fields sent and actually changed
+// are written; an empty value clears the field (except the name).
+// Returns the names of the fields written.
 function fill(db, { actor, changes, photoUrl = '', at }) {
     if (!actor) fail('กรุณาเข้าสู่ระบบ', 401, 'AUTH_REQUIRED');
     const user = (db.users || []).find(u => u.id === actor.id);
     if (!user) fail('ไม่พบบัญชีของคุณ', 404, 'NOT_FOUND');
-    const wanted = Object.keys(SELF_FILL).filter(field => text(changes?.[field], 1000));
-    for (const field of wanted) {
-        if (current(db, user, field)) fail(`${SELF_FILL[field].label}มีอยู่แล้ว ถ้าไม่ถูกต้องให้กด "แจ้งข้อมูลไม่ถูกต้อง"`, 409, 'ALREADY_SET');
-    }
-    const values = Object.fromEntries(wanted.map(field => [field, cleanValue(field, changes[field])]));
-    if (!wanted.length && !photoUrl) fail('ยังไม่ได้กรอกข้อมูล');
+    const sent = Object.keys(SELF_FILL).filter(field => changes && Object.prototype.hasOwnProperty.call(changes, field));
+    const cleaned = Object.fromEntries(sent.map(field => [field, cleanValue(field, changes[field])]));
+    const wanted = sent.filter(field => cleaned[field] !== current(db, user, field));
+    const values = Object.fromEntries(wanted.map(field => [field, cleaned[field]]));
+    const diff = wanted.map(field => ({ field, from: current(db, user, field), to: values[field] }));
+    if (!wanted.length && !photoUrl) fail('ยังไม่มีข้อมูลที่เปลี่ยน');
     db.hr ||= {}; db.hr.employeeProfiles ||= {}; db.hr.auditLogs ||= [];
     const key = profileKey(db, user);
     const profile = db.hr.employeeProfiles[key] ||= { employeeId: key, createdAt: at };
@@ -95,13 +100,13 @@ function fill(db, { actor, changes, photoUrl = '', at }) {
         if (SELF_FILL[field].where === 'user') user[field] = values[field];
         else profile[field] = values[field];
     }
-    if (values.nickname) profile.nickname = values.nickname;
+    if ('nickname' in values) profile.nickname = values.nickname;
     if (photoUrl) profile.profilePhotoUrl = photoUrl;
     profile.updatedAt = at; user.updatedAt = at;
     const written = [...wanted, ...(photoUrl ? ['photo'] : [])];
     db.hr.auditLogs.push({
         id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-        action: 'SelfProfileFilled', actorId: user.id, employeeId: user.id, fields: written, at
+        action: 'SelfProfileUpdated', actorId: user.id, employeeId: user.id, fields: written, changes: diff, at
     });
     return written;
 }
@@ -110,7 +115,7 @@ function report(db, { actor, topic, message, at }) {
     if (!actor) fail('กรุณาเข้าสู่ระบบ', 401, 'AUTH_REQUIRED');
     if (!TOPICS[topic]) fail('เลือกหัวข้อที่จะแจ้ง');
     const detail = text(message, 501);
-    if (detail.length < 5) fail('บอกสั้น ๆ ว่าข้อมูลไหนไม่ถูกต้อง และที่ถูกคืออะไร');
+    if (detail.length < 5) fail('บอกสั้น ๆ ว่าเงินเดือนส่วนไหนไม่ถูกต้อง และที่ถูกคืออะไร');
     if (detail.length > 500) fail('ข้อความยาวเกิน 500 ตัวอักษร');
     db.hr ||= {}; db.hr.profileReports ||= [];
     const open = db.hr.profileReports.filter(r => r.employeeId === actor.id && r.status === 'open');

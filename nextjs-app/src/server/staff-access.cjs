@@ -23,6 +23,8 @@ const ALLOWED_PATHS = new Set([
     '/api/hr/attendance-photos', '/api/hr/attendance-photos/review',
     // Own record: read, fill empty contact fields, report a wrong value.
     '/api/hr/my-profile', '/api/hr/my-profile/fill', '/api/hr/my-profile/report',
+    // Sick-leave medical certificate: attach, open (scoped), and the supervisor's follow-up list.
+    '/api/hr/leave-certificate', '/api/hr/leave-certificates/open',
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',
     '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop',
     '/api/attendance/device-change/requests', '/api/attendance/device-change/decide',

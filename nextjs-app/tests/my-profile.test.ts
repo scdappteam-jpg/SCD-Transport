@@ -20,7 +20,7 @@ function sampleDb(){
 const by=(db:any,id:string)=>db.users.find((u:any)=>u.id===id);
 const photoOf=(db:any,user:any)=>db.hr.employeeProfiles[user.id]?.profilePhotoUrl||'';
 
-test('an employee sees only their own record and salary; empty fields are fillable',()=>{
+test('an employee sees only their own record and salary; every contact field is editable',()=>{
   const db=sampleDb();
   const a=my.view(db,{actor:by(db,'u_a'),photoOf});
   assert.equal(a.code,'SCD021');
@@ -29,32 +29,39 @@ test('an employee sees only their own record and salary; empty fields are fillab
   assert.equal(a.salary.baseSalary,15000);
   assert.equal(a.salary.bankAccountLast4,'1234');
   assert.equal(a.canAddPhoto,false);
-  assert.deepEqual(a.fillable.sort(),['email','emergencyContactName','emergencyContactPhone','nickname'].sort());
+  assert.deepEqual(a.editable,['name','phone','nickname','email','address','emergencyContactName','emergencyContactPhone']);
   assert.doesNotMatch(JSON.stringify(a),/25000/,'never another person\'s salary');
   const b=my.view(db,{actor:by(db,'u_b'),photoOf});
   assert.equal(b.salary,null,'no payroll yet: screen tells them to contact HR');
   assert.equal(b.canAddPhoto,true);
-  assert.equal(b.fillable.length,6);
   assert.throws(()=>my.view(db,{actor:null,photoOf}),/เข้าสู่ระบบ/);
 });
 
-test('filling works only for empty fields, validates values, and is audited',()=>{
+test('staff edit their own name and contact details any time; every change is audited with old and new values',()=>{
   const db=sampleDb();
   const written=my.fill(db,{actor:by(db,'u_b'),changes:{phone:'081-234-5679',address:'12/3 ม.4 ต.บางพลีใหญ่ อ.บางพลี สมุทรปราการ',emergencyContactName:'แม่'},at:AT});
   assert.deepEqual(written.sort(),['address','emergencyContactName','phone']);
   assert.equal(by(db,'u_b').phone,'0812345679');
   assert.equal(db.hr.employeeProfiles.u_b.address,'12/3 ม.4 ต.บางพลีใหญ่ อ.บางพลี สมุทรปราการ');
-  assert.equal(db.hr.auditLogs.at(-1).action,'SelfProfileFilled');
-  assert.throws(()=>my.fill(db,{actor:by(db,'u_b'),changes:{phone:'0899999999'},at:AT}),/มีอยู่แล้ว/);
-  assert.throws(()=>my.fill(db,{actor:by(db,'u_a'),changes:{address:'ที่อยู่ใหม่ ยาวพอสมควร'},at:AT}),/แจ้งข้อมูลไม่ถูกต้อง/);
-  for(const [changes,msg] of [[{emergencyContactPhone:'1234'},/เบอร์ไทย/],[{email:'nope'},/อีเมล/],[{address:'สั้น'},/ที่อยู่/],[{},/ยังไม่ได้กรอก/]] as const){
+  // A filled value can be changed again, and the name too.
+  assert.deepEqual(my.fill(db,{actor:by(db,'u_a'),changes:{name:'ลูกทีม เอ ใหม่',phone:'0899999999',address:'99 ถ.สุขุมวิท บางนา กรุงเทพ'},at:AT}).sort(),['name','phone'],'unchanged address is not rewritten');
+  assert.equal(by(db,'u_a').name,'ลูกทีม เอ ใหม่');
+  const log=db.hr.auditLogs.at(-1);
+  assert.equal(log.action,'SelfProfileUpdated');
+  assert.deepEqual(log.changes,[{field:'name',from:'ลูกทีม เอ',to:'ลูกทีม เอ ใหม่'},{field:'phone',from:'0812345678',to:'0899999999'}]);
+  // An empty value clears an optional field, but never the name.
+  my.fill(db,{actor:by(db,'u_a'),changes:{nickname:'เอ'},at:AT});
+  my.fill(db,{actor:by(db,'u_a'),changes:{nickname:''},at:AT});
+  assert.equal(by(db,'u_a').nickname,'');
+  for(const [changes,msg] of [[{name:''},/ชื่อ-นามสกุล/],[{emergencyContactPhone:'1234'},/เบอร์ไทย/],[{email:'nope'},/อีเมล/],[{address:'สั้น'},/ที่อยู่/],[{},/ไม่มีข้อมูลที่เปลี่ยน/],[{phone:'0899999999'},/ไม่มีข้อมูลที่เปลี่ยน/]] as const){
     const before=JSON.stringify(db);
-    assert.throws(()=>my.fill(db,{actor:by(db,'u_b'),changes,at:AT}),msg);
-    assert.equal(JSON.stringify(db),before,'nothing changes on a rejected fill');
+    assert.throws(()=>my.fill(db,{actor:by(db,'u_a'),changes,at:AT}),msg);
+    assert.equal(JSON.stringify(db),before,'nothing changes on a rejected edit');
   }
-  // Fields outside the self-fill list are ignored.
-  my.fill(db,{actor:by(db,'u_b'),changes:{email:'b@example.com',position:'ผู้จัดการ',baseSalary:99999},at:AT});
+  // Fields outside the list are ignored: no position, role or salary edits.
+  my.fill(db,{actor:by(db,'u_b'),changes:{email:'b@example.com',position:'ผู้จัดการ',role:'Admin',baseSalary:99999},at:AT});
   assert.equal(db.hr.employeeProfiles.u_b.position,undefined);
+  assert.equal(by(db,'u_b').role,'Driver');
   assert.equal(db.hr.payrollProfiles.u_b,undefined);
 });
 
@@ -65,7 +72,8 @@ test('a report goes to Admin/Executive, who resolve it; staff cannot list or res
   assert.equal(my.view(db,{actor:by(db,'u_a'),photoOf}).reports[0].id,r.id);
   assert.equal(my.view(db,{actor:by(db,'u_b'),photoOf}).reports.length,0);
   assert.throws(()=>my.report(db,{actor:by(db,'u_a'),topic:'other',message:'xxxxx',at:AT}),/หัวข้อ/);
-  assert.throws(()=>my.report(db,{actor:by(db,'u_a'),topic:'profile',message:'ผิด',at:AT}),/บอกสั้น/);
+  assert.throws(()=>my.report(db,{actor:by(db,'u_a'),topic:'profile',message:'เบอร์ผิด แก้ให้หน่อย',at:AT}),/หัวข้อ/,'personal info is edited directly, not reported');
+  assert.throws(()=>my.report(db,{actor:by(db,'u_a'),topic:'salary',message:'ผิด',at:AT}),/บอกสั้น/);
   assert.throws(()=>my.list(db,{actor:by(db,'u_lead')}),/Admin/);
   assert.throws(()=>my.resolve(db,{actor:by(db,'u_a'),id:r.id,at:AT}),/Admin/);
   assert.equal(my.list(db,{actor:by(db,'u_admin')}).length,1);
@@ -73,8 +81,8 @@ test('a report goes to Admin/Executive, who resolve it; staff cannot list or res
   assert.equal(done.status,'resolved');
   assert.equal(my.list(db,{actor:by(db,'u_admin')}).length,0);
   assert.throws(()=>my.resolve(db,{actor:by(db,'u_admin'),id:r.id,at:AT}),/ปิดไปแล้ว/);
-  for(let i=0;i<5;i++)my.report(db,{actor:by(db,'u_b'),topic:'profile',message:'เรื่องที่ '+i+' ผิด',at:AT});
-  assert.throws(()=>my.report(db,{actor:by(db,'u_b'),topic:'profile',message:'เรื่องที่หก ผิด',at:AT}),/5 เรื่อง/);
+  for(let i=0;i<5;i++)my.report(db,{actor:by(db,'u_b'),topic:'salary',message:'เรื่องที่ '+i+' ผิด',at:AT});
+  assert.throws(()=>my.report(db,{actor:by(db,'u_b'),topic:'salary',message:'เรื่องที่หก ผิด',at:AT}),/5 เรื่อง/);
 });
 
 test('server, phone and web are wired for "ข้อมูลของฉัน"',()=>{
@@ -88,6 +96,8 @@ test('server, phone and web are wired for "ข้อมูลของฉัน"
   const mobile=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
   assert.match(mobile,/nav !== "hr" && nav !== "profile"/);
   assert.match(mobile,/ยังไม่มีข้อมูลเงินเดือนในระบบ กรุณาประสานงานกับ HR/);
+  assert.match(mobile,/data-mi-report="salary"/);
+  assert.doesNotMatch(mobile,/data-mi-report="profile"/,'only salary is reported');
   const html=readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8');
   assert.match(html,/data-mnav="profile" onclick="showMnav\('profile'\)">ข้อมูลของฉัน/);
   assert.match(readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8'),/address: \$\("#hrProfileAddress"\)\.value/);

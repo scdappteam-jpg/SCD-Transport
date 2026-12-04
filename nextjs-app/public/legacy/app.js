@@ -8282,6 +8282,84 @@ function renderHrKpis() {
     $("#hrKpiGrid").innerHTML = cards.map(card => `\n    <article class="hr-kpi ${card.tone}">\n      <i data-lucide="${card.icon}" aria-hidden="true"></i>\n      <span>${safeHtml(labelPair(card.label, card.en).main)}</span>\n      <strong>${safeHtml(card.value)}</strong>\n    </article>`).join("");
 }
 
+const HR_LEAVE_PART = { full: "เต็มวัน", am: "ครึ่งเช้า", pm: "ครึ่งบ่าย" };
+
+// Sick leave needs a medical certificate; without one it stays open ("ยังไม่สิ้นสุด").
+function hrCertificateState(req) {
+    if (req.type !== "sick" || req.certificateRequired !== true || [ "rejected", "cancelled" ].includes(req.status)) return "";
+    return req.medicalCertificate?.file ? "attached" : "missing";
+}
+
+function hrCertificateLine(req) {
+    const state = hrCertificateState(req);
+    if (state === "attached") return `<span class="hr-cert ok">มีใบรับรองแพทย์ <button type="button" onclick="openLeaveCertificate('${safeHtml(req.id)}')">ดูไฟล์</button></span>`;
+    if (state === "missing") return `<span class="hr-cert wait">ยังไม่สิ้นสุด · รอใบรับรองแพทย์${currentWebUser()?.id === req.employeeId || hrCanManageCore() ? ` <button type="button" onclick="attachLeaveCertificate('${safeHtml(req.id)}')">แนบไฟล์</button>` : ""}</span>`;
+    return "";
+}
+
+async function openLeaveCertificate(id) {
+    const win = window.open("", "_blank");
+    try {
+        const res = await fetch(`/api/hr/leave-certificate?id=${encodeURIComponent(id)}`);
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "เปิดไฟล์ไม่สำเร็จ");
+        const url = URL.createObjectURL(await res.blob());
+        if (win) win.location.href = url; else window.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (error) {
+        if (win) win.close();
+        toast(error.message || "เปิดไฟล์ไม่สำเร็จ");
+    }
+}
+
+function attachLeaveCertificate(id) {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*,application/pdf";
+    input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return;
+        if (file.type === "application/pdf" && file.size > 8 * 1024 * 1024) return toast("ไฟล์ PDF ใหญ่เกิน 8 MB");
+        try {
+            const { base64 } = await fileToCompressedBase64(input, 1800, .85);
+            const data = await api("/api/hr/leave-certificate", { id, fileBase64: base64 });
+            if (Array.isArray(data.leaveRequests)) state.leaveRequests = data.leaveRequests;
+            renderHR();
+            toast("แนบใบรับรองแพทย์แล้ว");
+        } catch (error) { toast(error.message || "แนบไม่สำเร็จ"); }
+    };
+    input.click();
+}
+
+async function openOpenSickCertificates() {
+    const old = document.querySelector(".face-review");
+    if (old) old.parentNode.removeChild(old);
+    const back = document.createElement("div");
+    back.className = "face-review";
+    back.innerHTML = `<section class="face-review-box" role="dialog" aria-label="ลาป่วยรอใบรับรองแพทย์">
+        <header><div><h2>ลาป่วยรอใบรับรองแพทย์</h2><p>ใบลาป่วยที่ยังไม่แนบใบรับรองแพทย์ ถือว่ายังไม่สิ้นสุด ตามให้พนักงานแนบจากมือถือ หรือแนบแทนได้</p></div><button type="button" class="ghost-button" data-mc-close>ปิด</button></header>
+        <div class="face-review-tools"><span id="sickCertCount"></span></div>
+        <div id="sickCertList"></div></section>`;
+    document.body.appendChild(back);
+    const onKey = event => { if (event.key === "Escape") close(); };
+    const close = () => { document.removeEventListener("keydown", onKey); if (back.parentNode) back.parentNode.removeChild(back); };
+    document.addEventListener("keydown", onKey);
+    back.addEventListener("click", event => { if (event.target === back || event.target.closest("[data-mc-close]")) close(); });
+    const list = back.querySelector("#sickCertList");
+    list.innerHTML = `<p class="face-review-empty">กำลังโหลด…</p>`;
+    try {
+        const data = await api("/api/hr/leave-certificates/open", null, "GET");
+        const leaves = data.leaves || [];
+        back.querySelector("#sickCertCount").textContent = `${leaves.length} ใบ`;
+        list.innerHTML = leaves.length ? leaves.map(l => `<article class="face-row">
+            <div class="face-who"><b>${safeHtml(l.code)}</b> ${safeHtml(l.name)} <span class="face-badge is-todo">${safeHtml(HR_STATUS_META[l.status]?.label || l.status)}</span></div>
+            <p class="profile-report-msg">ลาป่วย ${safeHtml(l.startDate)}${l.endDate !== l.startDate ? ` ถึง ${safeHtml(l.endDate)}` : ""} · ${safeHtml(l.days)} วัน</p>
+            ${hrCanManageCore() ? `<div class="face-actions"><button type="button" class="ghost-button" onclick="attachLeaveCertificate('${safeHtml(l.id)}')">แนบแทนพนักงาน</button></div>` : ""}
+          </article>`).join("") : `<p class="face-review-empty">ไม่มีใบลาป่วยที่รอใบรับรองแพทย์</p>`;
+    } catch (error) {
+        list.innerHTML = `<p class="face-review-empty">${safeHtml(error.message || "โหลดไม่สำเร็จ")}</p>`;
+    }
+}
+
 function renderHrApprovalQueue() {
     const combined = [ ...(state.leaveRequests || []).map(req => ({
         ...req,
@@ -8298,10 +8376,10 @@ function renderHrApprovalQueue() {
         const isLeave = req.kind === "leave";
         const isAttendance = req.kind === "attendance";
         const primary = isLeave ? hrLeaveTypeLabel(req.type) : isAttendance ? "แก้ไขเวลาเข้างาน" : `OT ${req.requestedHours} ชม.`;
-        const detail = isLeave ? `${req.startDate} ถึง ${req.endDate} · ${req.days} วัน · ${req.part}` : isAttendance ? `${req.targetDate} · เข้า ${req.requestedCheckIn || "-"} · ออก ${req.requestedCheckOut || "-"}` : `${req.date} · ${req.startTime}-${req.endTime} · จ่ายจริง ${req.paidHours || 0}/${req.requestedHours} ชม.`;
+        const detail = isLeave ? `${req.startDate} ถึง ${req.endDate} · ${req.days} วัน · ${HR_LEAVE_PART[req.part] || "เต็มวัน"}` : isAttendance ? `${req.targetDate} · เข้า ${req.requestedCheckIn || "-"} · ออก ${req.requestedCheckOut || "-"}` : `${req.date} · ${req.startTime}-${req.endTime} · จ่ายจริง ${req.paidHours || 0}/${req.requestedHours} ชม.`;
         const canApprove = hrCanActOnRequest(req) && (isAttendance ? [ "pendingLead", "pendingExecutive" ].includes(req.status) : [ "pendingLead", "pendingExecutive", "approved", "done" ].includes(req.status));
         const canCancel = (currentWebUser()?.id === req.employeeId || hrCanManageCore()) && [ "pendingLead", "pendingExecutive", "approved" ].includes(req.status);
-        return `\n      <article class="hr-request-row ${req.kind}">\n        <div class="hr-row-main">\n          <strong>${safeHtml(hrEmployeeName(req.employeeId))}</strong>\n          <span>${safeHtml(primary)}</span>\n          <small>${safeHtml(detail)}${req.workRef ? ` · ${safeHtml(req.workRef)}` : ""}</small>\n          ${req.rejectionReason ? `<em>เหตุผลปฏิเสธ: ${safeHtml(req.rejectionReason)}</em>` : ""}\n        </div>\n        <div class="hr-row-status">${hrStatusPill(req.status)}</div>\n        <div class="hr-row-actions">\n          ${canApprove ? `<button type="button" onclick="approveHrRequest('${req.kind}','${req.id}')">${req.status === "approved" && req.kind === "ot" ? "บันทึกจริง" : req.status === "done" ? "ปิดรอบ" : "อนุมัติ"}</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive" ].includes(req.status) ? `<button class="danger" type="button" onclick="rejectHrRequest('${req.kind}','${req.id}')">ไม่อนุมัติ</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive", "approved" ].includes(req.status) ? `<button class="ghost" type="button" onclick="cancelHrRequest('${req.kind}','${req.id}')">ยกเลิก</button>` : ""}\n        </div>\n      </article>`;
+        return `\n      <article class="hr-request-row ${req.kind}">\n        <div class="hr-row-main">\n          <strong>${safeHtml(hrEmployeeName(req.employeeId))}</strong>\n          <span>${safeHtml(primary)}</span>\n          <small>${safeHtml(detail)}${req.workRef ? ` · ${safeHtml(req.workRef)}` : ""}</small>\n          ${req.rejectionReason ? `<em>เหตุผลปฏิเสธ: ${safeHtml(req.rejectionReason)}</em>` : ""}\n          ${isLeave ? hrCertificateLine(req) : ""}\n        </div>\n        <div class="hr-row-status">${hrStatusPill(req.status)}</div>\n        <div class="hr-row-actions">\n          ${canApprove ? `<button type="button" onclick="approveHrRequest('${req.kind}','${req.id}')">${req.status === "approved" && req.kind === "ot" ? "บันทึกจริง" : req.status === "done" ? "ปิดรอบ" : "อนุมัติ"}</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive" ].includes(req.status) ? `<button class="danger" type="button" onclick="rejectHrRequest('${req.kind}','${req.id}')">ไม่อนุมัติ</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive", "approved" ].includes(req.status) ? `<button class="ghost" type="button" onclick="cancelHrRequest('${req.kind}','${req.id}')">ยกเลิก</button>` : ""}\n        </div>\n      </article>`;
     }).join("") : `<div class="empty-state compact">ยังไม่มีคำขอ HR</div>`;
 }
 

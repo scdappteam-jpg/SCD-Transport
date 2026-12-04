@@ -3912,10 +3912,22 @@ function renderMHrLeaveForm(box) {
       '<label class="fo-label">วันที่สิ้นสุด</label><input id="mhrLeaveEnd" type="date" class="fo-select" value="' + mhrToday() + '">' +
       '<label class="fo-label">ช่วงเวลา</label>' +
       '<div class="mhr-seg" id="mhrLeavePart"><button type="button" class="on" data-part="full">เต็มวัน</button>' +
-      '<button type="button" data-part="morning">ครึ่งเช้า</button><button type="button" data-part="afternoon">ครึ่งบ่าย</button></div>' +
+      '<button type="button" data-part="am">ครึ่งเช้า</button><button type="button" data-part="pm">ครึ่งบ่าย</button></div>' +
       '<label class="fo-label">เหตุผล</label><textarea id="mhrLeaveReason" class="fo-select" rows="3" placeholder="เช่น เป็นไข้ พบแพทย์แล้ว"></textarea>' +
+      '<div id="mhrCertBox" class="mhr-cert" hidden>' +
+        '<b>ต้องแนบใบรับรองแพทย์ แม้ลาเพียง 1 วัน</b>' +
+        '<span>แนบตอนนี้หรือแนบภายหลังก็ได้ · ถ้ายังไม่แนบ ใบลาป่วยจะยังไม่สิ้นสุด</span>' +
+        '<label class="mhr-cert-pick"><input id="mhrLeaveCert" type="file" accept="image/*,application/pdf" onchange="mhrCertPicked(this)">' +
+        '<span id="mhrCertName">เลือกรูปหรือไฟล์ PDF</span></label></div>' +
       '<button type="button" class="fo-primary-btn" onclick="submitMHrLeave()">ส่งใบลา</button>' +
       '<div class="mhr-note">ใบลาจะถูกส่งให้หัวหน้าอนุมัติก่อน แล้วจึงส่งต่อผู้บริหาร</div></div>';
+    var typeSel = document.getElementById("mhrLeaveType");
+    var certBox = document.getElementById("mhrCertBox");
+    if (typeSel && certBox) {
+        var syncCert = function () { certBox.hidden = typeSel.value !== "sick"; };
+        typeSel.onchange = syncCert;
+        syncCert();
+    }
     var seg = document.getElementById("mhrLeavePart");
     if (seg) seg.querySelectorAll("button").forEach(function (b) {
         b.onclick = function () {
@@ -3940,7 +3952,7 @@ function renderMHrHistory(box) {
     var leaves = mhrMine(mhrState.data?.leaveRequests).map(function (r) {
         return { kind: "ลา", title: (MHR_LEAVE_TYPES.find(function (t) { return t[0] === r.type; }) || [ "", "ลา" ])[1],
                  sub: r.startDate + (r.endDate && r.endDate !== r.startDate ? " – " + r.endDate : "") + " · " + (r.days || 1) + " วัน",
-                 status: r.status, at: r.createdAt || r.startDate };
+                 status: r.status, at: r.createdAt || r.startDate, id: r.id, cert: mhrCertState(r) };
     });
     var ots = mhrMine(mhrState.data?.otRequests).map(function (r) {
         return { kind: "โอที", title: "โอที " + (r.requestedHours || 0) + " ชม.",
@@ -3953,9 +3965,76 @@ function renderMHrHistory(box) {
             var st = MHR_STATUS[r.status] || [ r.status, "gray" ];
             return '<div class="mhr-item"><div class="mhr-ic ' + (r.kind === "ลา" ? "lv" : "ot") + '">' + (r.kind === "ลา" ? "ล" : "O") + '</div>' +
               '<div class="mhr-it"><b>' + escapeHtmlMobile(r.title) + '</b><span>' + escapeHtmlMobile(r.sub) + '</span></div>' +
-              '<span class="pill ' + st[1] + '">' + st[0] + '</span></div>';
+              '<span class="pill ' + st[1] + '">' + st[0] + '</span></div>' + mhrCertRow(r);
           }).join("") + '</div>'
         : '<div class="fo-card"><div class="fo-empty">ยังไม่มีประวัติการลาหรือโอที</div></div>';
+}
+
+// Sick leave needs a medical certificate; until it is attached the leave stays open.
+function mhrCertState(r) {
+    if (r.type !== "sick" || r.certificateRequired !== true) return "";
+    if ([ "rejected", "cancelled" ].includes(r.status)) return "";
+    return r.medicalCertificate && r.medicalCertificate.file ? "attached" : "missing";
+}
+
+function mhrCertRow(r) {
+    if (r.cert === "attached") {
+        return '<div class="mhr-cert-row ok"><span>มีใบรับรองแพทย์แล้ว</span>' +
+          '<button type="button" onclick="mhrCertOpen(\'' + escapeHtmlMobile(r.id) + '\')">ดูไฟล์</button>' +
+          '<button type="button" onclick="mhrCertAttach(\'' + escapeHtmlMobile(r.id) + '\')">เปลี่ยน</button></div>';
+    }
+    if (r.cert === "missing") {
+        return '<div class="mhr-cert-row wait"><span>ยังไม่สิ้นสุด · รอใบรับรองแพทย์</span>' +
+          '<button type="button" class="go" onclick="mhrCertAttach(\'' + escapeHtmlMobile(r.id) + '\')">แนบใบรับรองแพทย์</button></div>';
+    }
+    return "";
+}
+
+function mhrCertPicked(input) {
+    var name = document.getElementById("mhrCertName");
+    var file = input.files && input.files[0];
+    if (name) name.textContent = file ? file.name : "เลือกรูปหรือไฟล์ PDF";
+}
+
+async function mhrCertFile(input) {
+    var file = input.files && input.files[0];
+    if (!file) return "";
+    if (file.type !== "application/pdf" && !/^image\//.test(file.type)) throw new Error("แนบได้เฉพาะรูปหรือไฟล์ PDF");
+    if (file.type === "application/pdf" && file.size > 8 * 1024 * 1024) throw new Error("ไฟล์ PDF ใหญ่เกิน 8 MB");
+    var out = await fileToCompressedBase64({ files: [ file ] }, 1800, .85);
+    return out.base64 || "";
+}
+
+function mhrCertAttach(id) {
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = "image/*,application/pdf";
+    input.onchange = async function () {
+        try {
+            var fileBase64 = await mhrCertFile(input);
+            if (!fileBase64) return;
+            toast("กำลังแนบใบรับรองแพทย์...");
+            var res = await api("/api/hr/leave-certificate", { id: id, fileBase64: fileBase64 });
+            if (mhrState.data && res.leaveRequests) mhrState.data.leaveRequests = res.leaveRequests;
+            toast("แนบใบรับรองแพทย์แล้ว");
+            renderMHrBody();
+        } catch (e) { toast(e.message || "แนบไม่สำเร็จ"); }
+    };
+    input.click();
+}
+
+async function mhrCertOpen(id) {
+    var win = window.open("", "_blank");
+    try {
+        var res = await fetch(apiUrl("/api/hr/leave-certificate?id=" + encodeURIComponent(id)));
+        if (!res.ok) throw new Error((await res.json().catch(function () { return {}; })).error || "เปิดไฟล์ไม่สำเร็จ");
+        var url = URL.createObjectURL(await res.blob());
+        if (win) win.location.href = url; else window.location.href = url;
+        setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    } catch (e) {
+        if (win) win.close();
+        toast(e.message || "เปิดไฟล์ไม่สำเร็จ");
+    }
 }
 
 async function submitMHrLeave() {
@@ -3968,14 +4047,21 @@ async function submitMHrLeave() {
     var reason = document.getElementById("mhrLeaveReason")?.value.trim() || "-";
     if (end < start) return toast("วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม");
     var days = Math.max(1, Math.round((new Date(end) - new Date(start)) / 864e5) + 1);
+    if (part !== "full" && start !== end) return toast("ลาครึ่งวันเลือกได้วันเดียว");
     if (part !== "full" && days === 1) days = 0.5;
     try {
+        var certificateBase64 = "";
+        if (type === "sick") {
+            var certInput = document.getElementById("mhrLeaveCert");
+            if (certInput) certificateBase64 = await mhrCertFile(certInput);
+        }
         mhrState.data = await api("/api/hr/leave", {
             employeeId: user.id, requesterId: user.id, type: type, part: part,
-            startDate: start, endDate: end, days: days, reason: reason
+            startDate: start, endDate: end, days: days, reason: reason,
+            certificateBase64: certificateBase64 || undefined
         });
         mhrState.at = Date.now();
-        toast("ส่งใบลาแล้ว รอหัวหน้าอนุมัติ");
+        toast(type === "sick" && !certificateBase64 ? "ส่งใบลาแล้ว · อย่าลืมแนบใบรับรองแพทย์" : "ส่งใบลาแล้ว รอหัวหน้าอนุมัติ");
         switchMHr("history");
         renderMHrQuota();
     } catch (e) { toast(e.message || "ส่งใบลาไม่สำเร็จ"); }
@@ -4002,8 +4088,9 @@ async function submitMHrOt() {
     } catch (e) { toast(e.message || "ส่งใบขอโอทีไม่สำเร็จ"); }
 }
 
-/* ══ ข้อมูลของฉัน: ประวัติ ช่องที่ยังว่างกรอกเองได้ เงินเดือนดูได้อย่างเดียว และปุ่มแจ้งข้อมูลไม่ถูกต้อง ══ */
+/* ══ ข้อมูลของฉัน: แก้ชื่อและข้อมูลติดต่อเองได้ทุกเมื่อ เงินเดือนดูได้อย่างเดียว และปุ่มแจ้งเงินเดือนไม่ถูกต้อง ══ */
 const MY_INFO_FIELDS = [
+    [ "name", "ชื่อ-นามสกุล", "text", "ชื่อ นามสกุล" ],
     [ "phone", "เบอร์โทร", "tel", "08xxxxxxxx" ],
     [ "nickname", "ชื่อเล่น", "text", "" ],
     [ "email", "อีเมล", "email", "name@example.com" ],
@@ -4025,10 +4112,10 @@ function myInfoDate(iso) {
 function renderMyInfoCard(box, me) {
     const e = escapeHtmlMobile;
     const photo = me.photoUrl ? `<img class="mi-photo" src="${e(assetUrl(me.photoUrl))}" alt="รูปของฉัน">` : `<div class="mi-photo mi-initials">${e(nameInitials(me.name))}</div>`;
-    const rows = MY_INFO_FIELDS.map(([ key, label, type, hint ]) => {
-        if (me[key]) return `<div class="mi-row"><span>${label}</span><b>${e(me[key])}</b></div>`;
-        const input = type === "textarea" ? `<textarea name="${key}" rows="3" placeholder="${e(hint)}"></textarea>` : `<input name="${key}" type="${type}" ${type === "tel" ? 'inputmode="tel"' : ""} placeholder="${e(hint)}">`;
-        return `<label class="mi-row mi-empty"><span>${label} <em>ยังไม่มี · กรอกได้</em></span>${input}</label>`;
+    const rows = MY_INFO_FIELDS.map(([ key, label ]) => `<div class="mi-row"><span>${label}</span><b>${me[key] ? e(me[key]) : '<i class="mi-none">ยังไม่มี</i>'}</b></div>`).join("");
+    const inputs = MY_INFO_FIELDS.map(([ key, label, type, hint ]) => {
+        const input = type === "textarea" ? `<textarea name="${key}" rows="3" placeholder="${e(hint)}">${e(me[key] || "")}</textarea>` : `<input name="${key}" type="${type}" ${type === "tel" ? 'inputmode="tel"' : ""} placeholder="${e(hint)}" value="${e(me[key] || "")}">`;
+        return `<label class="mi-row mi-empty"><span>${label}</span>${input}</label>`;
     }).join("");
     const work = [ [ "ตำแหน่ง", me.position ], [ "แผนก", me.department ], [ "สาขา", me.branch ], [ "หัวหน้างาน", me.supervisorName ], [ "วันเริ่มงาน", me.startDate ? myInfoDate(me.startDate) : "" ], [ "ประเภทการจ้าง", me.employmentType ] ]
         .map(([ label, value ]) => `<div class="mi-row"><span>${label}</span><b>${value ? e(value) : '<i class="mi-none">ยังไม่มี</i>'}</b></div>`).join("");
@@ -4043,15 +4130,19 @@ function renderMyInfoCard(box, me) {
     const reports = (me.reports || []).length ? `<div class="mi-reports">${me.reports.map(r => `<div class="mi-report ${r.status}"><b>${MY_INFO_TOPIC[r.topic] || ""}</b> ${e(r.message)}<small>${r.status === "open" ? "รอ HR ตรวจ" : "HR แก้ไขแล้ว" + (r.resolutionNote ? " · " + e(r.resolutionNote) : "")} · ${myInfoDate(r.createdAt)}</small></div>`).join("")}</div>` : "";
     box.innerHTML = `
       <div class="mi-head">${photo}<div><strong>${e(me.name)}</strong><span>${e(me.code)}${me.position ? " · " + e(me.position) : ""}</span>${me.canAddPhoto ? `<button type="button" class="mi-link" data-mi-photo>📷 เพิ่มรูปของฉัน</button>` : ""}</div></div>
-      <form class="mi-section" id="miFillForm">
-        <h3>ข้อมูลติดต่อ</h3>${rows}
-        ${me.fillable.length ? `<p class="mi-hint">กรอกได้เฉพาะช่องที่ยังว่าง บันทึกแล้วแก้เองไม่ได้ ถ้าผิดให้กดแจ้ง</p><button class="fo-primary-btn" type="submit">บันทึกข้อมูลที่กรอก</button>` : ""}
+      <div class="mi-section" id="miInfoView">
+        <h3>ข้อมูลส่วนตัว <button type="button" class="mi-link" data-mi-edit>แก้ไข</button></h3>${rows}
+      </div>
+      <form class="mi-section" id="miFillForm" hidden>
+        <h3>แก้ไขข้อมูลส่วนตัว</h3>${inputs}
+        <p class="mi-hint">แก้เองได้ทุกเมื่อ ระบบเก็บประวัติการแก้ไขไว้ให้ HR ตรวจ</p>
+        <div class="mi-edit-actions"><button type="button" data-mi-cancel>ยกเลิก</button><button class="fo-primary-btn" type="submit">บันทึก</button></div>
       </form>
       <div class="mi-section"><h3>ข้อมูลงาน</h3>${work}</div>
       <div class="mi-section"><h3>เงินเดือน <small>🔒 ดูได้อย่างเดียว เห็นเฉพาะของตัวเอง</small></h3>${salary}</div>
-      <div class="mi-section"><h3>ข้อมูลไม่ถูกต้อง?</h3>
-        <div class="mi-actions"><button type="button" data-mi-report="profile">แจ้งข้อมูลส่วนตัวไม่ถูกต้อง</button><button type="button" data-mi-report="salary">แจ้งเงินเดือนไม่ถูกต้อง</button></div>
-        <form id="miReportForm" hidden><label class="fo-label" id="miReportLabel"></label><textarea name="message" rows="3" maxlength="500" placeholder="เช่น เบอร์โทรที่ถูกคือ 08xxxxxxxx"></textarea><button class="fo-primary-btn" type="submit">ส่งให้ HR</button></form>
+      <div class="mi-section"><h3>เงินเดือนไม่ถูกต้อง?</h3>
+        <div class="mi-actions"><button type="button" data-mi-report="salary">แจ้งเงินเดือนไม่ถูกต้อง</button></div>
+        <form id="miReportForm" hidden><label class="fo-label" id="miReportLabel"></label><textarea name="message" rows="3" maxlength="500" placeholder="เช่น ฐานเงินเดือนที่ถูกคือ 16,000 บาท"></textarea><button class="fo-primary-btn" type="submit">ส่งให้ HR</button></form>
         ${reports}
       </div>`;
 }
@@ -4070,6 +4161,13 @@ async function renderMyInfo() {
             const wrap = toggle.closest(".mi-salary");
             wrap.dataset.hidden = wrap.dataset.hidden === "1" ? "0" : "1";
             toggle.textContent = wrap.dataset.hidden === "1" ? "แตะเพื่อดูตัวเลข" : "ซ่อนตัวเลข";
+            return;
+        }
+        if (event.target.closest("[data-mi-edit]") || event.target.closest("[data-mi-cancel]")) {
+            const editing = !!event.target.closest("[data-mi-edit]");
+            $("#miFillForm").hidden = !editing;
+            $("#miInfoView").hidden = editing;
+            if (editing) $("#miFillForm").querySelector("input")?.focus();
             return;
         }
         const topicBtn = event.target.closest("[data-mi-report]");
@@ -4097,12 +4195,16 @@ async function renderMyInfo() {
     const fillForm = $("#miFillForm");
     fillForm.onsubmit = async event => {
         event.preventDefault();
-        const changes = Object.fromEntries([ ...new FormData(fillForm) ].map(([ k, v ]) => [ k, String(v).trim() ]).filter(([ , v ]) => v));
-        if (!Object.keys(changes).length) return toast("ยังไม่ได้กรอกข้อมูล");
-        if (!confirm("บันทึกแล้วจะแก้เองไม่ได้ ตรวจให้ถูกต้องก่อนนะ\n\nบันทึกเลยไหม?")) return;
+        const changes = Object.fromEntries([ ...new FormData(fillForm) ].map(([ k, v ]) => [ k, String(v).trim() ]).filter(([ k, v ]) => v !== String(me[k] || "")));
+        if (!Object.keys(changes).length) return toast("ยังไม่มีข้อมูลที่เปลี่ยน");
         const button = event.submitter;
         button.disabled = true;
-        try { await api("/api/hr/my-profile/fill", changes); toast("บันทึกแล้ว"); renderMyInfo(); }
+        try {
+            await api("/api/hr/my-profile/fill", changes);
+            if (changes.name && currentUser()) currentUser().name = changes.name;
+            toast("บันทึกแล้ว");
+            renderMProfile();
+        }
         catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); button.disabled = false; }
     };
     const reportForm = $("#miReportForm");
