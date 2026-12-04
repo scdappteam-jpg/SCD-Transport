@@ -63,6 +63,6 @@ test('mobile: in-app camera only, wired to check-in, WH3 arrival and step-3 phot
     assert.equal((mobile.match(/livePhotoUpload\("ถึง WH3/g)||[]).length,2,'both WH3 arrival buttons take a photo');
     assert.match(mobile,/livePhotoUpload\("ถึงจุดรับสินค้า/);
     assert.match(mobile,/\[ "productImages", "รูปสินค้า" \], \[ "cargoImages"/);
-    assert.match(mobile,/\.\.\.\(window\.LivePhoto\?\.uploadMeta\(file\) \|\| \{\}\)/);
+    assert.match(mobile,/const live = window\.LivePhoto\?\.uploadMeta\(file\);/); assert.match(mobile,/\.\.\.\(live \|\| \{\}\)/);
     assert.ok(html.indexOf('live-photo.js')>0&&html.indexOf('live-photo.js')<html.indexOf('src="mobile.js'));
 });

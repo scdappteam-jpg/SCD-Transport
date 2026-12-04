@@ -10504,6 +10504,29 @@ function getGps() {
     });
 }
 
+// Draws the photo and adds a strip BELOW it with the Bangkok time it was attached, so nothing in the photo is covered.
+function stampedPhotoCanvas(img, scale = 1, at = new Date) {
+    const W = Math.max(1, Math.round(img.width * scale));
+    const H = Math.max(1, Math.round(img.height * scale));
+    const fs = Math.max(16, Math.round(W / 28));
+    const strip = Math.round(fs * 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H + strip;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, W, H);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, H, W, strip);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `600 ${fs}px Kanit, sans-serif`;
+    ctx.textBaseline = "middle";
+    const time = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(at);
+    const me = typeof currentWebUser === "function" ? currentWebUser() : null;
+    const user = me ? [ me.code, me.name ].filter(Boolean).join(" ") : "";
+    ctx.fillText([ `แนบรูป ${time} (เวลาไทย)`, user ].filter(Boolean).join(" · "), Math.round(fs * .6), H + strip / 2);
+    return canvas;
+}
+
 function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
     const file = input.files?.[0];
     if (!file) return Promise.resolve({
@@ -10526,11 +10549,7 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
         const reader = new FileReader;
         reader.onload = () => {
             img.onload = () => {
-                const scale = Math.min(1, maxWidth / img.width);
-                const canvas = document.createElement("canvas");
-                canvas.width = Math.round(img.width * scale);
-                canvas.height = Math.round(img.height * scale);
-                canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                const canvas = stampedPhotoCanvas(img, Math.min(1, maxWidth / img.width));
                 resolve({
                     base64: canvas.toDataURL("image/jpeg", quality),
                     mimeType: "image/jpeg"

@@ -1508,6 +1508,32 @@ function getGps() {
     });
 }
 
+// Bangkok time for photo stamps, e.g. "04 ธ.ค. 2569 16:09:12".
+function photoStampTime(at = new Date) {
+    return new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(at);
+}
+
+// Draws the photo and adds a strip BELOW it with the time it was attached, so nothing in the photo is covered.
+function stampedPhotoCanvas(img, scale = 1, at = new Date) {
+    const W = Math.max(1, Math.round(img.width * scale));
+    const H = Math.max(1, Math.round(img.height * scale));
+    const fs = Math.max(16, Math.round(W / 28));
+    const strip = Math.round(fs * 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H + strip;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, W, H);
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, H, W, strip);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `600 ${fs}px Kanit, sans-serif`;
+    ctx.textBaseline = "middle";
+    const user = typeof currentUser === "function" ? currentUser() : null;
+    ctx.fillText([ `แนบรูป ${photoStampTime(at)} (เวลาไทย)`, user ? [ user.code, user.name ].filter(Boolean).join(" ") : "" ].filter(Boolean).join(" · "), Math.round(fs * .6), H + strip / 2);
+    return canvas;
+}
+
 function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
     const file = input.files?.[0];
     if (!file) return Promise.resolve({
@@ -1531,15 +1557,19 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
         reader.onload = () => {
             img.onload = () => {
                 const scale = Math.min(1, maxWidth / img.width);
-                const canvas = document.createElement("canvas");
-                canvas.width = Math.round(img.width * scale);
-                canvas.height = Math.round(img.height * scale);
-                canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                const live = window.LivePhoto?.uploadMeta(file);
+                const canvas = live ? document.createElement("canvas") : null;
+                const out = canvas || stampedPhotoCanvas(img, scale);
+                if (canvas) {
+                    canvas.width = Math.round(img.width * scale);
+                    canvas.height = Math.round(img.height * scale);
+                    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                }
                 resolve({
-                    base64: canvas.toDataURL("image/jpeg", quality),
+                    base64: out.toDataURL("image/jpeg", quality),
                     mimeType: "image/jpeg",
                     // Live-camera captures carry their capture time for the server check.
-                    ...(window.LivePhoto?.uploadMeta(file) || {})
+                    ...(live || {})
                 });
             };
             img.onerror = reject;
@@ -2561,6 +2591,20 @@ async function loadAttendanceStatus() {
     } catch (e) {}
 }
 
+// Full-size view of a small photo; tap anywhere to close.
+function showAttPhotoFull(src) {
+    if (!src) return;
+    const box = document.createElement("div");
+    box.className = "att-photo-full";
+    box.setAttribute("role", "dialog");
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = "รูปขนาดเต็ม";
+    box.appendChild(img);
+    box.onclick = () => box.remove();
+    document.body.appendChild(box);
+}
+
 function renderAttendanceStatus(record) {
     const badge = $("#attStatusBadge");
     const card = $("#attCurrentCard");
@@ -2577,6 +2621,7 @@ function renderAttendanceStatus(record) {
             const thumb = $("#attCheckinThumb");
             if (thumb) thumb.src = record.checkInPhoto || "";
             if (thumb) thumb.hidden = !record.checkInPhoto;
+            if (thumb) thumb.onclick = () => showAttPhotoFull(thumb.src);
             const name = $("#attCardName");
             if (name) name.textContent = record.userName || "";
             const timeEl = $("#attCardTime");
@@ -3833,7 +3878,7 @@ async function foUploadDocs() {
     let ok = 0;
     for (const f of files) {
         try {
-            const b64 = await new Promise((res, rej) => {
+            const b64 = /^image\//.test(f.type) ? (await fileToCompressedBase64({ files: [ f ] }, 1800, .85)).base64 : await new Promise((res, rej) => {
                 const r = new FileReader;
                 r.onload = e => res(e.target.result);
                 r.onerror = rej;
@@ -3843,7 +3888,7 @@ async function foUploadDocs() {
                 houseNumber: house,
                 fileBase64: b64,
                 fileType: fileType,
-                mimeType: f.type,
+                mimeType: /^image\//.test(f.type) ? "image/jpeg" : f.type,
                 userId: currentUser()?.id
             });
             ok += 1;

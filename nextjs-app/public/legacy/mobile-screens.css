@@ -261,3 +261,15 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .m-ok{color:#0b6b3a}
 .m-msg{margin:8px 0 0;font-size:13.5px;color:#0b6b3a}
 .m-msg:empty{display:none}
+
+/* Attendance card on the phone: the check-in selfie is a small thumbnail, tap to see it full size. */
+.att-current-card{margin:10px 0;padding:12px;border:1px solid #dbe4f0;border-radius:14px;background:#fff}
+.att-card-row{display:flex;gap:12px;align-items:center}
+.att-thumb{width:84px;height:112px;border-radius:12px;object-fit:cover;border:2px solid #dbe4f0;flex-shrink:0;cursor:zoom-in;background:#0f172a}
+.att-card-info{min-width:0;font-size:14px;line-height:1.45}
+.att-card-name{font-weight:600}
+.att-card-time{color:#0b4ea2;font-weight:600}
+.att-card-zone,.att-card-gps{color:#475569;font-size:12.5px}
+.att-photo-preview{width:100%;max-height:280px;object-fit:contain;display:block;border-radius:12px;background:#0f172a}
+.att-photo-full{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.88)}
+.att-photo-full img{max-width:100%;max-height:100%;border-radius:12px;object-fit:contain}
