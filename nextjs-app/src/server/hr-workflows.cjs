@@ -216,6 +216,14 @@ function validateProfile(db, payload) {
     }
 }
 
+// Staff with no direct supervisor are fine once HR has named first approvers: their requests go there.
+function supervisorCheck(db, withoutSupervisor) {
+    const ids = Array.isArray(db.hr.settings?.firstApproverIds) ? db.hr.settings.firstApproverIds : [db.hr.settings?.firstApproverId];
+    const approvers = ids.map(id => (db.users || []).find(user => user.id === id && !['Inactive', 'Resigned'].includes(user.status))).filter(Boolean);
+    const coveredBy = approvers.map(user => [user.code, user.name].filter(Boolean).join(' '));
+    return { key: 'supervisors', ok: !withoutSupervisor.length || coveredBy.length > 0, label: 'กำหนดผู้อนุมัติขั้นแรก', employeeIds: withoutSupervisor.map(user => user.id), coveredBy };
+}
+
 function readiness(db) {
     const employees = (db.users || []).filter(user => !['Inactive', 'Resigned'].includes(user.status));
     const locations = (db.hr.checkInLocations || []).filter(location => location.active !== false);
@@ -224,7 +232,7 @@ function readiness(db) {
     return { payrollMode: 'draft_only', checks: [
         { key: 'calendar', ok: policy(db).calendarConfigured, label: 'ยืนยันวันทำงาน วันหยุด และโควตาลา' },
         { key: 'gps', ok: db.hr.settings.attendance?.enforceAssignedLocations === true && locations.length > 0, label: 'เปิดบังคับ GPS และมีจุดลงเวลา' },
-        { key: 'supervisors', ok: !withoutSupervisor.length, label: 'กำหนดหัวหน้างาน', employeeIds: withoutSupervisor.map(user => user.id) },
+        supervisorCheck(db, withoutSupervisor),
         { key: 'locations', ok: !missingLocations.length, label: 'ผูกจุดลงเวลารายพนักงาน', employeeIds: missingLocations.map(user => user.id) }
     ] };
 }

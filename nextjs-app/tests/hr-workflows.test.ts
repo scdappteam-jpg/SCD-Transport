@@ -136,6 +136,16 @@ test('readiness exposes missing setup and audit omits sensitive submitted values
     assert.ok(!JSON.stringify(db.hr.auditLogs).includes('secret'));
 });
 
+test('staff with no direct supervisor count as covered once first approvers are named', () => {
+    const db = fixture();
+    const before = hr.readiness(db).checks.find((check: { key: string }) => check.key === 'supervisors');
+    const lead = db.users.find((user: { status?: string }) => user.status !== 'Inactive');
+    db.hr.settings.firstApproverIds = [lead.id];
+    const after = hr.readiness(db).checks.find((check: { key: string }) => check.key === 'supervisors');
+    assert.equal(after.ok, true); assert.deepEqual(after.employeeIds, before.employeeIds, 'the list is still there to review');
+    assert.equal(after.coveredBy.length, 1);
+});
+
 test('partial HR responses preserve profiles and payroll in browser state', () => {
     const source = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
     const fn = source.slice(source.indexOf('function applyHrData('), source.indexOf('async function loadHrData('));
@@ -170,7 +180,7 @@ test('report clips leave to range, counts unique days and keeps zero actual OT a
 
 test('company setup renders readiness, policy controls and safe draft amounts', () => {
     const source = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
-    const render = source.slice(source.indexOf('function renderHrOperationsSetup()'), source.indexOf('async function saveHrCompanyPolicy('));
+    const render = source.slice(source.indexOf('function hrReadinessRow('), source.indexOf('async function saveHrCompanyPolicy('));
     let removed = false;
     const panel = { innerHTML: '', remove: () => { removed = true; } };
     const context = vm.createContext({
@@ -178,12 +188,14 @@ test('company setup renders readiness, policy controls and safe draft amounts', 
         safeHtml: (value: unknown) => String(value).replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
         HR_LEAVE_TYPES: { sick: { th: 'ลาป่วย' } }, hrEmployeeName: (id: string) => id, formatDateTime: (value: string) => value,
         state: { hrPolicy: {}, hrSettings: { quotas: {}, otRates: {} },
-            hrReadiness: { checks: [{ key: 'calendar', label: 'ยืนยันนโยบาย', ok: false }] },
+            hrReadiness: { checks: [{ key: 'calendar', label: 'ยืนยันนโยบาย', ok: false }, { key: 'supervisors', label: 'กำหนดผู้อนุมัติขั้นแรก', ok: true, employeeIds: ['a', 'b', 'c'], coveredBy: ['SCD020 ฐิตาภรณ์', 'SCD232 คุณยุ้ย'] }] },
             hrPayrollRuns: [{ periodStart: '2026-11-01', periodEnd: '2026-11-30', warnings: ['<script>'], rows: [{ employeeId: 'e', otHours: 2, otAmount: null, netPay: null }] }] }
     });
     vm.runInContext(render + '\nrenderHrOperationsSetup()', context);
     assert.match(panel.innerHTML, /hrMonthlyOtDivisor/); assert.match(panel.innerHTML, /hrCompanyHolidays/);
-    assert.match(panel.innerHTML, /ยังไม่คำนวณ/); assert.ok(!panel.innerHTML.includes('<script>'));
+    assert.match(panel.innerHTML, /ยังไม่คำนวณ/);
+    assert.match(panel.innerHTML, /✓ กำหนดผู้อนุมัติขั้นแรก/); assert.match(panel.innerHTML, /พนักงาน 3 คนที่ยังไม่มีหัวหน้าตรง ส่งคำขอไปที่ SCD020 ฐิตาภรณ์, SCD232 คุณยุ้ย/);
+    assert.match(panel.innerHTML, /<details><summary>ดูรายชื่อ 3 คน<\/summary><p>a, b, c<\/p><\/details>/); assert.ok(!panel.innerHTML.includes('<script>'));
     context.hrCanManageCore = () => false;
     vm.runInContext('renderHrOperationsSetup()', context);
     assert.equal(removed, true);
