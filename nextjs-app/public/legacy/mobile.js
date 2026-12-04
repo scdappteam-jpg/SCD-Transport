@@ -3241,7 +3241,7 @@ async function foLoadAttToday(force) {
 function showMnav(nav) {
     const tabs = allowedMobileTabs(currentUser()?.role);
     // Attendance-only accounts get two screens: check-in and their own leave/OT.
-    if (tabs.length === 1 && tabs[0] === "attendance" && nav !== "hr") {
+    if (tabs.length === 1 && tabs[0] === "attendance" && nav !== "hr" && nav !== "profile") {
         nav = "work";
         showTab("attendance");
     }
@@ -4002,8 +4002,123 @@ async function submitMHrOt() {
     } catch (e) { toast(e.message || "ส่งใบขอโอทีไม่สำเร็จ"); }
 }
 
+/* ══ ข้อมูลของฉัน: ประวัติ ช่องที่ยังว่างกรอกเองได้ เงินเดือนดูได้อย่างเดียว และปุ่มแจ้งข้อมูลไม่ถูกต้อง ══ */
+const MY_INFO_FIELDS = [
+    [ "phone", "เบอร์โทร", "tel", "08xxxxxxxx" ],
+    [ "nickname", "ชื่อเล่น", "text", "" ],
+    [ "email", "อีเมล", "email", "name@example.com" ],
+    [ "address", "ที่อยู่", "textarea", "บ้านเลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" ],
+    [ "emergencyContactName", "ผู้ติดต่อฉุกเฉิน", "text", "ชื่อ และความสัมพันธ์" ],
+    [ "emergencyContactPhone", "เบอร์ผู้ติดต่อฉุกเฉิน", "tel", "08xxxxxxxx" ]
+];
+const MY_INFO_TOPIC = { profile: "ข้อมูลส่วนตัว", salary: "เงินเดือน" };
+
+function myInfoMoney(n) {
+    return Number(n || 0).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " บาท";
+}
+
+function myInfoDate(iso) {
+    if (!iso) return "";
+    return new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", year: "numeric" }).format(new Date(iso));
+}
+
+function renderMyInfoCard(box, me) {
+    const e = escapeHtmlMobile;
+    const photo = me.photoUrl ? `<img class="mi-photo" src="${e(assetUrl(me.photoUrl))}" alt="รูปของฉัน">` : `<div class="mi-photo mi-initials">${e(nameInitials(me.name))}</div>`;
+    const rows = MY_INFO_FIELDS.map(([ key, label, type, hint ]) => {
+        if (me[key]) return `<div class="mi-row"><span>${label}</span><b>${e(me[key])}</b></div>`;
+        const input = type === "textarea" ? `<textarea name="${key}" rows="3" placeholder="${e(hint)}"></textarea>` : `<input name="${key}" type="${type}" ${type === "tel" ? 'inputmode="tel"' : ""} placeholder="${e(hint)}">`;
+        return `<label class="mi-row mi-empty"><span>${label} <em>ยังไม่มี · กรอกได้</em></span>${input}</label>`;
+    }).join("");
+    const work = [ [ "ตำแหน่ง", me.position ], [ "แผนก", me.department ], [ "สาขา", me.branch ], [ "หัวหน้างาน", me.supervisorName ], [ "วันเริ่มงาน", me.startDate ? myInfoDate(me.startDate) : "" ], [ "ประเภทการจ้าง", me.employmentType ] ]
+        .map(([ label, value ]) => `<div class="mi-row"><span>${label}</span><b>${value ? e(value) : '<i class="mi-none">ยังไม่มี</i>'}</b></div>`).join("");
+    const s = me.salary;
+    const salary = s ? `<div class="mi-salary" data-hidden="1">
+          <div class="mi-row"><span>ฐานเงินเดือน</span><b class="mi-secret">${myInfoMoney(s.baseSalary)}</b></div>
+          ${s.fixedAllowance ? `<div class="mi-row"><span>ค่าเพิ่มประจำ</span><b class="mi-secret">${myInfoMoney(s.fixedAllowance)}</b></div>` : ""}
+          ${s.fixedDeduction ? `<div class="mi-row"><span>รายการหักประจำ</span><b class="mi-secret">${myInfoMoney(s.fixedDeduction)}</b></div>` : ""}
+          ${s.bankName || s.bankAccountLast4 ? `<div class="mi-row"><span>บัญชีรับเงิน</span><b>${e(s.bankName || "")} ${s.bankAccountLast4 ? "xxx-" + e(s.bankAccountLast4) : ""}</b></div>` : ""}
+          <button type="button" class="mi-link" data-mi-toggle>แตะเพื่อดูตัวเลข</button>
+        </div>` : `<div class="mi-note">ยังไม่มีข้อมูลเงินเดือนในระบบ กรุณาประสานงานกับ HR</div>`;
+    const reports = (me.reports || []).length ? `<div class="mi-reports">${me.reports.map(r => `<div class="mi-report ${r.status}"><b>${MY_INFO_TOPIC[r.topic] || ""}</b> ${e(r.message)}<small>${r.status === "open" ? "รอ HR ตรวจ" : "HR แก้ไขแล้ว" + (r.resolutionNote ? " · " + e(r.resolutionNote) : "")} · ${myInfoDate(r.createdAt)}</small></div>`).join("")}</div>` : "";
+    box.innerHTML = `
+      <div class="mi-head">${photo}<div><strong>${e(me.name)}</strong><span>${e(me.code)}${me.position ? " · " + e(me.position) : ""}</span>${me.canAddPhoto ? `<button type="button" class="mi-link" data-mi-photo>📷 เพิ่มรูปของฉัน</button>` : ""}</div></div>
+      <form class="mi-section" id="miFillForm">
+        <h3>ข้อมูลติดต่อ</h3>${rows}
+        ${me.fillable.length ? `<p class="mi-hint">กรอกได้เฉพาะช่องที่ยังว่าง บันทึกแล้วแก้เองไม่ได้ ถ้าผิดให้กดแจ้ง</p><button class="fo-primary-btn" type="submit">บันทึกข้อมูลที่กรอก</button>` : ""}
+      </form>
+      <div class="mi-section"><h3>ข้อมูลงาน</h3>${work}</div>
+      <div class="mi-section"><h3>เงินเดือน <small>🔒 ดูได้อย่างเดียว เห็นเฉพาะของตัวเอง</small></h3>${salary}</div>
+      <div class="mi-section"><h3>ข้อมูลไม่ถูกต้อง?</h3>
+        <div class="mi-actions"><button type="button" data-mi-report="profile">แจ้งข้อมูลส่วนตัวไม่ถูกต้อง</button><button type="button" data-mi-report="salary">แจ้งเงินเดือนไม่ถูกต้อง</button></div>
+        <form id="miReportForm" hidden><label class="fo-label" id="miReportLabel"></label><textarea name="message" rows="3" maxlength="500" placeholder="เช่น เบอร์โทรที่ถูกคือ 08xxxxxxxx"></textarea><button class="fo-primary-btn" type="submit">ส่งให้ HR</button></form>
+        ${reports}
+      </div>`;
+}
+
+async function renderMyInfo() {
+    const box = $("#foMyInfo");
+    if (!box || !currentUser()) return;
+    box.innerHTML = `<div class="fo-loading">กำลังโหลด...</div>`;
+    let me;
+    try { me = await api("/api/hr/my-profile", null, "GET"); }
+    catch (error) { box.innerHTML = `<div class="fo-empty">${escapeHtmlMobile(error.message || "โหลดไม่สำเร็จ")}</div>`; return; }
+    renderMyInfoCard(box, me);
+    box.onclick = async event => {
+        const toggle = event.target.closest("[data-mi-toggle]");
+        if (toggle) {
+            const wrap = toggle.closest(".mi-salary");
+            wrap.dataset.hidden = wrap.dataset.hidden === "1" ? "0" : "1";
+            toggle.textContent = wrap.dataset.hidden === "1" ? "แตะเพื่อดูตัวเลข" : "ซ่อนตัวเลข";
+            return;
+        }
+        const topicBtn = event.target.closest("[data-mi-report]");
+        if (topicBtn) {
+            const form = $("#miReportForm");
+            form.hidden = false;
+            form.dataset.topic = topicBtn.dataset.miReport;
+            $("#miReportLabel").textContent = "บอก HR ว่า" + MY_INFO_TOPIC[form.dataset.topic] + "ส่วนไหนไม่ถูกต้อง และที่ถูกคืออะไร";
+            form.querySelector("textarea").focus();
+            return;
+        }
+        if (event.target.closest("[data-mi-photo]")) {
+            const button = event.target.closest("[data-mi-photo]");
+            try {
+                if (!window.LivePhoto?.capture) throw new Error("เปิดกล้องไม่ได้ กรุณาปิดแล้วเปิดหน้านี้ใหม่");
+                const file = await window.LivePhoto.capture({ title: "รูปโปรไฟล์", facing: "user", extraLines: [ [ me.code, me.name ].filter(Boolean).join(" ") ], hint: "หันหน้าตรง ให้เห็นหน้าชัด แล้วกดปุ่มแดง" });
+                const photoBase64 = await new Promise((resolve, reject) => { const r = new FileReader; r.onload = () => resolve(String(r.result)); r.onerror = reject; r.readAsDataURL(file); });
+                button.disabled = true;
+                await api("/api/hr/my-profile/fill", { photoBase64, photoMeta: window.LivePhoto.uploadMeta(file), actionAt: new Date().toISOString() });
+                toast("บันทึกรูปแล้ว");
+                renderMyInfo();
+            } catch (error) { if (!error.cancelled) toast(error.message || "บันทึกรูปไม่สำเร็จ"); button.disabled = false; }
+        }
+    };
+    const fillForm = $("#miFillForm");
+    fillForm.onsubmit = async event => {
+        event.preventDefault();
+        const changes = Object.fromEntries([ ...new FormData(fillForm) ].map(([ k, v ]) => [ k, String(v).trim() ]).filter(([ , v ]) => v));
+        if (!Object.keys(changes).length) return toast("ยังไม่ได้กรอกข้อมูล");
+        if (!confirm("บันทึกแล้วจะแก้เองไม่ได้ ตรวจให้ถูกต้องก่อนนะ\n\nบันทึกเลยไหม?")) return;
+        const button = event.submitter;
+        button.disabled = true;
+        try { await api("/api/hr/my-profile/fill", changes); toast("บันทึกแล้ว"); renderMyInfo(); }
+        catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); button.disabled = false; }
+    };
+    const reportForm = $("#miReportForm");
+    reportForm.onsubmit = async event => {
+        event.preventDefault();
+        const message = reportForm.querySelector("textarea").value.trim();
+        const button = event.submitter;
+        button.disabled = true;
+        try { await api("/api/hr/my-profile/report", { topic: reportForm.dataset.topic, message }); toast("ส่งเรื่องให้ HR แล้ว"); renderMyInfo(); }
+        catch (error) { toast(error.message || "ส่งไม่สำเร็จ"); button.disabled = false; }
+    };
+}
+
 async function renderMProfile() {
     const user = currentUser();
+    renderMyInfo();
     const card = $("#foProfileCard");
     if (card && user) {
         const initials = nameInitials(user.name);

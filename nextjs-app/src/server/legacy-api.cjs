@@ -71,6 +71,7 @@ const staffAccess = require("./staff-access.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const attendanceSelfie = require("./attendance-selfie.cjs");
+const myProfile = require("./my-profile.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
 const mapTiles = require("./map-tiles.cjs");
@@ -4037,7 +4038,8 @@ async function handleApi(req, res, pathname) {
     const peopleViewerPaths = new Set([
         "/api/people-directory", "/api/people-directory/export", "/api/people-directory/create", "/api/people-directory/update", "/api/people-directory/review", "/api/auth/change-password",
         "/api/mobile/bootstrap", "/api/attendance/today", "/api/attendance/location-status", "/api/attendance/all",
-        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout"
+        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout",
+        "/api/hr/my-profile", "/api/hr/my-profile/fill", "/api/hr/my-profile/report"
     ]);
     if (restrictedViewer?.role === peopleViewer.VIEWER_ROLE && !peopleViewerPaths.has(pathname)) {
         return sendJson(res, 403, { error: "บัญชีนี้ใช้ได้เฉพาะทะเบียนบุคลากร" });
@@ -9419,6 +9421,63 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings, policy: hrWorkflows.policy(db) });
     }
+    if (req.method === 'GET' && pathname === '/api/hr/my-profile') {
+        const db = readDb();
+        try { return sendJson(res, 200, myProfile.view(db, { actor: sessionUser(db, req), photoOf: peopleViewer.photoOf })); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'POST' && pathname === '/api/hr/my-profile/fill') {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            let photoUrl = '';
+            if (payload.photoBase64) {
+                const me = (db.users || []).find(u => u.id === actor?.id);
+                if (!me) throw Object.assign(new Error('กรุณาเข้าสู่ระบบ'), { statusCode: 401 });
+                if (peopleViewer.photoOf(db, me)) throw Object.assign(new Error('มีรูปในทะเบียนแล้ว ถ้าต้องการเปลี่ยนให้กด "แจ้งข้อมูลไม่ถูกต้อง"'), { statusCode: 409 });
+                livePhoto.check(payload.photoMeta || {}, 'รูปโปรไฟล์', { payload, maxAgeMinutes: 10 });
+                // Validate the text fields before the photo is stored.
+                myProfile.fill(structuredClone(db), { actor, changes: payload, photoUrl: 'pending', at: nowIso() });
+                photoUrl = await savePeopleDirectoryPhoto(payload.photoBase64, me.id);
+            }
+            const fields = myProfile.fill(db, { actor, changes: payload, photoUrl, at: nowIso() });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, fields, profile: myProfile.view(db, { actor, photoOf: peopleViewer.photoOf }) });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'POST' && pathname === '/api/hr/my-profile/report') {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            const item = myProfile.report(db, { actor, topic: payload.topic, message: payload.message, at: nowIso() });
+            (db.users || []).filter(user => [ "Admin", "Executive" ].includes(user.role) && user.status !== "Inactive").forEach(user => createHrNotification(db, {
+                recipientUserId: user.id, title: "พนักงานแจ้งข้อมูลไม่ถูกต้อง",
+                body: `${item.employeeCode} ${item.employeeName} แจ้งเรื่อง${myProfile.TOPICS[item.topic]}: ${item.message.slice(0, 120)}`,
+                request: item, kind: "profile_report", actor
+            }));
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, report: item });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'GET' && pathname === '/api/hr/profile-reports') {
+        const db = readDb();
+        const status = new URL(req.url, 'http://localhost').searchParams.get('status') || 'open';
+        try { return sendJson(res, 200, { reports: myProfile.list(db, { actor: sessionUser(db, req), status }) }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'POST' && pathname === '/api/hr/profile-reports/resolve') {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            const item = myProfile.resolve(db, { actor, id: payload.id, note: payload.note, at: nowIso() });
+            createHrNotification(db, { recipientUserId: item.employeeId, title: "HR ตรวจเรื่องที่คุณแจ้งแล้ว", body: item.resolutionNote || `เรื่อง${myProfile.TOPICS[item.topic]}ได้รับการแก้ไขแล้ว`, request: item, kind: "profile_report", actor });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, report: item });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
     if (req.method === 'GET' && pathname === '/api/hr/attendance-photos') {
         const db = readDb();
         const date = new URL(req.url, 'http://localhost').searchParams.get('date');
@@ -9463,8 +9522,10 @@ async function handleApi(req, res, pathname) {
             branch: text(payload.branch),
             startDate: text(payload.startDate).slice(0, 10),
             employmentType: text(payload.employmentType),
-            emergencyContactName: text(payload.emergencyContactName),
-            emergencyContactPhone: text(payload.emergencyContactPhone),
+            // Keep values the employee filled in when the form does not send them.
+            emergencyContactName: "emergencyContactName" in payload ? text(payload.emergencyContactName) : profile.emergencyContactName || "",
+            emergencyContactPhone: "emergencyContactPhone" in payload ? text(payload.emergencyContactPhone) : profile.emergencyContactPhone || "",
+            address: "address" in payload ? text(payload.address) : profile.address || "",
             assignedLocationIds: Array.isArray(payload.assignedLocationIds) ? payload.assignedLocationIds.map(String).slice(0, 20) : [],
             updatedAt: nowIso()
         });

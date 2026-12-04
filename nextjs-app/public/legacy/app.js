@@ -8432,6 +8432,9 @@ function renderHrCoreSetup() {
           <label>สาขา<input id="hrProfileBranch" value="${safeHtml(profile.branch || "")}" placeholder="เช่น WH3"></label>
           <label>วันเริ่มงาน<input id="hrProfileStartDate" type="date" value="${safeHtml(profile.startDate || "")}"></label>
           <label>ประเภทการจ้าง<input id="hrProfileEmploymentType" value="${safeHtml(profile.employmentType || "")}" placeholder="ประจำ / รายวัน"></label>
+          <label>ผู้ติดต่อฉุกเฉิน<input id="hrProfileEmergencyName" value="${safeHtml(profile.emergencyContactName || "")}"></label>
+          <label>เบอร์ผู้ติดต่อฉุกเฉิน<input id="hrProfileEmergencyPhone" inputmode="tel" value="${safeHtml(profile.emergencyContactPhone || "")}"></label>
+          <label class="hr-span-2">ที่อยู่<textarea id="hrProfileAddress" rows="2">${safeHtml(profile.address || "")}</textarea></label>
         </div>
         <label>จุดเช็กอินที่อนุญาต<select id="hrProfileLocations" multiple size="${Math.min(4, Math.max(2, state.hrCheckInLocations.length || 2))}">${state.hrCheckInLocations.map(location => `<option value="${safeHtml(location.id)}" ${assignments.has(location.id) ? "selected" : ""}>${safeHtml(location.name)} (${safeHtml(location.radiusMeters)} ม.)</option>`).join("")}</select></label>
         <button type="button" class="primary-button" onclick="saveHrProfile()">บันทึกโปรไฟล์พนักงาน</button>
@@ -8478,6 +8481,9 @@ async function saveHrProfile() {
             branch: $("#hrProfileBranch").value,
             startDate: $("#hrProfileStartDate").value,
             employmentType: $("#hrProfileEmploymentType").value,
+            emergencyContactName: $("#hrProfileEmergencyName").value,
+            emergencyContactPhone: $("#hrProfileEmergencyPhone").value,
+            address: $("#hrProfileAddress").value,
             assignedLocationIds
         });
         state.hrEmployeeProfiles = data.employeeProfiles || state.hrEmployeeProfiles;
@@ -13952,6 +13958,56 @@ function openFaceReview() {
     back.querySelector("#faceReviewDate").addEventListener("change", () => loadFaceReview(back));
     back.querySelector("#faceReviewFilter").addEventListener("change", () => renderFaceReviewRows(back));
     loadFaceReview(back);
+}
+
+/* ══════════ เรื่องที่พนักงานแจ้งว่าข้อมูลไม่ถูกต้อง (Admin · ผู้บริหาร) ══════════ */
+const PROFILE_REPORT_TOPIC = { profile: "ข้อมูลส่วนตัว", salary: "เงินเดือน" };
+
+async function openProfileReports() {
+    const old = document.querySelector(".face-review");
+    if (old) old.parentNode.removeChild(old);
+    const back = document.createElement("div");
+    back.className = "face-review";
+    back.innerHTML = `<section class="face-review-box" role="dialog" aria-label="เรื่องที่พนักงานแจ้ง">
+        <header><div><h2>เรื่องที่พนักงานแจ้ง</h2><p>พนักงานแจ้งว่าข้อมูลส่วนตัวหรือเงินเดือนไม่ถูกต้อง แก้ข้อมูลที่ทะเบียนหรือโปรไฟล์ HR แล้วกดปิดเรื่อง</p></div><button type="button" class="ghost-button" data-pr-close>ปิด</button></header>
+        <div class="face-review-tools"><label>แสดง<select id="profileReportFilter"><option value="open">รอดำเนินการ</option><option value="all">ทั้งหมด</option></select></label><span id="profileReportCount"></span></div>
+        <div id="profileReportList"></div></section>`;
+    document.body.appendChild(back);
+    const onKey = event => { if (event.key === "Escape") close(); };
+    const close = () => { document.removeEventListener("keydown", onKey); if (back.parentNode) back.parentNode.removeChild(back); };
+    document.addEventListener("keydown", onKey);
+    const load = async () => {
+        const list = back.querySelector("#profileReportList");
+        list.innerHTML = `<p class="face-review-empty">กำลังโหลด…</p>`;
+        try {
+            const data = await api(`/api/hr/profile-reports?status=${back.querySelector("#profileReportFilter").value}`, null, "GET");
+            const reports = data.reports || [];
+            back.querySelector("#profileReportCount").textContent = `${reports.length} เรื่อง`;
+            list.innerHTML = reports.length ? reports.map(r => `<article class="face-row ${r.status === "open" ? "" : "is-match"}" data-pr-id="${safeHtml(r.id)}">
+                <div class="face-who"><b>${safeHtml(r.employeeCode)}</b> ${safeHtml(r.employeeName)} <span class="face-badge ${r.status === "open" ? "is-todo" : ""}">${PROFILE_REPORT_TOPIC[r.topic] || r.topic} · ${r.status === "open" ? "รอดำเนินการ" : "ปิดแล้ว"}</span></div>
+                <p class="profile-report-msg">${safeHtml(r.message)}</p>
+                <small class="profile-report-meta">แจ้งเมื่อ ${safeHtml(formatBangkok(r.createdAt))}${r.resolvedAt ? ` · ปิดโดย ${safeHtml(r.resolvedByName || "")} ${safeHtml(formatBangkok(r.resolvedAt))}${r.resolutionNote ? ` · ${safeHtml(r.resolutionNote)}` : ""}` : ""}</small>
+                ${r.status === "open" ? `<div class="face-actions"><button type="button" class="primary-button" data-pr-resolve>แก้แล้ว · ปิดเรื่อง</button></div>` : ""}
+              </article>`).join("") : `<p class="face-review-empty">ไม่มีเรื่องที่รอดำเนินการ</p>`;
+        } catch (error) {
+            list.innerHTML = `<p class="face-review-empty">${safeHtml(error.message || "โหลดไม่สำเร็จ")}</p>`;
+        }
+    };
+    back.addEventListener("click", async event => {
+        if (event.target === back || event.target.closest("[data-pr-close]")) return close();
+        const button = event.target.closest("[data-pr-resolve]");
+        if (!button) return;
+        const id = button.closest("[data-pr-id]").dataset.prId;
+        const note = await scdPrompt({ title: "ปิดเรื่อง", label: "ข้อความถึงพนักงาน (ไม่บังคับ)", placeholder: "เช่น แก้เบอร์โทรให้แล้ว", okText: "ปิดเรื่อง" });
+        if (note === null) return;
+        await runAction(button, async () => {
+            await api("/api/hr/profile-reports/resolve", { id, note });
+            toast("ปิดเรื่องแล้ว แจ้งพนักงานแล้ว");
+            await load();
+        });
+    });
+    back.querySelector("#profileReportFilter").addEventListener("change", load);
+    load();
 }
 
 /* ══════════ ป็อปอัพกรอกข้อมูลในระบบ (แทน prompt ของเบราว์เซอร์) ══════════ */

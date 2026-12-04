@@ -763,3 +763,6 @@ body.hr-only .top-links a[href="/cargo-import"] { display: none !important; }
 .face-shot figcaption small{color:#64748b}
 .face-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 .face-actions .face-mismatch{background:#fff;color:#b91c1c;border:1px solid #fca5a5;border-radius:10px;padding:8px 16px;font-weight:600}
+.profile-report-msg{margin:0 0 4px;font-size:14px;white-space:pre-wrap}
+.profile-report-meta{color:#64748b;font-size:12px}
+.hr-span-2{grid-column:span 2}
