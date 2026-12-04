@@ -159,12 +159,15 @@ function requestDeviceChange(db, user, hash, label, at) {
     return request;
 }
 
-function authenticate(db, { login, pin, deviceToken, deviceLabel, at }) {
+function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched }) {
     const user = findUser(db, login);
     if (!user) fail('ข้อมูลยืนยันไม่ถูกต้อง', 401, 'AUTH_FAILED');
     const rate = rateState(db, user.id);
     if (rate.locked) fail('ลองยืนยันหลายครั้งเกินไป กรุณารอ 30 นาทีหรือติดต่อหัวหน้า', 429, 'PIN_LOCKED');
-    if (!user.pinHash || !pinMatches(pin, user.pinHash)) {
+    // The server checks the PIN asynchronously first (pinMatched) so the
+    // event loop is not blocked; direct callers still get the sync check.
+    const pinOk = typeof pinMatched === 'boolean' ? pinMatched : Boolean(user.pinHash && pinMatches(pin, user.pinHash));
+    if (!user.pinHash || !pinOk) {
         recordAttempt(db, user.id, 'Failed', 'PinMismatch', at);
         fail('ข้อมูลยืนยันไม่ถูกต้อง', 401, 'AUTH_FAILED');
     }
@@ -179,6 +182,7 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at }) {
         const request = requestDeviceChange(db, user, hash, deviceLabel, at);
         fail('พบการเปลี่ยนอุปกรณ์ ส่งคำขอให้หัวหน้าอนุมัติแล้ว', 423, 'DEVICE_CHANGE_APPROVAL_REQUIRED', { requestId: request.id });
     }
+    const created = !binding;
     if (!binding) {
         binding = {
             id: `DEVBIND-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
@@ -194,7 +198,7 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at }) {
     }
     binding.lastUsedAt = at;
     recordAttempt(db, user.id, 'Passed', 'DeviceVerified', at);
-    return { user, binding };
+    return { user, binding, created };
 }
 
 function verifySession(db, session, userId, deviceToken) {

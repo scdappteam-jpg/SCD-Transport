@@ -31,8 +31,13 @@ export default function AttendanceAuthPage(){
   event.preventDefault();setBusy(true);setStatus("กำลังตรวจสอบ PIN และอุปกรณ์…");
   try{
    if(!/^\d{6}$/.test(pin))throw new Error("PIN ต้องเป็นตัวเลข 6 หลัก");
-   const response=await fetch("/api/auth/device/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login,pin,deviceToken:deviceToken(),deviceLabel:deviceLabel()})});
-   const data=await response.json() as LoginResult;if(!response.ok)throw new Error(data.error||"ยืนยันอุปกรณ์ไม่ได้");
+   // Never leave the phone on "กำลังตรวจสอบ…" forever: give up after 40 s with a clear message.
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),40000);
+   let response:Response;
+   try{response=await fetch("/api/auth/device/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login,pin,deviceToken:deviceToken(),deviceLabel:deviceLabel()}),signal:controller.signal});}
+   catch{throw new Error(controller.signal.aborted?"ระบบตอบช้ากว่าปกติ กรุณากดยืนยันอีกครั้ง":"เชื่อมต่อไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดอีกครั้ง");}
+   finally{clearTimeout(timer);}
+   const data=await response.json().catch(()=>({})) as LoginResult;if(!response.ok)throw new Error(data.error||"ยืนยันอุปกรณ์ไม่ได้ กรุณากดอีกครั้ง");
    localStorage.setItem(SESSION_KEY,data.token||"");
    if(data.user?.mustChangePin||data.user?.mustChangePassword){setPending(data);setStatus("เข้าใช้ครั้งแรก กรุณาตั้ง PIN ใหม่ก่อนใช้งาน");return;}
    localStorage.setItem("scdTransportMobileAuth","ok");localStorage.setItem("smartLogisticsMobileUser",data.user?.id||"");

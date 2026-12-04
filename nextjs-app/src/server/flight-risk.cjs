@@ -33,7 +33,12 @@ function refresh(db, { now = Date.now(), formatTime = value => value } = {}) {
     let changed = false;
     for (const job of db.jobs || []) {
         const risk = derive(job, now), previousKey = job.flightRiskAlertKey || '';
-        Object.assign(job, risk);
+        // minutesToAirportDue changes every millisecond.  Stored on the job it
+        // made every save re-upload every job; callers derive it when needed.
+        const stored = { ...risk };
+        delete stored.minutesToAirportDue;
+        Object.assign(job, stored);
+        delete job.minutesToAirportDue;
         const dueToday = risk.effectiveAirportDueAt && bangkokDate(Date.parse(risk.effectiveAirportDueAt)) === bangkokDate(now);
         const key = `${risk.flightRiskStatus}|${risk.effectiveAirportDueAt}`;
         if (ALERT_STATUSES.has(risk.flightRiskStatus) && (dueToday || ['Urgent', 'Critical', 'Breached', 'Warning'].includes(risk.flightRiskStatus)) && previousKey !== key) {

@@ -31,4 +31,12 @@ async function confirmBooking(flush, enabled, pending, timeoutMs=25000) {
         assertPersisted(enabled(),pending());
     } finally {clearTimeout(timer);}
 }
-module.exports={requestJson,assertPersisted,confirmBooking};
+// A large state upload can need more than the 3 s used for small reads.
+// Cutting it off and sending it again only makes it slower (the server may
+// still be applying the first copy), so large bodies get longer limits.
+function limitsFor(payload) {
+    const bytes = payload ? Buffer.byteLength(payload) : 0;
+    if (bytes < 256 * 1024) return undefined;
+    return {attemptMs: 20000, totalMs: 45000, attempts: 2};
+}
+module.exports={limitsFor,requestJson,assertPersisted,confirmBooking};

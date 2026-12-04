@@ -145,7 +145,9 @@ async function handleSerializedLegacyApiRequest(request: Request, pathname: stri
   // previously failed write must not make status/read endpoints unavailable.
   if (!["GET", "HEAD"].includes(request.method)) {
     try {
-      if (pathname === "/api/auth/login" || pathname === "/api/auth/test-mode") {
+      // Device sign-in waits inside its handler for what it must save (its
+      // session, and a new device binding); it never uploads evidence.
+      if (pathname === "/api/auth/login" || pathname === "/api/auth/test-mode" || pathname === "/api/auth/device/login") {
         await legacyApi.flushAuthSessionPersistence();
         return new Response(Buffer.concat(chunks), { status, headers });
       }
