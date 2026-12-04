@@ -36,5 +36,5 @@ test('every phone and web upload path stamps photos; live-camera photos keep the
 test('the check-in selfie is a small thumbnail that opens full size',()=>{
   assert.match(css,/\.att-thumb\{width:84px;height:112px;/);
   assert.match(mobile,/thumb\.onclick = \(\) => showAttPhotoFull\(thumb\.src\);/);
-  assert.match(readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),/mobile-screens\.css\?v=20261204-photo/);
+  assert.match(readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),/mobile-screens\.css\?v=20261204-absence/);
 });

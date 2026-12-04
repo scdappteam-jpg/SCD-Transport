@@ -3934,6 +3934,7 @@ async function renderMHr(force) {
             mhrState.at = Date.now();
         } catch (e) { mhrState.data = null; }
         await mhrLoadApprovals();
+        await mhrLoadAbsences();
     }
     renderMHrQuota();
     renderMHrBody();
@@ -3984,7 +3985,9 @@ function renderMHrLeaveForm(box) {
       '<label class="fo-label">วันที่สิ้นสุด</label><input id="mhrLeaveEnd" type="date" class="fo-select" value="' + mhrToday() + '">' +
       '<label class="fo-label">ช่วงเวลา</label>' +
       '<div class="mhr-seg" id="mhrLeavePart"><button type="button" class="on" data-part="full">เต็มวัน</button>' +
-      '<button type="button" data-part="am">ครึ่งเช้า</button><button type="button" data-part="pm">ครึ่งบ่าย</button></div>' +
+      '<button type="button" data-part="am">ครึ่งเช้า</button><button type="button" data-part="pm">ครึ่งบ่าย</button><button type="button" data-part="time">ระบุเวลา</button></div>' +
+      '<div class="mhr-row" id="mhrLeaveTimes" hidden><div><label class="fo-label">ตั้งแต่</label><input id="mhrLeaveFrom" type="time" class="fo-select" value="13:00"></div>' +
+      '<div><label class="fo-label">ถึง</label><input id="mhrLeaveTo" type="time" class="fo-select" value="17:00"></div></div>' +
       '<label class="fo-label">เหตุผล</label><textarea id="mhrLeaveReason" class="fo-select" rows="3" placeholder="เช่น เป็นไข้ พบแพทย์แล้ว"></textarea>' +
       '<div id="mhrCertBox" class="mhr-cert" hidden>' +
         '<b>ต้องแนบใบรับรองแพทย์ แม้ลาเพียง 1 วัน</b>' +
@@ -4005,6 +4008,8 @@ function renderMHrLeaveForm(box) {
         b.onclick = function () {
             seg.querySelectorAll("button").forEach(function (x) { x.classList.remove("on"); });
             b.classList.add("on");
+            var times = document.getElementById("mhrLeaveTimes");
+            if (times) times.hidden = b.dataset.part !== "time";
         };
     });
 }
@@ -4023,7 +4028,7 @@ function renderMHrOtForm(box) {
 function renderMHrHistory(box) {
     var leaves = mhrMine(mhrState.data?.leaveRequests).map(function (r) {
         return { kind: "ลา", title: (MHR_LEAVE_TYPES.find(function (t) { return t[0] === r.type; }) || [ "", "ลา" ])[1],
-                 sub: r.startDate + (r.endDate && r.endDate !== r.startDate ? " – " + r.endDate : "") + " · " + (r.days || 1) + " วัน",
+                 sub: r.startDate + (r.endDate && r.endDate !== r.startDate ? " – " + r.endDate : "") + (r.part === "time" && r.startTime ? " · " + r.startTime + "–" + r.endTime : "") + " · " + (r.days || 1) + " วัน",
                  status: r.status, at: r.createdAt || r.startDate, id: r.id, cert: mhrCertState(r) };
     });
     var ots = mhrMine(mhrState.data?.otRequests).map(function (r) {
@@ -4309,15 +4314,17 @@ function mhrApproveBar() {
 }
 
 function mhrApproveTitle(r) {
+    if (r.kind === "absence") return "ขาดงานไม่แจ้ง";
     if (r.kind === "leave") return ((MHR_LEAVE_TYPES.find(function (t) { return t[0] === r.type; }) || [ "", "ลา" ])[1]);
     if (r.kind === "ot") return "โอที " + (r.requestedHours || 0) + " ชม.";
     return MHR_MISSED[mhrMissed(r)] || "ขอแก้เวลา";
 }
 
 function mhrApproveDetail(r) {
+    if (r.kind === "absence") return mhrDateTh(r.date) + " · ไม่เช็คอินและไม่มีใบลา";
     if (r.kind === "leave") {
         var range = mhrDateTh(r.startDate) + (r.endDate && r.endDate !== r.startDate ? " – " + mhrDateTh(r.endDate) : "");
-        return range + " · " + (MHR_HALF[r.part] || (r.days || 1) + " วัน");
+        return range + " · " + (r.part === "time" && r.startTime ? r.startTime + "–" + r.endTime + " (" + r.days + " วัน)" : MHR_HALF[r.part] || (r.days || 1) + " วัน");
     }
     if (r.kind === "ot") return mhrDateTh(r.date) + " · " + (r.startTime || "") + "–" + (r.endTime || "") + (r.workRef ? " · " + r.workRef : "");
     return mhrDateTh(r.targetDate) + " · " + mhrFixTimes(r);
@@ -4333,7 +4340,7 @@ function renderMHrApprovals(box) {
     var isNew = window.scdNewItems ? window.scdNewItems("hr:" + (u.id || ""), mhrApprove.items.map(function (r) { return r.kind + ":" + r.id; })) : function () { return false; };
     box.innerHTML = mhrApprove.items.map(function (r) {
         var step = r.step === "lead" ? [ "ขั้นแรก", "amber" ] : [ "ขั้นสุดท้าย", "blue" ];
-        var kindIc = r.kind === "leave" ? [ "lv", "ล" ] : r.kind === "ot" ? [ "ot", "O" ] : [ "tm", "⏱" ];
+        var kindIc = r.kind === "leave" ? [ "lv", "ล" ] : r.kind === "ot" ? [ "ot", "O" ] : r.kind === "absence" ? [ "tm", "!" ] : [ "tm", "⏱" ];
         var cert = r.certificate === "attached" ? '<button type="button" class="mhr-ap-link" onclick="mhrCertOpen(\'' + e(r.id) + '\')">ดูใบรับรองแพทย์</button>'
             : r.certificate === "missing" ? '<div class="mhr-ap-warn">ยังไม่แนบใบรับรองแพทย์</div>' : "";
         return '<div class="fo-card mhr-ap">' +
@@ -4341,14 +4348,69 @@ function renderMHrApprovals(box) {
           '<div class="mhr-it"><b>' + e(r.name) + (isNew(r.kind + ":" + r.id) ? window.scdNewBadge : "") + '</b><span>' + e([ r.code, r.position ].filter(Boolean).join(" · ")) + '</span></div>' +
           '<span class="pill ' + step[1] + '">' + step[0] + '</span></div>' +
           '<div class="mhr-ap-what"><b>' + e(mhrApproveTitle(r)) + '</b><span>' + e(mhrApproveDetail(r)) + '</span></div>' +
-          (r.reason ? '<div class="mhr-ap-reason">เหตุผล: ' + e(r.reason) + '</div>' : "") +
+          (r.reason ? '<div class="mhr-ap-reason">' + (r.kind === "absence" ? "" : "เหตุผล: ") + e(r.reason) + '</div>' : "") +
           (r.leadApprovedBy ? '<div class="mhr-ap-by">หัวหน้าอนุมัติแล้ว: ' + e(r.leadApprovedBy) + '</div>' : "") +
           cert +
-          '<div class="mhr-ap-actions">' +
+          (r.kind === "absence" ? '<div class="mhr-ap-actions">' +
+            '<button type="button" class="yes" onclick="mhrAbsenceDecide(\'' + e(r.id) + '\',\'excused\')">ยกเว้น</button>' +
+            '<button type="button" class="no" onclick="mhrAbsenceDecide(\'' + e(r.id) + '\',\'violation\')">ยืนยันขาดงาน</button>' +
+          '</div></div>' : '<div class="mhr-ap-actions">' +
             '<button type="button" class="no" onclick="mhrDecide(\'' + e(r.kind) + '\',\'' + e(r.id) + '\',\'reject\')">ไม่อนุมัติ</button>' +
             '<button type="button" class="yes" onclick="mhrDecide(\'' + e(r.kind) + '\',\'' + e(r.id) + '\',\'approve\')">อนุมัติ</button>' +
-          '</div></div>';
+          '</div></div>');
     }).join("");
+}
+
+// Supervisor: confirm the no-show as a violation, or excuse it with a reason. Both stay in history.
+async function mhrAbsenceDecide(id, action) {
+    var item = mhrApprove.items.find(function (r) { return r.id === id; });
+    var who = item ? item.name + " วันที่ " + mhrDateTh(item.date) : "รายการนี้";
+    var note = prompt(action === "excused" ? "เหตุผลที่ยกเว้น " + who : "บันทึกเพิ่มเติม (ไม่บังคับ) · ยืนยันขาดงาน " + who, "");
+    if (note === null) return;
+    if (action === "excused" && !note.trim()) return toast("ใส่เหตุผลที่ยกเว้น");
+    try {
+        await api("/api/hr/absence-action", { id: id, action: action, note: note.trim() });
+        toast(action === "excused" ? "ยกเว้นแล้ว แจ้งพนักงานแล้ว" : "บันทึกขาดงานแล้ว แจ้งพนักงานแล้ว");
+        await mhrLoadApprovals();
+        renderMHrBody();
+    } catch (e) { toast(e.message || "บันทึกไม่สำเร็จ"); }
+}
+
+// Employee: their own no-shows waiting for an explanation, shown above the leave tabs.
+var mhrAbsences = [];
+async function mhrLoadAbsences() {
+    try {
+        var res = await fetch(apiUrl("/api/hr/absences"));
+        var data = res.ok ? await res.json() : null;
+        var me = currentUser()?.id;
+        mhrAbsences = (data?.absences || []).filter(function (r) { return r.employeeId === me; });
+    } catch (e) { mhrAbsences = []; }
+    renderMHrAbsences();
+}
+
+function renderMHrAbsences() {
+    var box = document.getElementById("mhrAbsence");
+    if (!box) return;
+    var e = escapeHtmlMobile;
+    var open = mhrAbsences.filter(function (r) { return r.status === "pendingReview"; });
+    box.hidden = !open.length;
+    box.innerHTML = open.map(function (r) {
+        return '<div class="fo-card mhr-absence"><b>ขาดงานโดยไม่ได้แจ้งลา · ' + e(mhrDateTh(r.date)) + '</b>' +
+          '<span>ระบบไม่พบการเช็คอินและไม่มีใบลา หัวหน้าจะเป็นผู้ยืนยัน</span>' +
+          (r.explanation ? '<span>คุณชี้แจงแล้ว: ' + e(r.explanation) + '</span>' : "") +
+          '<button type="button" class="fo-primary-btn" onclick="mhrAbsenceExplain(\'' + e(r.id) + '\')">' + (r.explanation ? "แก้คำชี้แจง" : "ชี้แจง") + '</button></div>';
+    }).join("");
+}
+
+async function mhrAbsenceExplain(id) {
+    var note = prompt("ชี้แจงเหตุผลที่ไม่ได้มาทำงาน/ไม่ได้เช็คอิน", "");
+    if (note === null) return;
+    if (!note.trim()) return toast("เขียนคำชี้แจง");
+    try {
+        await api("/api/hr/absence-action", { id: id, action: "explain", note: note.trim() });
+        toast("ส่งคำชี้แจงให้หัวหน้าแล้ว");
+        await mhrLoadAbsences();
+    } catch (e) { toast(e.message || "ส่งไม่สำเร็จ"); }
 }
 
 async function mhrDecide(kind, id, action) {
@@ -4381,8 +4443,11 @@ async function submitMHrLeave() {
     var reason = document.getElementById("mhrLeaveReason")?.value.trim() || "-";
     if (end < start) return toast("วันที่สิ้นสุดต้องไม่ก่อนวันที่เริ่ม");
     var days = Math.max(1, Math.round((new Date(end) - new Date(start)) / 864e5) + 1);
-    if (part !== "full" && start !== end) return toast("ลาครึ่งวันเลือกได้วันเดียว");
+    if (part !== "full" && start !== end) return toast(part === "time" ? "ลาแบบระบุเวลาเลือกได้วันเดียว" : "ลาครึ่งวันเลือกได้วันเดียว");
     if (part !== "full" && days === 1) days = 0.5;
+    var from = part === "time" ? document.getElementById("mhrLeaveFrom")?.value || "" : undefined;
+    var to = part === "time" ? document.getElementById("mhrLeaveTo")?.value || "" : undefined;
+    if (part === "time" && (!from || !to || to <= from)) return toast("เวลาสิ้นสุดต้องหลังเวลาเริ่ม");
     try {
         var certificateBase64 = "";
         if (type === "sick") {
@@ -4391,7 +4456,7 @@ async function submitMHrLeave() {
         }
         mhrState.data = await api("/api/hr/leave", {
             employeeId: user.id, requesterId: user.id, type: type, part: part,
-            startDate: start, endDate: end, days: days, reason: reason,
+            startDate: start, endDate: end, days: days, startTime: from, endTime: to, reason: reason,
             certificateBase64: certificateBase64 || undefined
         });
         mhrState.at = Date.now();

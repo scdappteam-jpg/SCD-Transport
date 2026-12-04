@@ -8145,6 +8145,12 @@ async function submitHrAttendanceCorrection(event) {
     } catch (error) { toast(error.message || "ส่งคำขอแก้ไขเวลาไม่สำเร็จ"); }
 }
 
+// Show the time boxes only for "ระบุเวลา".
+function syncHrLeavePart() {
+    const timed = $("#hrLeavePart")?.value === "time";
+    document.querySelectorAll(".hr-leave-time").forEach(label => { label.hidden = !timed; });
+}
+
 async function submitHrLeave(event) {
     event?.preventDefault();
     const employeeId = $("#hrLeaveEmployee")?.value || currentWebUser()?.id || "";
@@ -8153,9 +8159,12 @@ async function submitHrLeave(event) {
     const endDate = $("#hrLeaveEnd")?.value || startDate;
     const part = $("#hrLeavePart")?.value || "full";
     const days = hrRequestDays(startDate, endDate, part);
+    const startTime = part === "time" ? $("#hrLeaveFrom")?.value || "" : undefined;
+    const endTime = part === "time" ? $("#hrLeaveTo")?.value || "" : undefined;
+    if (part !== "full" && endDate !== startDate) return toast("ลาครึ่งวันหรือลาแบบระบุเวลา เลือกได้วันเดียว");
     try {
         const data = await api("/api/hr/leave", {
-            employeeId, requesterId: currentWebUser()?.id || "", type, part, startDate, endDate, days,
+            employeeId, requesterId: currentWebUser()?.id || "", type, part, startDate, endDate, days, startTime, endTime,
             reason: $("#hrLeaveReason")?.value.trim() || "-",
             remainingQuotaAtSubmit: hrQuotaRemaining(employeeId, type)
         });
@@ -8282,7 +8291,11 @@ function renderHrKpis() {
     $("#hrKpiGrid").innerHTML = cards.map(card => `\n    <article class="hr-kpi ${card.tone}">\n      <i data-lucide="${card.icon}" aria-hidden="true"></i>\n      <span>${safeHtml(labelPair(card.label, card.en).main)}</span>\n      <strong>${safeHtml(card.value)}</strong>\n    </article>`).join("");
 }
 
-const HR_LEAVE_PART = { full: "เต็มวัน", am: "ครึ่งเช้า", pm: "ครึ่งบ่าย" };
+const HR_LEAVE_PART = { full: "เต็มวัน", am: "ครึ่งเช้า", pm: "ครึ่งบ่าย", time: "ระบุเวลา" };
+// "13:00–17:00" for timed leave, otherwise the day-part name.
+function hrLeavePartText(req) {
+    return req.part === "time" && req.startTime ? `${req.startTime}–${req.endTime}` : HR_LEAVE_PART[req.part] || "เต็มวัน";
+}
 
 // Sick leave needs a medical certificate; without one it stays open ("ยังไม่สิ้นสุด").
 function hrCertificateState(req) {
@@ -8404,7 +8417,7 @@ function renderHrApprovalQueue() {
         const isLeave = req.kind === "leave";
         const isAttendance = req.kind === "attendance";
         const primary = isLeave ? hrLeaveTypeLabel(req.type) : isAttendance ? ({ checkIn: "ลืมลงเวลาเข้างาน", checkOut: "ลืมลงเวลาออกงาน", both: "ลืมลงเวลาเข้าและออก" }[req.missed] || "แก้ไขเวลาเข้างาน") : `OT ${req.requestedHours} ชม.`;
-        const detail = isLeave ? `${req.startDate} ถึง ${req.endDate} · ${req.days} วัน · ${HR_LEAVE_PART[req.part] || "เต็มวัน"}` : isAttendance ? `${req.targetDate} · เข้า ${req.requestedCheckIn || "ไม่แก้"} · ออก ${req.requestedCheckOut || "ไม่แก้"} · เหตุผล: ${req.reason || "-"}` : `${req.date} · ${req.startTime}-${req.endTime} · จ่ายจริง ${req.paidHours || 0}/${req.requestedHours} ชม.`;
+        const detail = isLeave ? `${req.startDate} ถึง ${req.endDate} · ${req.days} วัน · ${hrLeavePartText(req)}` : isAttendance ? `${req.targetDate} · เข้า ${req.requestedCheckIn || "ไม่แก้"} · ออก ${req.requestedCheckOut || "ไม่แก้"} · เหตุผล: ${req.reason || "-"}` : `${req.date} · ${req.startTime}-${req.endTime} · จ่ายจริง ${req.paidHours || 0}/${req.requestedHours} ชม.`;
         const canApprove = hrCanActOnRequest(req) && (isAttendance ? [ "pendingLead", "pendingExecutive" ].includes(req.status) : [ "pendingLead", "pendingExecutive", "approved", "done" ].includes(req.status));
         const canCancel = (currentWebUser()?.id === req.employeeId || hrCanManageCore()) && [ "pendingLead", "pendingExecutive", "approved" ].includes(req.status);
         return `\n      <article class="hr-request-row ${req.kind}">\n        <div class="hr-row-main">\n          <strong>${safeHtml(hrEmployeeName(req.employeeId))}${isNewHr(req.kind + ":" + req.id) ? window.scdNewBadge : ""}</strong>\n          <span>${safeHtml(primary)}</span>\n          <small>${safeHtml(detail)}${req.workRef ? ` · ${safeHtml(req.workRef)}` : ""}</small>\n          ${req.rejectionReason ? `<em>เหตุผลปฏิเสธ: ${safeHtml(req.rejectionReason)}</em>` : ""}\n          ${isLeave ? hrCertificateLine(req) : ""}\n        </div>\n        <div class="hr-row-status">${hrStatusPill(req.status)}</div>\n        <div class="hr-row-actions">\n          ${canApprove ? `<button type="button" onclick="approveHrRequest('${req.kind}','${req.id}')">${req.status === "approved" && req.kind === "ot" ? "บันทึกจริง" : req.status === "done" ? "ปิดรอบ" : "อนุมัติ"}</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive" ].includes(req.status) ? `<button class="danger" type="button" onclick="rejectHrRequest('${req.kind}','${req.id}')">ไม่อนุมัติ</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive", "approved" ].includes(req.status) ? `<button class="ghost" type="button" onclick="cancelHrRequest('${req.kind}','${req.id}')">ยกเลิก</button>` : ""}\n        </div>\n      </article>`;
@@ -8689,9 +8702,77 @@ async function renderHR() {
     renderHrSettings();
     renderHrCoreSetup();
     renderHrOperationsSetup();
+    loadHrAbsences();
     renderHrNotifications();
     renderHrReport();
     if (window.lucide) window.lucide.createIcons();
+}
+
+// No-show without leave: settings for Admin/Executive, and the history with confirm/excuse for supervisors.
+const HR_ABSENCE_STATUS = { pendingReview: "รอหัวหน้ายืนยัน", violation: "ยืนยันขาดงาน", excused: "ยกเว้นแล้ว" };
+async function loadHrAbsences() {
+    try {
+        const data = await api("/api/hr/absences", null, "GET");
+        state.hrAbsences = data.absences || [];
+        state.hrAbsenceSettings = data.settings || {};
+        state.hrAbsenceRoles = data.roles || [];
+    } catch (error) { state.hrAbsences = []; }
+    renderHrAbsenceCard();
+}
+
+function renderHrAbsenceCard() {
+    let box = document.getElementById("hrAbsenceCard");
+    const rows = state.hrAbsences || [];
+    const manage = hrCanManageCore();
+    if (!manage && !rows.length) { box?.remove(); return; }
+    if (!box) {
+        box = document.createElement("section");
+        box.id = "hrAbsenceCard";
+        box.className = "hr-layout lower";
+        const after = document.getElementById("hrOperationsSetup") || document.getElementById("hrCoreSetup");
+        if (!after) return;
+        after.after(box);
+    }
+    const config = state.hrAbsenceSettings || {};
+    const open = rows.filter(row => row.status === "pendingReview");
+    const settingsHtml = manage ? `<form onsubmit="saveHrAbsenceSettings(event)" class="hr-form">
+        <label><input type="checkbox" id="hrAbsenceOn" ${config.enabled ? "checked" : ""}> เปิดตรวจขาดงานไม่แจ้ง (ตรวจเช้าวันถัดไป 08:00)</label>
+        <label>เริ่มนับตั้งแต่วันที่<input type="date" id="hrAbsenceStart" value="${safeHtml(config.startDate || "")}"></label>
+        <p class="hr-note">ใช้กับพนักงานที่ยังเปิดบัญชีอยู่ ยกเว้น Admin, ผู้บริหาร และบัญชีทดสอบ SIT · ระบบดูเฉพาะวันทำงานตามนโยบายบริษัท · ${config.checkedThrough ? `ตรวจแล้วถึง ${safeHtml(config.checkedThrough)}` : "ยังไม่เคยตรวจ"}</p>
+        <button class="primary-button" type="submit">บันทึก</button>
+      </form>` : "";
+    const list = rows.slice(0, 200).map(row => `<article class="hr-request-row"><div>
+        <strong>${safeHtml([ row.code, row.name ].filter(Boolean).join(" "))} · ${safeHtml(row.date)}</strong>
+        <p>${safeHtml(HR_ABSENCE_STATUS[row.status] || row.status)}${row.explanation ? ` · พนักงานชี้แจง: ${safeHtml(row.explanation)}` : ""}${row.decisionNote ? ` · หัวหน้า: ${safeHtml(row.decisionNote)}` : ""}</p>
+      </div>${row.canDecide ? `<div class="face-actions"><button type="button" class="ghost-button" onclick="decideHrAbsence('${safeHtml(row.id)}','excused')">ยกเว้น</button><button type="button" class="primary-button" onclick="decideHrAbsence('${safeHtml(row.id)}','violation')">ยืนยันขาดงาน</button></div>` : ""}</article>`).join("");
+    box.innerHTML = `<section class="card hr-request-card">
+      <div class="card-head"><div><h2>ขาดงานไม่แจ้ง</h2><p>ไม่เช็คอินและไม่มีใบลา/คำขอแก้เวลา · แจ้งพนักงานและหัวหน้า · หัวหน้ายืนยันหรือยกเว้น · เก็บประวัติทุกรายการ</p></div></div>
+      ${settingsHtml}
+      <h3>${open.length ? `รอหัวหน้ายืนยัน ${open.length} รายการ` : "ประวัติ"}</h3>
+      ${list || "<p>ยังไม่มีรายการ</p>"}
+    </section>`;
+}
+
+async function saveHrAbsenceSettings(event) {
+    event?.preventDefault();
+    try {
+        const data = await api("/api/hr/absence-settings", { enabled: !!$("#hrAbsenceOn")?.checked, startDate: $("#hrAbsenceStart")?.value || "", roles: state.hrAbsenceSettings?.roles });
+        state.hrAbsenceSettings = data.settings;
+        state.hrAbsences = data.absences || state.hrAbsences;
+        renderHrAbsenceCard();
+        toast(data.settings?.enabled ? `เปิดตรวจขาดงานแล้ว เริ่มนับ ${data.settings.startDate}` : "ปิดตรวจขาดงานแล้ว");
+    } catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); }
+}
+
+async function decideHrAbsence(id, action) {
+    const note = await scdPrompt({ title: action === "excused" ? "ยกเว้นการขาดงาน" : "ยืนยันขาดงานไม่แจ้ง", label: action === "excused" ? "เหตุผลที่ยกเว้น" : "บันทึกเพิ่มเติม (ไม่บังคับ)", value: "" });
+    if (note === null || note === undefined) return;
+    try {
+        const data = await api("/api/hr/absence-action", { id, action, note });
+        state.hrAbsences = data.absences || state.hrAbsences;
+        renderHrAbsenceCard();
+        toast(action === "excused" ? "ยกเว้นแล้ว แจ้งพนักงานแล้ว" : "บันทึกขาดงานแล้ว แจ้งพนักงานแล้ว");
+    } catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); }
 }
 
 

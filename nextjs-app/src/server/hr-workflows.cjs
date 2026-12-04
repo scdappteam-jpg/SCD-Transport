@@ -56,11 +56,35 @@ function calendarDays(startDate, endDate, db) {
 
 const active = request => !['cancelled', 'rejected', 'expired'].includes(request.status);
 
+// One working day for timed leave: hours / 8, at most one day.
+const LEAVE_HOURS_PER_DAY = 8;
+
+function clockMinutes(value) {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(value || ''));
+    return match ? Number(match[1]) * 60 + Number(match[2]) : NaN;
+}
+
+// The part of the day a leave covers, in minutes from midnight; used to spot overlapping requests.
+function leaveWindow(request) {
+    const part = request.part || 'full';
+    if (part === 'am') return [0, 720];
+    if (part === 'pm') return [720, 1440];
+    if (part === 'time') return [clockMinutes(request.startTime), clockMinutes(request.endTime)];
+    return [0, 1440];
+}
+
 function leaveDays(db, request) {
     const part = request.part || 'full';
-    if (!['full', 'am', 'pm'].includes(part)) reject('ช่วงเวลาลาไม่ถูกต้อง');
-    if (part !== 'full' && request.endDate !== request.startDate) reject('การลาครึ่งวันต้องเป็นวันเดียวกัน');
-    return calendarDays(request.startDate, request.endDate, db).map(day => ({ day, amount: part === 'full' ? 1 : 0.5 }));
+    if (!['full', 'am', 'pm', 'time'].includes(part)) reject('ช่วงเวลาลาไม่ถูกต้อง');
+    if (part !== 'full' && request.endDate !== request.startDate) reject(part === 'time' ? 'การลาแบบระบุเวลาต้องเป็นวันเดียวกัน' : 'การลาครึ่งวันต้องเป็นวันเดียวกัน');
+    let amount = part === 'full' ? 1 : 0.5;
+    if (part === 'time') {
+        const [start, end] = leaveWindow(request);
+        if (!Number.isFinite(start) || !Number.isFinite(end)) reject('ระบุเวลาเริ่มและเวลาสิ้นสุดให้ครบ (HH:MM)');
+        if (end <= start) reject('เวลาสิ้นสุดต้องหลังเวลาเริ่ม');
+        amount = Math.min(1, Math.round((end - start) / 60 / LEAVE_HOURS_PER_DAY * 1000) / 1000);
+    }
+    return calendarDays(request.startDate, request.endDate, db).map(day => ({ day, amount }));
 }
 
 function balance(db, employeeId, type, year, excludeId) {
@@ -81,7 +105,7 @@ function historicalDays(request) {
     const start = Date.parse(`${request.startDate}T00:00:00Z`), end = Date.parse(`${request.endDate || request.startDate}T00:00:00Z`);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 366 * 86400000) return [];
     const result = [];
-    for (let at = start; at <= end; at += 86400000) result.push({ day: new Date(at).toISOString().slice(0, 10), amount: request.part && request.part !== 'full' ? 0.5 : 1 });
+    for (let at = start; at <= end; at += 86400000) result.push({ day: new Date(at).toISOString().slice(0, 10), amount: request.part === 'time' ? Number(request.days) || 0.5 : request.part && request.part !== 'full' ? 0.5 : 1 });
     return result;
 }
 
@@ -92,8 +116,8 @@ function checkLeave(db, payload, excludeId) {
     for (const existing of db.hr.leaveRequests || []) {
         if (existing.id === excludeId || existing.employeeId !== payload.employeeId || !active(existing)) continue;
         const oldDays = existing.dayEntries || historicalDays(existing);
-        if (entries.some(item => oldDays.some(old => old.day === item.day)) &&
-            ((payload.part || 'full') === 'full' || (existing.part || 'full') === 'full' || payload.part === existing.part)) {
+        const [newStart, newEnd] = leaveWindow(payload), [oldStart, oldEnd] = leaveWindow(existing);
+        if (entries.some(item => oldDays.some(old => old.day === item.day)) && newStart < oldEnd && oldStart < newEnd) {
             reject('มีคำขอลาในช่วงเวลาเดียวกันแล้ว', 409);
         }
     }
