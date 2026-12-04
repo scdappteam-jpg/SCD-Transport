@@ -4284,6 +4284,8 @@ function renderMHrApprovals(box) {
         box.innerHTML = '<div class="fo-card"><div class="fo-empty">ไม่มีคำขอรออนุมัติ</div></div>';
         return;
     }
+    var u = currentUser() || {};
+    var isNew = window.scdNewItems ? window.scdNewItems("hr:" + (u.id || ""), mhrApprove.items.map(function (r) { return r.kind + ":" + r.id; })) : function () { return false; };
     box.innerHTML = mhrApprove.items.map(function (r) {
         var step = r.step === "lead" ? [ "ขั้นแรก", "amber" ] : [ "ขั้นสุดท้าย", "blue" ];
         var kindIc = r.kind === "leave" ? [ "lv", "ล" ] : r.kind === "ot" ? [ "ot", "O" ] : [ "tm", "⏱" ];
@@ -4291,7 +4293,7 @@ function renderMHrApprovals(box) {
             : r.certificate === "missing" ? '<div class="mhr-ap-warn">ยังไม่แนบใบรับรองแพทย์</div>' : "";
         return '<div class="fo-card mhr-ap">' +
           '<div class="mhr-item"><div class="mhr-ic ' + kindIc[0] + '">' + kindIc[1] + '</div>' +
-          '<div class="mhr-it"><b>' + e(r.name) + '</b><span>' + e([ r.code, r.position ].filter(Boolean).join(" · ")) + '</span></div>' +
+          '<div class="mhr-it"><b>' + e(r.name) + (isNew(r.kind + ":" + r.id) ? window.scdNewBadge : "") + '</b><span>' + e([ r.code, r.position ].filter(Boolean).join(" · ")) + '</span></div>' +
           '<span class="pill ' + step[1] + '">' + step[0] + '</span></div>' +
           '<div class="mhr-ap-what"><b>' + e(mhrApproveTitle(r)) + '</b><span>' + e(mhrApproveDetail(r)) + '</span></div>' +
           (r.reason ? '<div class="mhr-ap-reason">เหตุผล: ' + e(r.reason) + '</div>' : "") +
