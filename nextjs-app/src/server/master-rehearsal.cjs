@@ -1,18 +1,22 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- isolated server operation */
 const crypto = require('node:crypto');
-// Any Master an Admin registers as a test Master can be reset and run again.
+// An Admin may register a real Master number (or a SIT- copy) for a test run done with SIT people.
+// Every House must already have a SIT driver, so a Master that real staff are working is refused.
 // Registering locks its House list; every step re-checks it is still test-only.
 const MAX_HOUSES = 30;
 const clone = value => JSON.parse(JSON.stringify(value));
 const hash = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const fail = message => {throw Object.assign(new Error(message),{statusCode:409});};
 const digits = value => String(value||'').replace(/\D/g,'');
+const isSitNumber = value => /^\s*SIT/i.test(String(value||''));
 function normalizeMaster(value){
- const d=digits(value);
- if(d.length!==11)throw Object.assign(new Error('เลข Master ต้องเป็นตัวเลข 11 หลัก เช่น 312-93478766'),{statusCode:400});
- return d.slice(0,3)+'-'+d.slice(3);
+ const d=digits(value),sit=isSitNumber(value);
+ if(sit?d.length<4||d.length>11:d.length!==11)throw Object.assign(new Error('เลข Master ต้องเป็นตัวเลข 11 หลัก เช่น 160-19207930 หรือขึ้นต้นด้วย SIT-'),{statusCode:400});
+ return (sit?'SIT-':'')+d.slice(0,3)+'-'+d.slice(3);
 }
-const masterOf = job => digits(job.mawbNumber||job.masterNumber);
+// The SIT prefix is part of the key, so SIT-160-19207930 never matches the real 160-19207930.
+const masterKey = value => (isSitNumber(value)?'SIT':'')+digits(value);
+const masterOf = job => masterKey(job.mawbNumber||job.masterNumber);
 // SIT test people: code SIT001.., an explicit test flag, or a sit_/sit- id.
 function isTestUser(db,id){
  if(!id)return false;
@@ -56,7 +60,7 @@ function refs(row){
  walk(row);return [...result];
 }
 function selected(db,ctx){
- const jobs=(db.jobs||[]).filter(j=>masterOf(j)===digits(ctx.master));
+ const jobs=(db.jobs||[]).filter(j=>masterOf(j)===masterKey(ctx.master));
  const houses=ctx.houses;
  if(jobs.length!==houses.length||new Set(jobs.map(j=>j.houseNumber)).size!==houses.length||jobs.some(j=>!houses.includes(j.houseNumber)))fail('ชุด House ของ Master ไม่ตรงกับ '+houses.length+' House ที่ลงทะเบียนไว้ ลงทะเบียนใหม่ก่อน');
  return jobs;
@@ -89,11 +93,12 @@ function register(db,actor,master,confirm,at){
  requireAdmin(actor);
  const m=normalizeMaster(master);
  if(confirm!=='TEST:'+m)fail('พิมพ์เลข Master ให้ตรงเพื่อยืนยันว่าเป็นงานทดสอบ');
- const jobs=(db.jobs||[]).filter(j=>masterOf(j)===digits(m));
+ const jobs=(db.jobs||[]).filter(j=>masterOf(j)===masterKey(m));
  if(!jobs.length)fail('ไม่พบงานของ Master '+m);
  if(jobs.length>MAX_HOUSES)fail('Master นี้มี '+jobs.length+' House เกิน '+MAX_HOUSES+' ใช้เป็น Master ทดสอบไม่ได้');
  const houses=[...new Set(jobs.map(j=>j.houseNumber).filter(Boolean))];
  if(houses.length!==jobs.length)fail('มี House ซ้ำหรือว่างใน Master นี้');
+ if(jobs.some(j=>!isTestUser(db,j.driverId)))fail('ทุก House ต้องจัดคนขับ SIT แล้ว ก่อนลงทะเบียน');
  testOnlyChecks(db,jobs,collect(db,jobs,houses));
  db.masterRehearsalMasters||=[];
  const previous=db.masterRehearsalMasters.find(r=>r.master===m&&r.status!=='Removed');
@@ -189,4 +194,4 @@ function restore(db,actor,id,confirm,at){
  record.status='Restored';record.restoredAt=at;record.restoredBy=actor.id;
  return {archiveId:id,master:record.master,houseNumbers:HOUSES,status:'Restored'};
 }
-module.exports={MAX_HOUSES,normalizeMaster,isTestUser,register,list,prepare,archive,apply,restore,hash,backupFiles};
+module.exports={MAX_HOUSES,normalizeMaster,masterKey,isTestUser,register,list,prepare,archive,apply,restore,hash,backupFiles};
