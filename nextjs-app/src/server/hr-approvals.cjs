@@ -38,6 +38,14 @@ function inbox(db, actor) {
             });
         }
     }
+    // No-shows waiting for the supervisor to confirm or excuse.
+    for (const record of db.hr?.absences || []) {
+        if (record.status !== 'pendingReview' || record.employeeId === actor.id || !hrSecurity.canLead(db, actor, record.employeeId)) continue;
+        const employee = users.get(record.employeeId) || {};
+        items.push({ kind: 'absence', id: record.id, status: record.status, step: 'lead', employeeId: record.employeeId, name: employee.name || record.employeeId,
+            code: employee.code || '', position: db.hr?.employeeProfiles?.[record.employeeId]?.position || employee.position || '', createdAt: record.detectedAt || '',
+            reason: record.explanation ? `พนักงานชี้แจง: ${record.explanation}` : 'ยังไม่ได้ชี้แจง', date: record.date, certificate: 'notRequired', leadApprovedBy: '' });
+    }
     items.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
     return { isApprover: hrSecurity.isApprover(db, actor), items };
 }

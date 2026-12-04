@@ -74,6 +74,7 @@ const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const attendanceSelfie = require("./attendance-selfie.cjs");
 const hrApprovals = require("./hr-approvals.cjs");
+const hrAbsence = require("./hr-absence.cjs");
 const myProfile = require("./my-profile.cjs");
 const sickCertificate = require("./sick-certificate.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
@@ -1663,6 +1664,26 @@ function notifyHrExecutive(db, request, kind, actor) {
 
 function notifyHrEmployee(db, request, kind, title, body) {
     createHrNotification(db, { recipientUserId: request.employeeId, title, body, request, kind });
+}
+
+// No-show without leave: tell the employee and their step-1 approvers; tell the employee the decision.
+function notifyAbsence(db, record) {
+    const name = (db.users || []).find(user => user.id === record.employeeId)?.name || record.employeeId;
+    createHrNotification(db, { recipientUserId: record.employeeId, title: "ขาดงานโดยไม่ได้แจ้งลา", body: `ระบบไม่พบการเช็คอินวันที่ ${record.date} และไม่มีใบลา กรุณาชี้แจงในแอป หรือยื่นใบลา/ขอแก้เวลา`, request: record, kind: "absence" });
+    hrSecurity.approvalRecipients(db, record.employeeId).forEach(recipientUserId => createHrNotification(db, { recipientUserId, title: "พนักงานขาดงานไม่แจ้ง รอหัวหน้ายืนยัน", body: `${name} ไม่เช็คอินวันที่ ${record.date} และไม่มีใบลา`, request: record, kind: "absence" }));
+}
+
+function notifyAbsenceStep(db, record, action, actor) {
+    if (action === "explain") {
+        const name = (db.users || []).find(user => user.id === record.employeeId)?.name || record.employeeId;
+        hrSecurity.approvalRecipients(db, record.employeeId).forEach(recipientUserId => createHrNotification(db, { recipientUserId, title: "พนักงานชี้แจงการขาดงานแล้ว", body: `${name} วันที่ ${record.date}: ${record.explanation}`, request: record, kind: "absence", actor }));
+    } else {
+        notifyHrEmployee(db, record, "absence", record.status === "violation" ? "หัวหน้ายืนยัน: ขาดงานไม่แจ้ง" : "หัวหน้ายกเว้นการขาดงานแล้ว", `วันที่ ${record.date}${record.decisionNote ? ` · ${record.decisionNote}` : ""}`);
+    }
+}
+
+function runAbsenceScan(db) {
+    return hrAbsence.scan(db, nowIso(), record => notifyAbsence(db, record));
 }
 
 function applyApprovedAttendanceCorrection(db, request) {
@@ -9759,6 +9780,35 @@ async function handleApi(req, res, pathname) {
         try { return sendJson(res, 200, { ...hrApprovals.inbox(db, sessionUser(db, req)), firstApprover: hrApprovals.firstApprover(db), firstApprovers: hrApprovals.firstApprovers(db) }); }
         catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
+    if (req.method === "GET" && pathname === "/api/hr/absences") {
+        const db = readDb();
+        try { return sendJson(res, 200, { absences: hrAbsence.list(db, sessionUser(db, req)), settings: hrAbsence.settings(db), roles: hrAbsence.DEFAULT_ROLES }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
+    if (req.method === "POST" && pathname === "/api/hr/absence-action") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            const record = hrAbsence.act(db, actor, payload, nowIso());
+            notifyAbsenceStep(db, record, payload.action, actor);
+            hrWorkflows.audit(db, actor, pathname, payload, nowIso());
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, record, absences: hrAbsence.list(db, actor) });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
+    if (req.method === "POST" && pathname === "/api/hr/absence-settings") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            hrAbsence.saveSettings(db, actor, payload, nowIso());
+            const created = payload.runNow === true ? runAbsenceScan(db) : [];
+            hrWorkflows.audit(db, actor, pathname, payload, nowIso());
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, settings: hrAbsence.settings(db), created: created.length, absences: hrAbsence.list(db, actor) });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
     if (req.method === "POST" && pathname === "/api/hr/first-approver") {
         const payload = await parseBody(req);
         const db = readDb();
@@ -9803,7 +9853,7 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
         const startDate = String(payload.startDate || "").slice(0, 10);
         const endDate = String(payload.endDate || startDate).slice(0, 10);
-        const part = [ "full", "am", "pm" ].includes(payload.part) ? payload.part : "full";
+        const part = [ "full", "am", "pm", "time" ].includes(payload.part) ? payload.part : "full";
         const allowedTypes = new Set([ "sick", "personal", "vacation", "other" ]);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) return sendJson(res, 400, { error: "Invalid leave dates" });
         const days = part === "full" ? Math.floor((new Date(`${endDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`)) / 864e5) + 1 : .5;
@@ -9814,6 +9864,7 @@ async function handleApi(req, res, pathname) {
             part,
             startDate,
             endDate,
+            ...(part === "time" ? { startTime: String(payload.startTime || ""), endTime: String(payload.endTime || "") } : {}),
             days,
             reason: String(payload.reason || "-").trim().slice(0, 2e3) || "-",
             status: "pendingLead",
@@ -10698,12 +10749,21 @@ async function runDueImportRound(current) {
     try { await processEmailAttachments(current, importSchedule.drain(current, nowIso()), { subject: "รอบดึงอีเมลตามเวลา" }); writeDb(current); return true; }
     catch (error) { console.warn("scheduled import round failed", error.message); return false; }
 }
+// The morning check for no-shows runs from the same minute timer as the import rounds.
+function absenceTick(db) {
+    if (!hrAbsence.settings(db).enabled) return;
+    const before = hrAbsence.settings(db).checkedThrough;
+    const created = runAbsenceScan(db);
+    if (created.length || hrAbsence.settings(db).checkedThrough !== before) writeDb(db);
+}
 let importRoundRunning = false;
 async function importRoundTick() {
     if (importRoundRunning) return;
     importRoundRunning = true;
     try { await refreshDbIfSharedStateChanged(true, true); await runDueImportRound(readDb()); }
     catch (error) { console.warn("import round timer skipped", error.message); }
+    try { absenceTick(readDb()); }
+    catch (error) { console.warn("absence check skipped", error.message); }
     finally { importRoundRunning = false; }
 }
 if (process.env.SCD_IMPORT_TIMER !== "off" && process.env.NODE_ENV !== "test" && !process.env.NODE_TEST_CONTEXT && !globalThis.__scdImportRoundTimer) {

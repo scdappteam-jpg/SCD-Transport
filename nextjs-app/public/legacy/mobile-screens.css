@@ -273,3 +273,8 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .att-photo-preview{width:100%;max-height:280px;object-fit:contain;display:block;border-radius:12px;background:#0f172a}
 .att-photo-full{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.88)}
 .att-photo-full img{max-width:100%;max-height:100%;border-radius:12px;object-fit:contain}
+
+/* No-show without leave: the employee's own records waiting for an explanation. */
+.mhr-absence{display:flex;flex-direction:column;gap:6px;border:1px solid #f3c4c4;background:#fff6f6}
+.mhr-absence b{color:#b42318}
+.mhr-absence span{font-size:13px;color:#475569}
