@@ -22,14 +22,16 @@ function db() {
     };
 }
 
-test('EI queue sorts work into the five tabs and leaves out closed or unconfirmed Houses', () => {
+test('EI queue sorts work into the four tabs and leaves out closed or unconfirmed Houses', () => {
     const q = ei.queue(db(), { id: 'E', role: 'EI_Customer' });
     assert.deepEqual(q.prep.map((r: Row) => r.houseNumber), ['SIT-ARRIVED', 'SIT-PREP']);
     assert.deepEqual(q.arrived.map((r: Row) => r.houseNumber), ['SIT-ARRIVED']);
     assert.deepEqual(q.permit.map((r: Row) => r.houseNumber), ['SIT-PERMIT']);
     assert.deepEqual(q.permit[0].permitFiles, [{ fileId: 'F1', url: '/storage/f1.jpg', mimeType: '' }]);
     assert.deepEqual(q.outbound.map((r: Row) => r.houseNumber), ['SIT-OUT']);
-    assert.deepEqual(q.counts, { prep: 2, arrived: 1, permit: 1, outbound: 1, warehouse: 3 });
+    assert.deepEqual(q.counts, { prep: 2, arrived: 1, permit: 1, outbound: 1 });
+    assert.equal(q.warehouse, undefined, 'the EAGLE/WH3 storage choice was removed');
+    assert.equal(q.canChooseWarehouse, undefined);
     assert.equal(q.alerts.length, 1);
     assert.equal(q.canReview, true);
     assert.equal(ei.queue(db(), { id: 'L', role: 'WH3_TeamLeader' }).canReview, false);

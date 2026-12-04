@@ -993,7 +993,7 @@ function updateInboundInfo() {
     const isSpecial = /wd|western digital|special|lithium/i.test(`${job.customerName || ""} ${job.productType || ""}`);
     $("#wdInboundCard")?.classList.toggle("warning", isSpecial);
     info.className = "soft-note ok";
-    info.innerHTML = `\n    <strong>${job.houseNumber} / ${job.status}</strong>\n    <span>${job.customerName || "-"} · Flight ${job.flightNo || "-"} · ${job.destination || job.routeType || "WH3"}</span>\n  ${window.StorageWarehouseUI ? StorageWarehouseUI.badge(job) : ""}`;
+    info.innerHTML = `\n    <strong>${job.houseNumber} / ${job.status}</strong>\n    <span>${job.customerName || "-"} · Flight ${job.flightNo || "-"} · ${job.destination || job.routeType || "WH3"}</span>`;
     if (currentLocation) {
         currentLocation.className = job.locationId ? "soft-note ok" : "soft-note";
         currentLocation.innerHTML = `\n      <strong>Location ปัจจุบัน: ${job.locationId || "ยังไม่ได้จัดเก็บ"}</strong>\n      <span>${job.locationMovedAt ? `ย้ายล่าสุด ${job.locationMovedAt}` : "ล็อกตำแหน่งหรือย้ายตำแหน่งได้จากช่อง Location ID"}</span>\n    `;
