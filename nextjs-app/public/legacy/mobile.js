@@ -3216,10 +3216,12 @@ async function foLoadAttToday(force) {
 
 function showMnav(nav) {
     const tabs = allowedMobileTabs(currentUser()?.role);
-    if (tabs.length === 1 && tabs[0] === "attendance") {
+    // Attendance-only accounts get two screens: check-in and their own leave/OT.
+    if (tabs.length === 1 && tabs[0] === "attendance" && nav !== "hr") {
         nav = "work";
         showTab("attendance");
     }
+    document.querySelectorAll("#attEntrySwitch button").forEach(b => b.classList.toggle("active", b.dataset.mnav === nav));
     foState.nav = nav;
     document.body.dataset.mnav = nav;
     document.querySelectorAll("#foBottomNav button").forEach(b => b.classList.toggle("active", b.dataset.mnav === nav));

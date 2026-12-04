@@ -22,7 +22,9 @@ const ALLOWED_PATHS = new Set([
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',
     '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop',
     '/api/attendance/device-change/requests', '/api/attendance/device-change/decide',
-    '/api/notifications/poll', '/api/notifications/mark-read'
+    '/api/notifications/poll', '/api/notifications/mark-read',
+    // Zone names only, for the optional zone picker at check-in.
+    '/api/warehouse/zones'
 ]);
 
 function fail(message, statusCode, code) {
