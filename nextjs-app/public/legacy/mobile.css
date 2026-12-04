@@ -1258,3 +1258,11 @@ button.fsp-open{background:#fff!important;color:#0b4ea2!important;border:1.5px s
 .operation-menu::-webkit-scrollbar{display:none}
 .mobile-panel .operation-menu button.operation-tab:not(.mwf-dot):not(.remove-row){flex:1 0 auto;width:auto!important;min-width:0;min-height:40px!important;margin:0!important;padding:8px 6px!important;font-size:12px!important;white-space:nowrap}
 .operation-section{scroll-margin-top:130px}
+
+/* ลงเวลาอย่างเดียว: สลับ ลงเวลา / ลา-โอที */
+.att-entry-switch{display:none}
+body.attendance-entry .att-entry-switch{display:flex;gap:8px;position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:40;padding:6px;border-radius:16px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.18)}
+body.attendance-entry .att-entry-switch button{flex:1;min-height:48px;border:0;border-radius:12px;background:#eef2f9;color:#1e3a8a;font-weight:700;font-size:16px}
+body.attendance-entry .att-entry-switch button.active{background:#1e40af;color:#fff}
+body.attendance-entry main{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
+body.attendance-entry[data-mnav="hr"] #tab-attendance{display:none!important}

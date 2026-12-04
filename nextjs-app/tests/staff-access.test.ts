@@ -136,3 +136,11 @@ test('the issue dialog sends the shared PIN only when one is typed',()=>{
   assert.match(app,/id="staffSharedPin"/);
   assert.match(app,/sharedPin \? \{ userIds, sharedPin \} : \{ userIds \}/);
 });
+
+test('attendance-only phones can open leave/OT and the check-in zone list is allowed',()=>{
+  assert.ok(staffAccess.allows('/api/warehouse/zones'));
+  const mobile=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
+  const html=readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8');
+  assert.match(mobile,/tabs\[0\] === "attendance" && nav !== "hr"/);
+  assert.match(html,/id="attEntrySwitch"[\s\S]{0,300}showMnav\('hr'\)/);
+});
