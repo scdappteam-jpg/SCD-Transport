@@ -70,6 +70,7 @@ const adminPinReset = require("./admin-pin-reset.cjs");
 const staffAccess = require("./staff-access.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
+const attendanceSelfie = require("./attendance-selfie.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
 const mapTiles = require("./map-tiles.cjs");
@@ -1355,6 +1356,30 @@ async function exportPeopleDirectoryZip(res, items, now = new Date()) {
         "Cache-Control": "private, no-store"
     });
     res.end(body);
+}
+
+// Check-in/out selfie: local copy plus a durable copy in Supabase (Render disks do not survive a deploy).
+async function saveAttendancePhoto(bytes) {
+    if (!bytes) return { url: null, durable: false };
+    const filename = attendanceSelfie.newFilename(Date.now());
+    const attDir = path.join(STORAGE_DIR, "attendance");
+    fs.mkdirSync(attDir, { recursive: true });
+    fs.writeFileSync(path.join(attDir, filename), bytes);
+    let durable = false;
+    if (supabaseEnabled()) {
+        try {
+            const objectPath = attendanceSelfie.objectPath(filename).split("/").map(encodeURIComponent).join("/");
+            const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
+                method: "PUT",
+                headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": "image/jpeg", "x-upsert": "true" },
+                body: bytes,
+                signal: AbortSignal.timeout(30000)
+            });
+            durable = response.ok;
+            if (!response.ok) console.warn("Attendance selfie upload failed:", response.status);
+        } catch (error) { console.warn("Attendance selfie upload failed:", error.message); }
+    }
+    return { url: "/storage/attendance/" + filename, durable };
 }
 
 async function savePeopleDirectoryPhoto(photoBase64, identity) {
@@ -9394,6 +9419,21 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings, policy: hrWorkflows.policy(db) });
     }
+    if (req.method === 'GET' && pathname === '/api/hr/attendance-photos') {
+        const db = readDb();
+        const date = new URL(req.url, 'http://localhost').searchParams.get('date');
+        try { return sendJson(res, 200, { date, records: attendanceSelfie.reviewList(db, { actor: sessionUser(db, req), date, photoOf: peopleViewer.photoOf }), requireSelfie: attendanceSelfie.required(db) }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'POST' && pathname === '/api/hr/attendance-photos/review') {
+        const payload = await parseBody(req);
+        const db = readDb();
+        try {
+            const faceReview = attendanceSelfie.review(db, { actor: sessionUser(db, req), attendanceId: payload.attendanceId, result: payload.result, note: payload.note, at: nowIso() });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, faceReview });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
     if (req.method === 'GET' && pathname === '/api/hr/attendance-history') {
         const db = readDb();
         const query = new URL(req.url, 'http://localhost').searchParams;
@@ -9463,7 +9503,9 @@ async function handleApi(req, res, pathname) {
         if (!Number.isFinite(defaultRadiusMeters) || defaultRadiusMeters < 20 || defaultRadiusMeters > 5000) return sendJson(res, 400, { error: "รัศมีต้องอยู่ระหว่าง 20 ถึง 5,000 เมตร" });
         const enforceAssignedLocations = payload.enforceAssignedLocations === true;
         if (enforceAssignedLocations && !(db.hr.checkInLocations || []).some(location => location.active !== false)) return sendJson(res, 409, { error: "ต้องสร้างจุดเช็กอินอย่างน้อย 1 จุดก่อนเปิดบังคับ GPS" });
-        db.hr.settings.attendance = { defaultRadiusMeters, enforceAssignedLocations };
+        const previousAttendance = db.hr.settings.attendance || {};
+        const requireSelfie = typeof payload.requireSelfie === "boolean" ? payload.requireSelfie : previousAttendance.requireSelfie !== false;
+        db.hr.settings.attendance = { ...previousAttendance, defaultRadiusMeters, enforceAssignedLocations, requireSelfie };
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings });
@@ -9790,18 +9832,13 @@ async function handleApi(req, res, pathname) {
             code: existing.checkOutTime ? "ATTENDANCE_ALREADY_COMPLETED" : "ATTENDANCE_ALREADY_CHECKED_IN",
             record: existing
         });
-        let photoUrl = null;
-        if (photo) {
-            const attDir = path.join(STORAGE_DIR, "attendance");
-            fs.mkdirSync(attDir, {
-                recursive: true
-            });
-            const clean = photo.includes(",") ? photo.split(",").pop() : photo;
-            const fileId = "ATT-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex");
-            const filename = fileId + ".jpg";
-            fs.writeFileSync(path.join(attDir, filename), Buffer.from(clean, "base64"));
-            photoUrl = "/storage/attendance/" + filename;
+        let selfieBytes = null;
+        if (!isSimulation) {
+            try { selfieBytes = attendanceSelfie.accept(db, payload, "checkin"); }
+            catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         }
+        const savedSelfie = await saveAttendancePhoto(selfieBytes);
+        const photoUrl = savedSelfie.url;
         const checkInAt = nowIso();
         const initialTrackingPoint = isSimulation ? [] : [{
             at: checkInAt,
@@ -9818,9 +9855,10 @@ async function handleApi(req, res, pathname) {
             date: today,
             checkInTime: checkInAt,
             checkInPhoto: photoUrl,
+            checkInPhotoMeta: photoUrl ? { ...attendanceSelfie.meta(payload, checkInAt), durable: savedSelfie.durable } : null,
             checkInDeviceVerifiedAt: attendanceSession?.deviceVerifiedAt||'',
             checkInDeviceBindingId: attendanceSession?.deviceBindingId||'',
-            checkInEvidenceMode: attendanceSession?.authenticationMethod==='PIN+DeviceBinding'?'pin_device_binding':(photoUrl?'photo_evidence':''),
+            checkInEvidenceMode: [attendanceSession?.authenticationMethod==='PIN+DeviceBinding'?'pin_device_binding':'', photoUrl?'selfie':''].filter(Boolean).join('+'),
             checkInLat: latitude,
             checkInLon: longitude,
             checkInAccuracyMeters: accuracyMeters,
@@ -9971,20 +10009,16 @@ async function handleApi(req, res, pathname) {
         if (!record) return sendJson(res, 404, {
             error: "ไม่พบการเช็คอินวันนี้"
         });
-        let photoUrl = null;
-        if (photo) {
-            const attDir = path.join(STORAGE_DIR, "attendance");
-            fs.mkdirSync(attDir, {
-                recursive: true
-            });
-            const clean = photo.includes(",") ? photo.split(",").pop() : photo;
-            const fileId = "ATT-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex");
-            const filename = fileId + ".jpg";
-            fs.writeFileSync(path.join(attDir, filename), Buffer.from(clean, "base64"));
-            photoUrl = "/storage/attendance/" + filename;
+        let selfieBytes = null;
+        if (!record.isSimulation) {
+            try { selfieBytes = attendanceSelfie.accept(db, payload, "checkout"); }
+            catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         }
+        const savedSelfie = await saveAttendancePhoto(selfieBytes);
+        const photoUrl = savedSelfie.url;
         record.checkOutTime = nowIso();
         record.checkOutPhoto = photoUrl;
+        record.checkOutPhotoMeta = photoUrl ? { ...attendanceSelfie.meta(payload, record.checkOutTime), durable: savedSelfie.durable } : null;
         record.checkOutLat = locationResult.latitude;
         record.checkOutLon = locationResult.longitude;
         record.checkOutAccuracyMeters = accuracyMeters;
@@ -10286,6 +10320,21 @@ async function streamSupabaseAttachment(res, pathname) {
     return true;
 }
 
+async function streamSupabaseAttendancePhoto(res, pathname) {
+    const filename = attendanceSelfie.filenameFromUrl(pathname);
+    if (!supabaseEnabled() || !filename) return false;
+    const objectPath = attendanceSelfie.objectPath(filename).split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
+        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
+        signal: AbortSignal.timeout(30000)
+    });
+    if (!response.ok) return false;
+    const body = Buffer.from(await response.arrayBuffer());
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": body.length, "Cache-Control": "private, max-age=300" });
+    res.end(body);
+    return true;
+}
+
 async function streamSupabasePeopleDirectoryPhoto(res, pathname) {
     if (!supabaseEnabled() || !pathname.startsWith("/storage/profile/")) return false;
     const filename = path.basename(pathname);
@@ -10321,6 +10370,7 @@ async function serveStatic(req, res, pathname) {
             res.end(bytes); return;
         }
         if (await streamSupabasePeopleDirectoryPhoto(res, pathname)) return;
+        if (await streamSupabaseAttendancePhoto(res, pathname)) return;
         if (await streamSupabaseAttachment(res, pathname)) return;
         return sendJson(res, 404, { error: "File not found" });
     }
