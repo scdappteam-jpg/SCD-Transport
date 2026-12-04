@@ -278,8 +278,12 @@
     if (file.size > MAX_PROFILE_PHOTO_BYTES || !["image/jpeg", "image/png", "image/webp"].includes(file.type)) { $("editorMessage").textContent = "รูปต้องเป็น JPG, PNG หรือ WEBP และไม่เกิน 8 MB"; $("photo").value = ""; return; }
     const reader = new FileReader(); reader.onload = () => { photoBase64 = String(reader.result); $("photoPreview").src = photoBase64; $("photoPreviewBlock").classList.remove("hidden"); $("downloadPhoto").href = photoBase64; $("downloadPhoto").download = `SCD-${$("employeeId").value || "employee"}-preview.${file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg"}`; $("downloadPhoto").dataset.itemId = ""; $("editorMessage").textContent = "ตรวจรูปในพรีวิวก่อนกดบันทึกข้อมูล"; }; reader.readAsDataURL(file);
   });
-  $("loginButton").addEventListener("click", signIn); $("password").addEventListener("keydown", event => { if (event.key === "Enter") signIn(); });
-  $("changePasswordButton").addEventListener("click", changePassword); $("search").addEventListener("input", render); $("department").addEventListener("change", render); $("exportAll").addEventListener("click", exportAllPeople); $("addPerson").addEventListener("click", openCreate);
+  // Full-screen waiting pop-up (wait-popup.js) while signing in or saving a PIN.
+  const withBusy = (title, work) => window.SCDWaitPopup ? window.SCDWaitPopup.run(title, "กรุณารอสักครู่ อย่ากดซ้ำหรือปิดหน้านี้", work) : work();
+  const signInWithPopup = () => withBusy("กำลังเข้าสู่ระบบ…", signIn);
+  const changePasswordWithPopup = () => withBusy("กำลังบันทึก PIN ใหม่…", changePassword);
+  $("loginButton").addEventListener("click", signInWithPopup); $("password").addEventListener("keydown", event => { if (event.key === "Enter") signInWithPopup(); });
+  $("changePasswordButton").addEventListener("click", changePasswordWithPopup); $("search").addEventListener("input", render); $("department").addEventListener("change", render); $("exportAll").addEventListener("click", exportAllPeople); $("addPerson").addEventListener("click", openCreate);
   $("kpiGrid").addEventListener("click", event => { const button = event.target.closest("button[data-status]"); if (!button) return; statusFilter = button.dataset.status; render(); });
   $("grid").addEventListener("click", async event => {
     const reviewButton = event.target.closest("button[data-review-id]");

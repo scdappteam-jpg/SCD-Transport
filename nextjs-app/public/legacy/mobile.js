@@ -204,7 +204,17 @@ function requestMobileCredentialChange(data, fallbackUserId) {
     $("#mobileNewCredential")?.focus();
 }
 
-async function saveMobileCredential() {
+// Sign-in and PIN change show a full-screen waiting pop-up (wait-popup.js)
+// so people do not tap again while many others sign in at the same time.
+function withBusyOverlay(title, work) {
+    return window.SCDWaitPopup ? window.SCDWaitPopup.run(title, "กรุณารอสักครู่ อย่ากดซ้ำหรือปิดหน้านี้", work) : work();
+}
+
+function saveMobileCredential() {
+    return withBusyOverlay("กำลังบันทึก PIN ใหม่…", saveMobileCredentialNow);
+}
+
+async function saveMobileCredentialNow() {
     const nextCredential = $("#mobileNewCredential")?.value.trim() || "";
     const confirmation = $("#mobileConfirmCredential")?.value.trim() || "";
     const status = $("#mobileCredentialStatus");
@@ -244,7 +254,11 @@ async function establishMobileLogin(userId, token = "") {
     toast("เข้าสู่ระบบแล้ว / Logged in");
 }
 
-async function submitMobileLogin() {
+function submitMobileLogin() {
+    return withBusyOverlay("กำลังเข้าสู่ระบบ…", submitMobileLoginNow);
+}
+
+async function submitMobileLoginNow() {
     const login = $("#mobileUserSelect")?.value.trim() || "";
     const password = $("#mobileLoginPassword")?.value.trim();
     if (!login) {
