@@ -7,7 +7,8 @@
 //    which get `fileChangeReview` so CS checks the change
 //  - Houses still waiting that dropped out of the file (`fileMissingSince`),
 //    and Houses that came back
-// It also builds the alerts for CS and Transport. Workflow status is never changed here.
+// It also builds the alerts for CS and Transport. Workflow status is never changed here:
+// the owner decided file changes only alert (4 Dec 2026); people move the job themselves.
 "use strict";
 
 const SOURCES = { consol: "GlobalConsolCSV", pickup: "PickupReportXlsx" };
