@@ -2016,9 +2016,30 @@ function applyCargoZoom(zoom) {
     if (label) label.textContent = Math.round(zoom * 100) + "%";
 }
 
+// Save-as-PDF takes its file name from the page title: name it by House and Master,
+// e.g. "Cargo_4840816075_312-93482211" or "CTF_4840816075+3_312-93482211+1".
+function printFileTitle(prefix, houses) {
+    const jobs = state.dashboard?.jobs || [];
+    const list = [...new Set((houses || []).map(h => String(h || "").trim()).filter(Boolean))];
+    const masters = [...new Set(list.map(h => {
+        const job = jobs.find(j => j.houseNumber === h || j.hawbNumber === h || j.onhandNumber === h);
+        return String(job?.mawbNumber || job?.masterNumber || "").trim();
+    }).filter(Boolean))];
+    const part = (items) => items.length > 1 ? `${items[0]}+${items.length - 1}` : (items[0] || "");
+    return [prefix, part(list), part(masters)].filter(Boolean).join("_").replace(/[\\/:*?"<>|\s]+/g, "-");
+}
+
+// Chrome's Save-as-PDF names the file after the top page's title too, so set it while the dialog is open.
+function withPrintTitle(title, print) {
+    const previous = document.title;
+    document.title = title;
+    try { print(); } finally { window.setTimeout(() => { document.title = previous; }, 1500); }
+}
+
 function printCargoOnly() {
     syncAdminPickupRowsText();
     const content = _lastCargoHtml || cargoSheetHtml(adminCargoData());
+    const fileTitle = printFileTitle("Cargo", adminCargoData().rows.map(row => row.houseNumber));
     const frame = document.createElement("iframe");
     frame.title = "Cargo Pickup Form Print";
     frame.style.position = "fixed";
@@ -2030,17 +2051,18 @@ function printCargoOnly() {
     document.body.appendChild(frame);
     const doc = frame.contentWindow.document;
     doc.open();
-    doc.write(`<!doctype html>\n    <html lang="th">\n      <head>\n        <meta charset="utf-8">\n        <title>Cargo Pickup Form</title>\n        <style>\n          @page { size: A4 portrait; margin: 0; }\n          * { box-sizing: border-box; }\n          html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: Arial, "Kanit", sans-serif; font-size: 7.6pt; line-height: 1.12; }\n          .cargo-pickup-a4 { width: 210mm; height: 297mm; margin: 0 auto; padding: 5.5mm 6.5mm; border: 0; background: #fffef9; overflow: hidden; page-break-inside: avoid; }\n          .cargo-letterhead { display: grid; grid-template-columns: 1fr auto; gap: 8mm; align-items: start; min-height: 15mm; }\n          .cargo-company-block strong, .cargo-company-block small { display: block; }\n          .cargo-company-block strong { font-size: 8.2pt; font-weight: 600; }\n          .cargo-company-block small { font-size: 5.7pt; line-height: 1.08; }\n          .cargo-logo-text { font-size: 18pt; margin-top: 1mm; }\n          .cargo-title { margin: 0 0 1.2mm; text-align: center; font-size: 9.3pt; text-decoration: underline; font-weight: 600; }\n          .cargo-pickup-a4 span, .cargo-pickup-a4 em { color: #374151; font-size: 6.2pt; font-style: normal; }\n          .cargo-pickup-a4 b, .cargo-pickup-a4 strong { font-weight: 600; }\n          .cargo-form-box { border: .35mm solid #111827; border-bottom: none; }\n          .cargo-st { width: 100%; border-collapse: collapse; table-layout: fixed; }\n          .cargo-st td { border-right: .35mm solid #111827; border-bottom: .35mm solid #111827; padding: .8mm 1.2mm; vertical-align: top; }\n          .cargo-st td:last-child { border-right: none; }\n          .cargo-dt { width: 100%; border-collapse: collapse; table-layout: fixed; }\n          .cargo-dt td { border-right: .3mm dashed #4b5563; border-bottom: .3mm dashed #4b5563; padding: .7mm 1.2mm; vertical-align: top; }\n          .cargo-dt td:last-child { border-right: none; }\n          .cargo-dt tr:last-child td { border-bottom: .35mm solid #111827; }\n          .cargo-top-table td { height: 9.5mm; }\n          .cargo-house-top td { height: 8mm; }\n          .cargo-sign-table td { height: 8mm; }\n          .cargo-house-bottom td { height: 6.5mm; }\n          .cargo-chk { display: inline-grid; place-items: center; width: 2.5mm; height: 2.5mm; border: .3mm solid #111827; font-size: 5.5pt; line-height: 1; vertical-align: -.4mm; margin-right: .4mm; }\n          .cargo-receive-label { margin-bottom: .5mm; }\n          .cargo-receive-checks { display: flex; gap: 3.5mm; margin-top: .4mm; align-items: center; }\n          .cargo-receive-checks label { display: flex; align-items: center; gap: .4mm; margin: 0; }\n          .cargo-remarks-table td { padding: .7mm 1mm; }\n          .cargo-remarks-label { vertical-align: top !important; white-space: nowrap; font-weight: 500; }\n          .cargo-remarks-table label { display: block; margin-bottom: .8mm; line-height: 1.1; }\n          .cargo-th-indent { margin-left: 3.5mm; }\n          .cargo-line-fill { display: inline-block; width: 65mm; border-bottom: .25mm solid #111827; vertical-align: bottom; }\n          .cargo-driver-info { padding: .7mm 1.2mm; border-bottom: .35mm solid #111827; min-height: 9mm; }\n          .cargo-driver-info strong { display: block; margin-bottom: .5mm; }\n          .cargo-driver-info div { display: flex; align-items: flex-end; gap: .8mm; border-bottom: .25mm dashed #4b5563; min-height: 3.8mm; padding-bottom: .3mm; margin-bottom: .4mm; }\n          .cargo-driver-info .dline { flex: 1; border-bottom: .3mm dotted #374151; display: inline-block; }\n          .cargo-driver-info .dline.short { flex: 0 0 13mm; }\n          .cargo-security-wrap { display: flex; border-bottom: .35mm solid #111827; min-height: 9mm; }\n          .cargo-security-main { flex: 1; border-right: .35mm solid #111827; }\n          .cargo-security-top { padding: .6mm 1.2mm; border-bottom: .25mm dashed #4b5563; min-height: 4mm; }\n          .cargo-security-bot { padding: .6mm 1.2mm; min-height: 4mm; }\n          .cargo-security-inspector { width: 28mm; padding: .6mm 1mm; }\n          .cargo-route-checks { vertical-align: middle !important; }\n          .cargo-footer { margin-top: .8mm; font-size: 5.6pt; }\n          .cargo-footer-note { text-align: center; margin-bottom: .5mm; font-size: 6pt; }\n          .cargo-footer-bottom { display: flex; justify-content: space-between; }\n        </style>\n      </head>\n      <body>${content}</body>\n    </html>`);
+    doc.write(`<!doctype html>\n    <html lang="th">\n      <head>\n        <meta charset="utf-8">\n        <title>${safeHtml(fileTitle)}</title>\n        <style>\n          @page { size: A4 portrait; margin: 0; }\n          * { box-sizing: border-box; }\n          html, body { margin: 0; padding: 0; background: #fff; color: #111827; font-family: Arial, "Kanit", sans-serif; font-size: 7.6pt; line-height: 1.12; }\n          .cargo-pickup-a4 { width: 210mm; height: 297mm; margin: 0 auto; padding: 5.5mm 6.5mm; border: 0; background: #fffef9; overflow: hidden; page-break-inside: avoid; }\n          .cargo-letterhead { display: grid; grid-template-columns: 1fr auto; gap: 8mm; align-items: start; min-height: 15mm; }\n          .cargo-company-block strong, .cargo-company-block small { display: block; }\n          .cargo-company-block strong { font-size: 8.2pt; font-weight: 600; }\n          .cargo-company-block small { font-size: 5.7pt; line-height: 1.08; }\n          .cargo-logo-text { font-size: 18pt; margin-top: 1mm; }\n          .cargo-title { margin: 0 0 1.2mm; text-align: center; font-size: 9.3pt; text-decoration: underline; font-weight: 600; }\n          .cargo-pickup-a4 span, .cargo-pickup-a4 em { color: #374151; font-size: 6.2pt; font-style: normal; }\n          .cargo-pickup-a4 b, .cargo-pickup-a4 strong { font-weight: 600; }\n          .cargo-form-box { border: .35mm solid #111827; border-bottom: none; }\n          .cargo-st { width: 100%; border-collapse: collapse; table-layout: fixed; }\n          .cargo-st td { border-right: .35mm solid #111827; border-bottom: .35mm solid #111827; padding: .8mm 1.2mm; vertical-align: top; }\n          .cargo-st td:last-child { border-right: none; }\n          .cargo-dt { width: 100%; border-collapse: collapse; table-layout: fixed; }\n          .cargo-dt td { border-right: .3mm dashed #4b5563; border-bottom: .3mm dashed #4b5563; padding: .7mm 1.2mm; vertical-align: top; }\n          .cargo-dt td:last-child { border-right: none; }\n          .cargo-dt tr:last-child td { border-bottom: .35mm solid #111827; }\n          .cargo-top-table td { height: 9.5mm; }\n          .cargo-house-top td { height: 8mm; }\n          .cargo-sign-table td { height: 8mm; }\n          .cargo-house-bottom td { height: 6.5mm; }\n          .cargo-chk { display: inline-grid; place-items: center; width: 2.5mm; height: 2.5mm; border: .3mm solid #111827; font-size: 5.5pt; line-height: 1; vertical-align: -.4mm; margin-right: .4mm; }\n          .cargo-receive-label { margin-bottom: .5mm; }\n          .cargo-receive-checks { display: flex; gap: 3.5mm; margin-top: .4mm; align-items: center; }\n          .cargo-receive-checks label { display: flex; align-items: center; gap: .4mm; margin: 0; }\n          .cargo-remarks-table td { padding: .7mm 1mm; }\n          .cargo-remarks-label { vertical-align: top !important; white-space: nowrap; font-weight: 500; }\n          .cargo-remarks-table label { display: block; margin-bottom: .8mm; line-height: 1.1; }\n          .cargo-th-indent { margin-left: 3.5mm; }\n          .cargo-line-fill { display: inline-block; width: 65mm; border-bottom: .25mm solid #111827; vertical-align: bottom; }\n          .cargo-driver-info { padding: .7mm 1.2mm; border-bottom: .35mm solid #111827; min-height: 9mm; }\n          .cargo-driver-info strong { display: block; margin-bottom: .5mm; }\n          .cargo-driver-info div { display: flex; align-items: flex-end; gap: .8mm; border-bottom: .25mm dashed #4b5563; min-height: 3.8mm; padding-bottom: .3mm; margin-bottom: .4mm; }\n          .cargo-driver-info .dline { flex: 1; border-bottom: .3mm dotted #374151; display: inline-block; }\n          .cargo-driver-info .dline.short { flex: 0 0 13mm; }\n          .cargo-security-wrap { display: flex; border-bottom: .35mm solid #111827; min-height: 9mm; }\n          .cargo-security-main { flex: 1; border-right: .35mm solid #111827; }\n          .cargo-security-top { padding: .6mm 1.2mm; border-bottom: .25mm dashed #4b5563; min-height: 4mm; }\n          .cargo-security-bot { padding: .6mm 1.2mm; min-height: 4mm; }\n          .cargo-security-inspector { width: 28mm; padding: .6mm 1mm; }\n          .cargo-route-checks { vertical-align: middle !important; }\n          .cargo-footer { margin-top: .8mm; font-size: 5.6pt; }\n          .cargo-footer-note { text-align: center; margin-bottom: .5mm; font-size: 6pt; }\n          .cargo-footer-bottom { display: flex; justify-content: space-between; }\n        </style>\n      </head>\n      <body>${content}</body>\n    </html>`);
     doc.close();
     window.setTimeout(() => {
         frame.contentWindow.focus();
-        frame.contentWindow.print();
+        withPrintTitle(fileTitle, () => frame.contentWindow.print());
         window.setTimeout(() => frame.remove(), 1e3);
     }, 200);
 }
 
-function printMultipleCargoForms(htmlArray) {
+function printMultipleCargoForms(htmlArray, houses = []) {
     if (!htmlArray?.length) return;
+    const fileTitle = printFileTitle("Cargo", houses);
     const frame = document.createElement("iframe");
     frame.title = "Cargo Pickup Form Print";
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
@@ -2048,11 +2070,11 @@ function printMultipleCargoForms(htmlArray) {
     const doc = frame.contentWindow.document;
     const css = `@page{size:A4 portrait;margin:0;}*{box-sizing:border-box;}html,body{margin:0;padding:0;background:#fff;color:#111827;font-family:Arial,"Kanit",sans-serif;font-size:7.6pt;line-height:1.12;}.cargo-pickup-a4{width:210mm;height:297mm;margin:0 auto;padding:5.5mm 6.5mm;border:0;background:#fffef9;overflow:hidden;page-break-after:always;}.cargo-pickup-a4:last-child{page-break-after:auto;}.cargo-letterhead{display:grid;grid-template-columns:1fr auto;gap:8mm;align-items:start;min-height:15mm;}.cargo-company-block strong,.cargo-company-block small{display:block;}.cargo-company-block strong{font-size:8.2pt;font-weight:600;}.cargo-company-block small{font-size:5.7pt;line-height:1.08;}.cargo-logo-text{font-size:18pt;margin-top:1mm;}.cargo-title{margin:0 0 1.2mm;text-align:center;font-size:9.3pt;text-decoration:underline;font-weight:600;}.cargo-pickup-a4 span,.cargo-pickup-a4 em{color:#374151;font-size:6.2pt;font-style:normal;}.cargo-pickup-a4 b,.cargo-pickup-a4 strong{font-weight:600;}.cargo-form-box{border:.35mm solid #111827;border-bottom:none;}.cargo-st{width:100%;border-collapse:collapse;table-layout:fixed;}.cargo-st td{border-right:.35mm solid #111827;border-bottom:.35mm solid #111827;padding:.8mm 1.2mm;vertical-align:top;}.cargo-st td:last-child{border-right:none;}.cargo-dt{width:100%;border-collapse:collapse;table-layout:fixed;}.cargo-dt td{border-right:.3mm dashed #4b5563;border-bottom:.3mm dashed #4b5563;padding:.7mm 1.2mm;vertical-align:top;}.cargo-dt td:last-child{border-right:none;}.cargo-dt tr:last-child td{border-bottom:.35mm solid #111827;}.cargo-top-table td{height:9.5mm;}.cargo-house-top td{height:8mm;}.cargo-sign-table td{height:8mm;}.cargo-house-bottom td{height:6.5mm;}.cargo-chk{display:inline-grid;place-items:center;width:2.5mm;height:2.5mm;border:.3mm solid #111827;font-size:5.5pt;line-height:1;vertical-align:-.4mm;margin-right:.4mm;}.cargo-receive-label{margin-bottom:.5mm;}.cargo-receive-checks{display:flex;gap:3.5mm;margin-top:.4mm;align-items:center;}.cargo-receive-checks label{display:flex;align-items:center;gap:.4mm;margin:0;}.cargo-remarks-table td{padding:.7mm 1mm;}.cargo-remarks-label{vertical-align:top!important;white-space:nowrap;font-weight:500;}.cargo-remarks-table label{display:block;margin-bottom:.8mm;line-height:1.1;}.cargo-th-indent{margin-left:3.5mm;}.cargo-line-fill{display:inline-block;width:65mm;border-bottom:.25mm solid #111827;vertical-align:bottom;}.cargo-driver-info{padding:.7mm 1.2mm;border-bottom:.35mm solid #111827;min-height:9mm;}.cargo-driver-info strong{display:block;margin-bottom:.5mm;}.cargo-driver-info div{display:flex;align-items:flex-end;gap:.8mm;border-bottom:.25mm dashed #4b5563;min-height:3.8mm;padding-bottom:.3mm;margin-bottom:.4mm;}.cargo-driver-info .dline{flex:1;border-bottom:.3mm dotted #374151;display:inline-block;}.cargo-driver-info .dline.short{flex:0 0 13mm;}.cargo-security-wrap{display:flex;border-bottom:.35mm solid #111827;min-height:9mm;}.cargo-security-main{flex:1;border-right:.35mm solid #111827;}.cargo-security-top{padding:.6mm 1.2mm;border-bottom:.25mm dashed #4b5563;min-height:4mm;}.cargo-security-bot{padding:.6mm 1.2mm;min-height:4mm;}.cargo-security-inspector{width:28mm;padding:.6mm 1mm;}.cargo-route-checks{vertical-align:middle!important;}.cargo-footer{margin-top:.8mm;font-size:5.6pt;}.cargo-footer-note{text-align:center;margin-bottom:.5mm;font-size:6pt;}.cargo-footer-bottom{display:flex;justify-content:space-between;}`;
     doc.open();
-    doc.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>Cargo Pickup Forms</title><style>${css}</style></head><body>${htmlArray.join("")}</body></html>`);
+    doc.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>${safeHtml(fileTitle)}</title><style>${css}</style></head><body>${htmlArray.join("")}</body></html>`);
     doc.close();
     window.setTimeout(() => {
         frame.contentWindow.focus();
-        frame.contentWindow.print();
+        withPrintTitle(fileTitle, () => frame.contentWindow.print());
         window.setTimeout(() => frame.remove(), 1e3);
     }, 200);
 }
@@ -2104,7 +2126,7 @@ function renderTransferPreview() {
     if (preview) preview.innerHTML = transferSheetHtml();
 }
 
-function openCtfPrint(html) {
+function openCtfPrint(html, title = "") {
     const ticket=crypto.randomUUID();
     for(let i=sessionStorage.length-1;i>=0;i--) {
         const key=sessionStorage.key(i);
@@ -2112,7 +2134,7 @@ function openCtfPrint(html) {
             try { if(Date.now()-JSON.parse(sessionStorage.getItem(key)).at>1800000)sessionStorage.removeItem(key); } catch { sessionStorage.removeItem(key); }
         }
     }
-    sessionStorage.setItem("scdCtfPrint-"+ticket,JSON.stringify({at:Date.now(),html}));
+    sessionStorage.setItem("scdCtfPrint-"+ticket,JSON.stringify({at:Date.now(),html,title}));
     const win=window.open("cargo-transfer-print.html?ticket="+ticket,"_blank");
     if(!win)toast("กรุณาอนุญาตหน้าต่างใหม่เพื่อเปิดหน้าพิมพ์", "error");
 }
@@ -4582,7 +4604,7 @@ async function groupWizardNextOrIssue() {
         : saved.driverId === page.driver.id && (saved.vehiclePlate || "") === (page.driver.vehiclePlate || "")))))) throw new Error("คนขับหรือทะเบียนในผลบันทึกไม่ตรง Preview กรุณาโหลดข้อมูลตรวจสอบ");
     if (data.dashboard) state.dashboard = data.dashboard;
     state.selectedManualHouses = state.selectedManualHouses.filter(house => !createdJobs.some(job => job.houseNumber === house));
-    printMultipleCargoForms(forms);
+    printMultipleCargoForms(forms, createdJobs.map(job => job.houseNumber));
     closeGroupWizard();
     renderAll();
     state.selectedHistoryHouse = createdJobs[0]?.houseNumber || jobs[0]?.houseNumber || "";
@@ -5095,7 +5117,7 @@ function printCargoTransferForm() {
         rows: rows,
         jobs: jobs
     })}\n<div class="no-print" style="text-align:center;margin-top:20px">\n  <button onclick="window.print()" style="padding:12px 32px;background:#0f766e;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;margin-right:12px">พิมพ์</button>\n  <button onclick="window.close()" style="padding:12px 24px;background:#64748b;color:#fff;border:none;border-radius:8px;font-size:15px;cursor:pointer">ปิด</button>\n</div></body></html>`;
-    openCtfPrint(html);
+    openCtfPrint(html, printFileTitle("CTF", rows.map(r => r.houseNumber)));
 }
 
 let lpCurrentPlan = null;
@@ -11495,7 +11517,7 @@ function bindEvents() {
             const preview = $("#groupCargoPreview");
             if (!preview?.innerHTML) return;
             const win = window.open("", "_blank", "width=820,height=900");
-            win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Cargo Pickup Form</title>\n        <link rel="stylesheet" href="/styles.css">\n        <style>@media print{.no-print{display:none!important}}</style></head>\n        <body>${preview.innerHTML}\n        <div class="no-print" style="text-align:center;margin-top:20px">\n          <button onclick="window.print()" style="padding:12px 32px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;margin-right:12px">พิมพ์</button>\n          <button onclick="window.close()" style="padding:12px 24px;background:#64748b;color:#fff;border:none;border-radius:8px;font-size:15px;cursor:pointer">ปิด</button>\n        </div></body></html>`);
+            win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${safeHtml(printFileTitle("Cargo", jobs.map(j => j.houseNumber)))}</title>\n        <link rel="stylesheet" href="/styles.css">\n        <style>@media print{.no-print{display:none!important}}</style></head>\n        <body>${preview.innerHTML}\n        <div class="no-print" style="text-align:center;margin-top:20px">\n          <button onclick="window.print()" style="padding:12px 32px;background:#2563eb;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;margin-right:12px">พิมพ์</button>\n          <button onclick="window.close()" style="padding:12px 24px;background:#64748b;color:#fff;border:none;border-radius:8px;font-size:15px;cursor:pointer">ปิด</button>\n        </div></body></html>`);
             win.document.close();
             return;
         }
@@ -11517,7 +11539,7 @@ function bindEvents() {
             })),
             jobs: allJobs
         })}\n<div class="no-print" style="text-align:center;margin-top:20px">\n  <button onclick="window.print()" style="padding:12px 32px;background:#0f766e;color:#fff;border:none;border-radius:8px;font-size:16px;font-weight:700;cursor:pointer;margin-right:12px">พิมพ์</button>\n  <button onclick="window.close()" style="padding:12px 24px;background:#64748b;color:#fff;border:none;border-radius:8px;font-size:15px;cursor:pointer">ปิด</button>\n</div></body></html>`;
-        openCtfPrint(html);
+        openCtfPrint(html, printFileTitle("CTF", jobs.map(j => j.houseNumber)));
     });
     $("#alertList")?.addEventListener("click", event => {
         const card = event.target.closest("[data-alert-id]");
