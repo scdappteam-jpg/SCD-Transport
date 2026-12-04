@@ -720,3 +720,18 @@ input.has-error,select.has-error,textarea.has-error{border-color:#E0A6A0!importa
 #terminalPanel [hidden], .ops-main-card[hidden], [data-role-panel][hidden] { display: none !important; }
 
 .ops-confirm-dialog{border:1px solid #d3e3ed;border-radius:20px;padding:28px;color:#18334c;font:16px/1.7 Tahoma,sans-serif;width:min(540px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;box-shadow:0 20px 80px #102e5033}.ops-confirm-dialog::backdrop{background:#102a4a88;backdrop-filter:blur(3px)}.ops-confirm-dialog h2{margin:0 0 14px;font-size:23px}.ops-confirm-dialog p{white-space:pre-wrap;overflow-wrap:anywhere}.ops-confirm-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}.ops-confirm-actions button{font:inherit;min-height:46px;padding:10px 22px;border:1px solid #c6d8e5;border-radius:10px;background:#fff;color:#234761;cursor:pointer}.ops-confirm-actions button:last-child{background:#145a94;color:#fff;border-color:#145a94}.ops-confirm-actions button:focus-visible{outline:3px solid #60b9e6;outline-offset:2px}
+
+/* เปิดให้พนักงานเข้าใช้ (Admin) */
+.staff-access-panel{margin-top:14px;padding:14px;border:1px solid var(--line,#e2e8f0);border-radius:12px;display:grid;gap:10px}
+.staff-access-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.staff-access-head h3{margin:0 0 4px;font-size:15px}
+.staff-access-head p{margin:0;color:var(--muted,#64748b);font-size:13px}
+.staff-access-toggle{display:flex;gap:8px;align-items:center;font-weight:600;white-space:nowrap}
+.staff-pin-list{max-height:360px;overflow:auto;border:1px solid var(--line,#e2e8f0);border-radius:8px}
+.staff-pin-list table{width:100%}
+/* พนักงานช่วงเห็นเฉพาะ HR: ซ่อนทางลัดงานบนแถบด้านบน */
+body.hr-only .top-actions .search-box,
+body.hr-only #globalScanBtn,
+body.hr-only .top-links [data-view="operations-control"],
+body.hr-only .top-links a[href="/cargo-import"] { display: none !important; }
+[data-hr-manager][hidden], [data-hr-attendance][hidden] { display: none !important; }

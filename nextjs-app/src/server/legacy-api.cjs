@@ -67,6 +67,7 @@ const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
+const staffAccess = require("./staff-access.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
@@ -3894,7 +3895,7 @@ async function handleApi(req, res, pathname) {
             try { await scheduleAuthSessionPersist(db.authSessions); }
             catch (_) { return sendJson(res, 503, {error: "บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่", code: "SESSION_SAVE_FAILED"}); }
         } else writeDb(db);
-        return sendJson(res, 200, { ok: true, token, expiresInSeconds: 43200, user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
+        return sendJson(res, 200, { ok: true, token, expiresInSeconds: 43200, user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
     }
     if (req.method === "POST" && pathname === "/api/auth/device/login") {
         const payload = await parseBody(req);
@@ -3908,7 +3909,7 @@ async function handleApi(req, res, pathname) {
                 try{await Promise.all([dbPersistPromise,scheduleAuthSessionPersist(db.authSessions)]);}
                 catch(error){return sendJson(res,503,{error:'บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณากดลองอีกครั้ง',code:'DEVICE_SESSION_SAVE_FAILED'});}
             }
-            return sendJson(res,200,{ok:true,token,expiresInSeconds:43200,user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
+            return sendJson(res,200,{ok:true,token,expiresInSeconds:43200,user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
         }catch(error){writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
@@ -3939,7 +3940,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/auth/me") {
         const actor=sessionUser(db,req);
         if(!actor)return sendJson(res,401,{error:"กรุณาเข้าสู่ระบบใหม่"});
-        return sendJson(res,200,{user:{id:actor.id,code:actor.code,name:actor.name,role:actor.role,mustChangePassword:actor.mustChangePassword===true,mustChangePin:actor.mustChangePin===true}});
+        return sendJson(res,200,{user:{id:actor.id,code:actor.code,name:actor.name,role:actor.role,hrOnly:staffAccess.isLimited(db,actor),mustChangePassword:actor.mustChangePassword===true,mustChangePin:actor.mustChangePin===true}});
     }
     if (req.method === "GET" && pathname === "/api/attendance/device-change/requests") {
         try { return sendJson(res,200,{requests:attendanceDeviceAuth.listRequests(db,sessionUser(db,req))}); }
@@ -3973,6 +3974,37 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code });
         }
     }
+    if (req.method === "GET" && pathname === "/api/admin/staff-access") {
+        try {
+            const result = staffAccess.preview(db, { actor: sessionUser(db, req), hasCredential: user => Boolean(passwordHashForUser(user)) });
+            return sendJson(res, 200, { ...result, mode: staffAccess.status(db) });
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
+    }
+    if (req.method === "POST" && pathname === "/api/admin/staff-access/mode") {
+        const payload = await parseBody(req);
+        try {
+            const mode = staffAccess.setMode(db, { actor: sessionUser(db, req), hrOnly: payload.hrOnly, at: nowIso() });
+            writeDb(db);
+            if (supabaseEnabled()) { dbCache = db; await dbPersistPromise; }
+            return sendJson(res, 200, { ok: true, mode });
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
+    }
+    if (req.method === "POST" && pathname === "/api/admin/users/issue-pins") {
+        const payload = await parseBody(req);
+        try {
+            const actor = sessionUser(db, req);
+            const items = staffAccess.prepareIssue(db, { actor, userIds: payload.userIds, hasCredential: user => Boolean(passwordHashForUser(user)) });
+            // Accounts signed in through Supabase Auth must get the same PIN there, or the old one would keep working.
+            for (const item of items) await updateSupabaseAuthPassword(item.user, item.pin);
+            const result = staffAccess.applyIssue(db, { actor, items, at: nowIso() });
+            writeDb(db);
+            if (supabaseEnabled()) {
+                dbCache = db;
+                await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
+            }
+            return sendJson(res, 200, result);
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
+    }
     const restrictedViewer = sessionUser(db, req);
     if (restrictedViewer?.initialCredentialRequired === true && pathname !== "/api/auth/change-password") {
         return sendJson(res,428,{error:"กรุณาตั้ง PIN ใหม่ก่อนใช้งาน",code:"PASSWORD_CHANGE_REQUIRED"});
@@ -3984,6 +4016,9 @@ async function handleApi(req, res, pathname) {
     ]);
     if (restrictedViewer?.role === peopleViewer.VIEWER_ROLE && !peopleViewerPaths.has(pathname)) {
         return sendJson(res, 403, { error: "บัญชีนี้ใช้ได้เฉพาะทะเบียนบุคลากร" });
+    }
+    if (staffAccess.isLimited(db, restrictedViewer) && !staffAccess.allows(pathname)) {
+        return sendJson(res, 403, { error: "ช่วงนี้บัญชีพนักงานใช้ได้เฉพาะเมนู HR", code: "HR_ONLY" });
     }
     const peopleViewerAttendancePaths = new Set([
         "/api/mobile/bootstrap", "/api/attendance/today", "/api/attendance/location-status", "/api/attendance/all",
@@ -4284,6 +4319,12 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/mobile/bootstrap") {
         const viewer = sessionUser(db, req);
         if (!viewer) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบใหม่" });
+        if (staffAccess.isLimited(db, viewer)) return sendJson(res, 200, {
+            users: staffAccess.visibleUsers(db, viewer).map(publicUser),
+            meetingSafety: {enabled:false,geofencingEnabled:false},
+            hrOnly: true,
+            dashboard: buildMobileDashboard(db, { ...viewer, role: "Employee" })
+        });
         return sendJson(res, 200, {
             users: viewer.role === peopleViewer.VIEWER_ROLE ? publicUsers(db).filter(user => user.id === viewer.id) : publicUsers(db),
             meetingSafety: db.meetingSafety || {enabled:false,geofencingEnabled:false},
@@ -4314,6 +4355,13 @@ async function handleApi(req, res, pathname) {
             writeDb(db);
             return sendJson(res, 200, { ok: true, affected: plan.jobs.map(job => job.houseNumber), recordedAt: plan.event.at });
         } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+    }
+    if (req.method === "GET" && pathname === "/api/bootstrap" && staffAccess.isLimited(db, sessionUser(db, req))) {
+        // Own HR only: no jobs, customers, billing or other staff records.
+        const viewer = sessionUser(db, req);
+        const users = staffAccess.visibleUsers(db, viewer);
+        const empty = { users, hr: db.hr, jobs: [], billing: [], loadPlans: [], locations: [], activityLogs: [], attachments: [], importChanges: [], importHistory: [], alerts: [], customers: [] };
+        return sendJson(res, 200, { users: users.map(publicUser), customers: [], hrOnly: true, dashboard: buildDashboard(empty) });
     }
     if (req.method === "GET" && pathname === "/api/bootstrap") {
         if ((db.importInbox || []).length && importSchedule.config(db).mode !== "immediate" && importSchedule.isDue(db, nowIso())) {

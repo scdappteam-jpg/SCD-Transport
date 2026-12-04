@@ -335,6 +335,7 @@ async function recoverCompletedRequest(path, payload) {
     } else if (!expectedStatuses.includes(job.status)) return null;
     if (path === "/api/inbound/close" && !InboundReceipts.closeConfirmed(job, payload)) return null;
     state.meetingSafety = data.meetingSafety || {enabled:false};
+    state.hrOnly = data.hrOnly === true;
     state.dashboard = data.dashboard;
     state.users = data.users || state.users;
     return job;
@@ -458,6 +459,7 @@ async function refresh() {
         toast("Demo mode: แสดงข้อมูลงานตัวอย่าง 10 งาน");
     }
     state.meetingSafety = data.meetingSafety || {enabled:false};
+    state.hrOnly = data.hrOnly === true;
     state.dashboard = data.dashboard;
     state.users = data.users || [];
     const signedInUser = state.users.find(user => user.id === state.currentUserId);
@@ -561,6 +563,8 @@ function cycleMobileFontScale() {
 }
 
 function allowedMobileTabs(role) {
+    // Staff self-service period: only own attendance until work menus open.
+    if (typeof state !== "undefined" && state.hrOnly) return [ "attendance" ];
     if (role === "People_Viewer") return [ "attendance" ];
     if ([ "Tagging_Staff", "QA_Inspector" ].includes(role)) return [ "quality", "attendance" ];
     if ([ "CS", "Employee", "Console_Office" ].includes(role)) return [ "attendance" ];
