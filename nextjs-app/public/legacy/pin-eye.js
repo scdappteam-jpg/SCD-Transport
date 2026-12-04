@@ -15,6 +15,8 @@
   function attach(input) {
     if (input.dataset.pinEye) return;
     input.dataset.pinEye = '1';
+    // A box that already has its own show/hide button (web login) keeps just that one.
+    if (input.id && document.querySelector('[data-password-toggle="' + input.id + '"]')) return;
     var wrap = document.createElement('span');
     wrap.className = 'pin-eye-wrap';
     input.parentNode.insertBefore(wrap, input);
