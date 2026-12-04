@@ -10,7 +10,7 @@
             const response=await fetch('/api/outbound/transfer-form/pdf',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({houses})});
             if(!response.ok){const error=await response.json();throw new Error(error.error||'ดาวน์โหลด PDF ไม่สำเร็จ');}
             const url=URL.createObjectURL(await response.blob()),a=document.createElement('a');
-            a.href=url;a.download='Cargo-Transfer-'+houses[0]+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+            a.href=url;a.download=(document.title.startsWith('CTF_')?document.title:'Cargo-Transfer-'+houses[0])+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
             status.textContent='ดาวน์โหลด PDF แล้ว · A4 แนวตั้ง · กรุณาตรวจข้อมูลและช่องลงชื่อก่อนใช้';
         } catch(error){status.textContent=error.message;} finally{pdfButton.disabled=false;}
     });
@@ -23,6 +23,8 @@
             const parsed=new DOMParser().parseFromString(cached.html,'text/html');
             parsed.querySelectorAll('script,.no-print').forEach(node=>node.remove());
             target.replaceChildren(...parsed.head.querySelectorAll('style'),...parsed.body.childNodes);
+            // Save-as-PDF and the PDF download are named by House and Master (set by the page that opened this one).
+            if(/^CTF_[A-Za-z0-9+_-]+$/.test(cached.title||''))document.title=cached.title;
         } else {
             const house=(query.get('house')||'').trim();
             if(!house)throw new Error('กรุณาเลือก House จากหน้าเปิดใบขาออก');
@@ -36,6 +38,9 @@
             const houses=job.cargoTransferDocument?.rows?.map(row=>row.houseNumber)||job.cargoTransferGroup||[house];
             if(houses.some(h=>!jobs.some(job=>job.houseNumber===h)))throw new Error('ดึงรายการไม่ครบใบ กรุณาตรวจสิทธิ์ก่อนพิมพ์');
             target.innerHTML=CargoTransferDocument.render({rows:houses.map(houseNumber=>({houseNumber})),jobs});
+            const masters=[...new Set(houses.map(h=>jobs.find(j=>j.houseNumber===h)?.mawbNumber).filter(Boolean))];
+            const part=list=>list.length>1?list[0]+'+'+(list.length-1):(list[0]||'');
+            document.title=['CTF',part(houses),part(masters)].filter(Boolean).join('_').replace(/[\\/:*?"<>|\s]+/g,'-');
         }
         await document.fonts.ready;
         if(!target.querySelector('.ctf-sheet'))throw new Error('ไม่มีรายการ Cargo Transfer ให้พิมพ์');
