@@ -1266,3 +1266,35 @@ body.attendance-entry .att-entry-switch button{flex:1;min-height:48px;border:0;b
 body.attendance-entry .att-entry-switch button.active{background:#1e40af;color:#fff}
 body.attendance-entry main{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
 body.attendance-entry[data-mnav="hr"] #tab-attendance{display:none!important}
+
+/* ข้อมูลของฉัน */
+body.attendance-entry[data-mnav="profile"] #tab-attendance{display:none!important}
+body.attendance-entry .att-entry-switch button{font-size:15px;padding:0 4px}
+body.attendance-entry #mnav-profile{padding-bottom:90px}
+.mi-card{padding:16px}
+.mi-head{display:flex;gap:14px;align-items:center;margin-bottom:8px}
+.mi-head strong{display:block;font-size:18px}
+.mi-head span{display:block;color:#475569;font-size:14px}
+.mi-photo{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:0 0 72px;background:#e2e8f0}
+.mi-initials{display:flex;align-items:center;justify-content:center;font-weight:700;font-size:22px;color:#1e40af}
+.mi-section{border-top:1px solid #e2e8f0;padding-top:12px;margin-top:12px}
+.mi-section h3{margin:0 0 8px;font-size:16px;color:#1e3a8a}
+.mi-section h3 small{font-weight:400;color:#64748b;font-size:12px}
+.mi-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:15px}
+.mi-row>span{color:#64748b;flex:0 0 auto}
+.mi-row>b{text-align:right;font-weight:600;word-break:break-word}
+.mi-row.mi-empty{flex-direction:column;gap:4px}
+.mi-row.mi-empty em{font-style:normal;color:#b45309;font-size:12px}
+.mi-row.mi-empty input,.mi-row.mi-empty textarea,#miReportForm textarea{width:100%;font-size:16px;padding:10px;border:1px solid #cbd5e1;border-radius:10px;box-sizing:border-box}
+.mi-none{color:#94a3b8;font-style:normal;font-weight:400}
+.mi-hint{color:#64748b;font-size:13px;margin:6px 0}
+.mi-note{background:#fef3c7;color:#92400e;border-radius:10px;padding:10px 12px;font-size:14px}
+.mi-salary[data-hidden="1"] .mi-secret{filter:blur(6px);user-select:none}
+.mi-link{background:none!important;border:0!important;color:#1d4ed8!important;padding:4px 0!important;min-height:0!important;width:auto!important;font-weight:600;text-decoration:underline}
+.mi-actions{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.mi-actions button{min-height:44px;border-radius:10px;border:1px solid #fca5a5;background:#fff;color:#b91c1c;font-weight:600}
+.mi-reports{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.mi-report{font-size:14px;padding:8px 10px;border-radius:10px;background:#f1f5f9}
+.mi-report.open{background:#fff7ed}
+.mi-report.resolved{background:#f0fdf4}
+.mi-report small{display:block;color:#64748b;margin-top:2px}

@@ -21,6 +21,8 @@ const ALLOWED_PATHS = new Set([
     '/api/hr/bootstrap', '/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction', '/api/hr/request-action', '/api/hr/attendance-history',
     // Supervisors compare their team's check-in selfies (scoped by hr-security.canLead).
     '/api/hr/attendance-photos', '/api/hr/attendance-photos/review',
+    // Own record: read, fill empty contact fields, report a wrong value.
+    '/api/hr/my-profile', '/api/hr/my-profile/fill', '/api/hr/my-profile/report',
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',
     '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop',
     '/api/attendance/device-change/requests', '/api/attendance/device-change/decide',
