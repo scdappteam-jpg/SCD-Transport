@@ -1,0 +1,449 @@
+'use strict';
+// Driver screen, one step at a time: check in, pick a job, drive, pick up, return to WH3, unload, check out.
+// It is a guide on top of the existing Pickup form: every step presses the same buttons and saves through
+// the same server steps, so data and rules are unchanged. Only the Driver role sees it.
+(function (root) {
+  var STEPS = [
+    { key: 'checkin', title: 'เช็คอินเข้างาน', hint: 'ถ่ายเซลฟี่และเปิด GPS ที่หน้าเช็คอิน เสร็จแล้วระบบพากลับมาหน้านี้เอง' },
+    { key: 'pick', title: 'เลือกงานวันนี้', hint: 'แตะงานที่จะไปรับ แล้วกด เริ่มงานนี้' },
+    { key: 'depart', title: 'ออกรถไปจุดรับ', hint: 'ตรวจจุดรับ แล้วกด เริ่มออกรถ ระบบบันทึกเวลาและ GPS' },
+    { key: 'arrive', title: 'ถึงจุดรับสินค้า', hint: 'ถึงหน้าคลังลูกค้าแล้ว กดปุ่มแล้วถ่ายรูปหน้าคลัง 1 รูป' },
+    { key: 'count', title: 'นับสินค้า', hint: 'ใส่จำนวนที่รับจริงและประเภทแพ็ค' },
+    { key: 'check', title: 'ตรวจสินค้า 10 ข้อ', hint: 'ติ๊กให้ครบทุกข้อ' },
+    { key: 'photos', title: 'ถ่ายรูปหลักฐาน', hint: 'ถ่ายให้ครบ 3 อย่าง: สินค้า, ใบ Cargo, ปิดประตูท้ายรถ' },
+    { key: 'sign', title: 'ลายเซ็น', hint: 'ใส่ชื่อและให้เซ็นในช่อง ทั้งผู้ตรวจและผู้รับของ' },
+    { key: 'confirm', title: 'ยืนยันรับสินค้า', hint: 'ตรวจสรุปด้านล่าง แล้วกดโหลดขึ้นรถ ต่อด้วยยืนยันรับ' },
+    { key: 'airport', title: 'ถึงสนามบิน', hint: 'ถ้าแวะสนามบิน กดแล้วถ่ายรูปจุดเข้าเขตสนามบิน ถ้าไม่แวะ กดข้าม', optional: true },
+    { key: 'wh3', title: 'ถึง WH3', hint: 'ถึงหน้าคลัง WH3 แล้ว กดแล้วถ่ายรูปรถ' },
+    { key: 'release', title: 'แนบใบตรวจปล่อย', hint: 'ได้ใบตรวจปล่อยแล้ว กดแล้วถ่ายรูปหรือแนบไฟล์' },
+    { key: 'dock', title: 'เข้าท่าลงสินค้า', hint: 'รอระบบเรียกช่อง แล้วกดในการ์ดทีละปุ่ม: เข้าท่า → เริ่มลง → ลงเสร็จ' },
+    { key: 'done', title: 'จบงาน', hint: 'ลงสินค้าเสร็จแล้ว มีงานต่อให้เลือกงานถัดไป หมดงานแล้วเช็คเอาท์' }
+  ];
+  var AT_PICKUP = ['count', 'check', 'photos', 'sign'];
+  var PICKED = ['PickedUp', 'ReturningWH3', 'AwaitingReleaseDocument', 'WaitingForDock'];
+
+  // Which step the driver is on, worked out from the saved job state plus what is filled in on this phone.
+  function stepFor(input) {
+    var jobs = input.jobs || [];
+    var local = input.local || {};
+    if (!input.checkedIn) return 'checkin';
+    if (!input.selection || !input.unlocked || !jobs.length) return 'pick';
+    var first = jobs[0];
+    var route = first.driverRouteStatus || '';
+    var status = first.status || '';
+    if (jobs.every(function (j) { return j.wh3UnloadCompletedAt; })) return 'done';
+    if (route === 'ReleasedForDock' || status === 'WaitingForDock') return 'dock';
+    if (route === 'ArrivedWH3' || status === 'AwaitingReleaseDocument') return 'release';
+    var allPicked = jobs.every(function (j) { return j.completedAt || PICKED.indexOf(j.status) >= 0; });
+    if (allPicked) {
+      var remaining = (input.round || []).filter(function (j) { return !j.completedAt && PICKED.indexOf(j.status) < 0; });
+      if (remaining.length) return 'pick';
+      var atAirport = jobs.every(function (j) { return j.arrivedAirportAt; });
+      if (route === 'ReturningWH3' && !atAirport && !local.airportSkipped) return 'airport';
+      return 'wh3';
+    }
+    if (route === 'EnRouteToPickup') return 'arrive';
+    if (route !== 'ArrivedAtPickup' && route !== 'Loading' && status !== 'ArrivedAtPickup' && status !== 'Loading') return 'depart';
+    for (var i = 0; i < AT_PICKUP.length; i++) if (!local[AT_PICKUP[i]]) return AT_PICKUP[i];
+    return 'confirm';
+  }
+
+  function started(jobs) {
+    return (jobs || []).some(function (j) { return j.driverRouteStatus || j.routeStartedAt || j.checkInAt || j.completedAt; });
+  }
+
+  function indexOf(key) {
+    for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i;
+    return 0;
+  }
+
+  var api = { STEPS: STEPS, stepFor: stepFor, indexOf: indexOf, started: started };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.DriverWizard = api;
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+  // ---------- screen ----------
+  var $ = function (id) { return document.getElementById(id); };
+  var built = false, current = '', pickSig = '', armed = true, dockTimer = 0, chosen = '';
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var user = function () { try { return currentUser(); } catch (e) { return null; } };
+  var isDriver = function () { var u = user(); return Boolean(u && u.role === 'Driver'); };
+  var selection = function () { return ($('driverJobSelect') || {}).value || ''; };
+  var selectedJobs = function () { try { return jobsFromSelection(); } catch (e) { return []; } };
+  var roundJobs = function () { try { return pickupRoundJobsForMobile(); } catch (e) { return []; } };
+  var storeKey = function () { return 'scdDriverWizard:' + ((user() || {}).id || '') + ':' + selection(); };
+  function flags() { try { return JSON.parse(sessionStorage.getItem(storeKey()) || '{}'); } catch (e) { return {}; } }
+  function setFlag(name, value) { var f = flags(); if (value) f[name] = true; else delete f[name]; try { sessionStorage.setItem(storeKey(), JSON.stringify(f)); } catch (e) {} render(); }
+
+  function checkedIn() {
+    try { var r = attState.currentRecord; return Boolean(r && !r.checkOutTime); } catch (e) { return false; }
+  }
+  function canvasInk(id) {
+    var c = $(id); if (!c || !c.getContext) return true;
+    try {
+      var px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, n = 0;
+      for (var i = 0; i < px.length; i += 4) if (px[i + 3] > 16 && Math.min(px[i], px[i + 1], px[i + 2]) < 240 && ++n >= 8) return true;
+      return false;
+    } catch (e) { return true; }
+  }
+  function hasFiles(id) { var el = $(id); return Boolean(el && el.files && el.files.length); }
+  function simulated() { try { return state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible(); } catch (e) { return false; } }
+  function photosReady() { return simulated() || (hasFiles('productImages') && hasFiles('cargoImages') && hasFiles('doorClosedImages')); }
+  function checksDone() { return document.querySelectorAll('.pickup-check').length > 0 && document.querySelectorAll('.pickup-check:checked').length === document.querySelectorAll('.pickup-check').length; }
+  function signReady() {
+    var names = ($('driverInspectorName') || {}).value && ($('driverReceiverName') || {}).value;
+    var ink = true; try { ink = hasPickupSignature(); } catch (e) {}
+    return Boolean(names && String(names).trim() && ink && canvasInk('receiverSignaturePad'));
+  }
+  // A step at the pickup point counts as done only while its inputs are still filled in (a reload empties photos).
+  function localState() {
+    var f = flags();
+    return {
+      count: f.count && String(($('driverPieceCount') || {}).value || '').trim() !== '',
+      check: f.check && checksDone(),
+      photos: f.photos && photosReady(),
+      sign: f.sign && signReady(),
+      airportSkipped: f.airportSkipped
+    };
+  }
+  function currentStep() {
+    var sel = selection(), unlocked = false;
+    var jobs = selectedJobs();
+    try {
+      unlocked = Boolean(sel && state.pickupUnlockedSelection === sel);
+      // A job already under way (after a reload or from the Home card) reopens where it was.
+      if (sel && !unlocked && started(jobs) && !flags().closed) { state.pickupUnlockedSelection = sel; unlocked = true; }
+    } catch (e) {}
+    return stepFor({ checkedIn: checkedIn(), selection: sel, unlocked: unlocked, jobs: jobs, round: roundJobs(), local: localState() });
+  }
+
+  var css = '' +
+    'body.dw-on #tab-pickup>:not(#dwRoot){display:none!important}' +
+    // On the driver's work screen only the steps show: no scan box, job summary or latest-job list above or below them.
+    'body.dw-on main>#smartScanCard,body.dw-on main>.hero-card,body.dw-on main>section.mobile-panel:not([id]){display:none!important}' +
+    '#dwRoot{padding:4px 0 24px}#dwRoot .dw-bar{display:flex;gap:3px;margin:2px 0 10px}#dwRoot .dw-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
+    '#dwRoot .dw-bar i.d{background:#16a34a}#dwRoot .dw-bar i.a{background:#0b4ea2}#dwRoot .dw-k{font-size:14px;color:#64748b}' +
+    '#dwRoot .dw-title{font-size:24px;margin:2px 0 4px;color:#0f172a}#dwRoot .dw-hint{margin:0 0 12px;color:#334155;font-size:15px;line-height:1.5}' +
+    '#dwRoot .dw-step{display:block}#dwRoot .dw-step[hidden]{display:none}' +
+    '#dwRoot .dw-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px}' +
+    '#dwRoot .dw-go:disabled{opacity:.5}#dwRoot .dw-why{margin:10px 0 0;color:#b45309;font-size:14px}' +
+    '#dwRoot .dw-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#dwRoot .dw-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
+    '#dwRoot .dw-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;text-align:left;width:100%;display:block;color:#0f172a}' +
+    '#dwRoot button.dw-card{font:inherit;font-size:15px;box-shadow:none}#dwRoot .dw-card.sel{border:2px solid #0b4ea2;background:#eef4fb}#dwRoot .dw-card.fin{opacity:.6}' +
+    '#dwRoot .dw-card b{font-size:17px}#dwRoot .dw-card small{display:block;color:#475569;margin-top:2px}' +
+    '#dwRoot .dw-links{display:flex;gap:8px;margin-top:10px}#dwRoot .dw-links a{flex:1;text-align:center;padding:12px;border-radius:12px;background:#eef4fb;color:#0b4ea2;font-weight:600;text-decoration:none}' +
+    '#dwRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#dwRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
+    '#dwRoot .dw-photo{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;margin:8px 0}#dwRoot .dw-photo>b{display:block;margin-bottom:6px}#dwRoot .dw-photo.ok>b::after{content:" ✓";color:#16a34a}' +
+    '#dwRoot .dw-sum{list-style:none;padding:0;margin:0}#dwRoot .dw-sum li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#dwRoot .dw-sum li span{color:#64748b}' +
+    '#dwRoot .dw-note{background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0}';
+
+  function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
+  // Move an existing control (and the camera box LivePhoto put after it) into a step. Its handlers come along.
+  function take(box, id, label) {
+    var node = typeof id === 'string' ? $(id) : id;
+    if (!node) return;
+    if (label) box.appendChild(el('label', { for: node.id || '' }, esc(label)));
+    var after = node.nextElementSibling;
+    box.appendChild(node);
+    if (after && after.classList && after.classList.contains('live-photo-box')) box.appendChild(after);
+  }
+
+  function build() {
+    var panel = $('tab-pickup');
+    if (!panel || built) return;
+    built = true;
+    var style = el('style', { id: 'dwStyle' }); style.textContent = css; document.head.appendChild(style);
+    var rootEl = el('div', { id: 'dwRoot' });
+    rootEl.innerHTML = '<div class="dw-bar" id="dwBar"></div><div class="dw-k" id="dwK"></div><h2 class="dw-title" id="dwTitle"></h2>' +
+      '<p class="dw-hint" id="dwHint"></p><div id="dwBody"></div><p class="dw-why" id="dwWhy" hidden></p>' +
+      '<button type="button" class="dw-go" id="dwGo"></button><div class="dw-sub"><button type="button" id="dwBack">← ย้อนกลับ</button><button type="button" id="dwSkip"></button></div>';
+    panel.insertBefore(rootEl, panel.firstChild);
+    var body = $('dwBody');
+    var step = function (key) { var s = el('div', { class: 'dw-step', 'data-step': key, hidden: '' }); body.appendChild(s); return s; };
+
+    step('checkin').innerHTML = '<div class="dw-card"><b>ยังไม่ได้เช็คอินเข้างาน</b><small>ต้องเช็คอินก่อนเริ่มงานทุกวัน</small></div>';
+
+    var pick = step('pick');
+    pick.appendChild(el('div', { id: 'dwPickNote', class: 'dw-note', hidden: '' }));
+    take(pick, 'driverPickupDate', 'วันที่รับสินค้า');
+    take(pick, 'driverJobSearch');
+    take(pick, 'driverJobSelect');
+    $('driverJobSelect').hidden = true;
+    pick.appendChild(el('div', { id: 'dwJobs' }));
+    take(pick, 'driverCsHandoff');
+    take(pick, 'driverFlowNotice');
+
+    var depart = step('depart');
+    depart.appendChild(el('div', { id: 'dwPlace' }));
+    var more = el('details', {}, '<summary>แก้ไขข้อมูลงาน / ทะเบียนรถ</summary>');
+    take(more, 'driverPickupCase', 'ประเภทงาน');
+    take(more, 'driverCustomerName', 'ลูกค้า');
+    take(more, 'driverVehiclePlate', 'ทะเบียนรถ');
+    take(more, 'driverStartPlace', 'สถานที่เริ่มต้น');
+    depart.appendChild(more);
+
+    var arrive = step('arrive');
+    arrive.appendChild(el('div', { id: 'dwArrivePlace' }));
+
+    var count = step('count');
+    take(count, 'driverGroupSummary');
+    take(count, 'driverPieceCount', 'จำนวนที่รับจริง (ชิ้น/กล่อง)');
+    take(count, 'driverSplitNotice');
+    var addBtn = $('addDriverPickupItem');
+    if (addBtn) take(count, addBtn.closest('.field-head'));
+    take(count, 'driverPickupItemRows');
+    take(count, 'pickupCountMismatch');
+    take(count, 'driverPackageType', 'ประเภทแพ็ค');
+
+    var check = step('check');
+    take(check, document.querySelector('#tab-pickup .checklist-card'));
+    take(check, 'driverStickerColor', 'สี Sticker (เฉพาะงานพิเศษ/WD)');
+    take(check, 'stickerNotice');
+    take(check, document.querySelector('#tab-pickup .route-note'));
+
+    var photos = step('photos');
+    [['productImages', '1. รูปสินค้า'], ['cargoImages', '2. รูปใบ Cargo ที่เซ็นแล้ว'], ['doorClosedImages', '3. รูปปิดประตูท้ายรถ']].forEach(function (p) {
+      var card = el('div', { class: 'dw-photo', 'data-photo': p[0] }, '<b>' + p[1] + '</b>');
+      take(card, p[0]);
+      photos.appendChild(card);
+    });
+    take(photos, 'simulatePickupEvidenceBtn');
+    take(photos, 'simulatePickupEvidenceHint');
+
+    var sign = step('sign');
+    take(sign, 'driverInspectorName', 'ชื่อผู้ตรวจสอบ');
+    take(sign, 'signaturePad', 'ลายเซ็นผู้ตรวจ');
+    take(sign, 'clearSignature');
+    take(sign, 'driverReceiverName', 'ชื่อผู้รับของ');
+    take(sign, 'receiverSignaturePad', 'ลายเซ็นผู้รับของ');
+    take(sign, 'clearReceiverSignature');
+    if ($('clearSignature')) $('clearSignature').textContent = 'ล้างลายเซ็นผู้ตรวจ';
+
+    var confirm = step('confirm');
+    confirm.appendChild(el('ul', { class: 'dw-sum', id: 'dwSummary' }));
+    // The real buttons stay in the page (hidden) so their checks and confirm sheets still run.
+    var keep = el('div', { hidden: '' });
+    ['loadCargoBtn', 'completePickupBtn', 'startPickupRouteBtn', 'checkInBtn', 'arriveAirportBtn', 'arriveWh3Btn', 'releaseDocumentBtn', 'openPickupWorkflowBtn', 'driverReturnActions'].forEach(function (id) { take(keep, id); });
+    confirm.appendChild(keep);
+
+    step('airport').appendChild(el('div', { id: 'dwRoundAirport' }));
+    step('wh3').appendChild(el('div', { id: 'dwRoundWh3' }));
+    step('release').innerHTML = '<div class="dw-card"><b>ถึง WH3 แล้ว</b><small>ระบบรอใบตรวจปล่อยของทุก House ในรอบรถนี้</small></div>';
+    var dock = step('dock');
+    take(dock, 'foDockCard');
+    dock.appendChild(el('div', { id: 'dwDockWait', class: 'dw-card' }, '<b>รอระบบเรียกช่องเทียบท่า</b><small>เมื่อได้ช่องแล้ว ปุ่มจะขึ้นในการ์ดนี้</small>'));
+    step('done').appendChild(el('div', { id: 'dwDone' }));
+
+    // KPI pause stays available while at the customer, folded away.
+    var pause = document.querySelector('#tab-pickup .pause-card');
+    if (pause) {
+      var pd = el('details', { id: 'dwPause' }, '<summary>ต้องรอที่จุดรับ? หยุดเวลา KPI</summary>');
+      pd.appendChild(pause);
+      rootEl.appendChild(pd);
+    }
+
+    // "Saved" pop-ups would need an extra tap on every step; the next step showing is the confirmation.
+    // Problems still open the pop-up.
+    var SAVED = ['ถึงจุดรับสินค้าแล้ว', 'โหลดสินค้าขึ้นรถแล้ว', 'รับสินค้าจุดนี้แล้ว', 'รับสินค้าครบทั้งรอบรถแล้ว', 'ถึงสนามบินแล้ว', 'ถึง WH3 แล้ว', 'ได้รับใบตรวจปล่อยครบแล้ว'];
+    if (typeof window.showMobileActionModal === 'function') {
+      var showModal = window.showMobileActionModal;
+      window.showMobileActionModal = function (title) {
+        if (SAVED.indexOf(title) >= 0 && document.body.classList.contains('dw-on')) { try { toast(title + ' ✓'); } catch (e) {} return; }
+        return showModal.apply(this, arguments);
+      };
+    }
+    $('dwGo').addEventListener('click', onGo);
+    $('dwBack').addEventListener('click', onBack);
+    $('dwSkip').addEventListener('click', onSkip);
+    document.body.classList.add('dw-on');
+  }
+
+  function job() { return selectedJobs()[0] || null; }
+  function placeCard(j) {
+    if (!j) return '';
+    var where = j.pickupLocation || j.pickupAddress || j.customerAddress || '';
+    var phone = j.pickupPhone || j.customerPhone || '';
+    var houses = selectedJobs().map(function (x) { return x.houseNumber; }).filter(Boolean);
+    var html = '<div class="dw-card"><b>' + esc(j.customerName || '-') + '</b>' +
+      '<small>' + esc(where || 'ไม่มีที่อยู่จุดรับในใบงาน') + '</small>' +
+      '<small>House: ' + esc(houses.join(', ')) + (j.pieceCount ? ' · ' + esc(j.pieceCount) + ' ชิ้น' : '') + '</small>';
+    var links = '';
+    if (where) links += '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where) + '" target="_blank" rel="noopener">นำทาง</a>';
+    if (phone) links += '<a href="tel:' + esc(String(phone).replace(/[^0-9+]/g, '')) + '">โทรหาลูกค้า</a>';
+    return html + (links ? '<div class="dw-links">' + links + '</div>' : '') + '</div>';
+  }
+
+  function renderJobs() {
+    var select = $('driverJobSelect'), box = $('dwJobs');
+    if (!select || !box) return;
+    var options = Array.prototype.filter.call(select.options, function (o) { return o.value && o.value !== 'manual'; });
+    var sig = options.map(function (o) { return o.value; }).join('|') + '#' + select.value;
+    if (sig === pickSig) return;
+    pickSig = sig;
+    if (!options.length) { box.innerHTML = '<div class="dw-card"><b>ยังไม่มีงานที่มอบหมาย</b><small>งานจะขึ้นเมื่อ CS ยืนยันและออกใบ Cargo แล้ว ลองเปลี่ยนวันที่หรือรอสักครู่</small></div>'; return; }
+    var rows = options.map(function (o) {
+      var js = []; try { js = jobsFromSelection(o.value); } catch (e) {}
+      var j = js[0] || {};
+      var fin = js.length && js.every(function (x) { try { return mobileJobCompleted(x); } catch (e) { return false; } });
+      return { o: o, j: j, n: js.length, fin: fin };
+    }).sort(function (a, b) { return a.fin - b.fin; });
+    box.innerHTML = rows.map(function (r) {
+      var title = r.n > 1 ? 'รับที่เดียวกัน ' + r.n + ' House' : esc(r.j.houseNumber || r.o.textContent);
+      return '<button type="button" class="dw-card' + (r.o.value === select.value ? ' sel' : '') + (r.fin ? ' fin' : '') + '" data-dw-job="' + esc(r.o.value) + '">' +
+        '<b>' + title + '</b><small>' + esc(r.j.customerName || '') + '</small>' +
+        '<small>' + esc(r.j.pickupLocation || r.j.pickupAddress || '') + (r.j.flightNo ? ' · เที่ยวบิน ' + esc(r.j.flightNo) : '') + '</small>' +
+        (r.fin ? '<small>เสร็จแล้ว</small>' : '') + '</button>';
+    }).join('');
+    box.querySelectorAll('[data-dw-job]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        select.value = b.getAttribute('data-dw-job');
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        pickSig = '';
+        render();
+      });
+    });
+  }
+
+  function summary() {
+    var items = [];
+    var j = job() || {};
+    var count = function (id) { var e = $(id); return e && e.files ? e.files.length : 0; };
+    items.push(['House', selectedJobs().map(function (x) { return x.houseNumber; }).join(', ')]);
+    items.push(['ลูกค้า', ($('driverCustomerName') || {}).value || j.customerName || '-']);
+    var pack = $('driverPackageType'), packText = pack && pack.selectedOptions && pack.selectedOptions[0] ? pack.selectedOptions[0].textContent : (pack && pack.value) || '';
+    items.push(['จำนวน', (($('driverPieceCount') || {}).value || '-') + (packText ? ' · ' + packText : '')]);
+    items.push(['ตรวจ 10 ข้อ', document.querySelectorAll('.pickup-check:checked').length + '/' + document.querySelectorAll('.pickup-check').length]);
+    items.push(['รูป', simulated() ? 'ข้อมูลจำลอง SIT' : 'สินค้า ' + count('productImages') + ' · ใบ Cargo ' + count('cargoImages') + ' · ปิดประตู ' + count('doorClosedImages')]);
+    items.push(['ผู้ตรวจ / ผู้รับ', (($('driverInspectorName') || {}).value || '-') + ' / ' + (($('driverReceiverName') || {}).value || '-')]);
+    var loaded = false; try { loaded = Boolean(state.cargoLoaded); } catch (e) {}
+    items.push(['โหลดขึ้นรถ', loaded ? 'โหลดแล้ว ✓' : 'ยังไม่โหลด']);
+    $('dwSummary').innerHTML = items.map(function (i) { return '<li><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></li>'; }).join('');
+  }
+
+  // What the big button does on each step: [label, target button id or handler].
+  function action(key) {
+    var loaded = false; try { loaded = Boolean(state.cargoLoaded); } catch (e) {}
+    switch (key) {
+      case 'checkin': return ['ไปหน้าเช็คอิน', function () { showTab('attendance'); }];
+      case 'pick': return ['เริ่มงานนี้', 'openPickupWorkflowBtn'];
+      case 'depart': return ['เริ่มออกรถ', 'startPickupRouteBtn'];
+      case 'arrive': return ['📷 ถึงจุดรับแล้ว · ถ่ายรูป', 'checkInBtn'];
+      case 'count': return ['จำนวนถูกต้อง ไปต่อ →', function () { try { syncPickupItemsText(); } catch (e) {}
+        if (!String($('driverPieceCount').value || '').trim()) return why('ใส่จำนวนที่รับจริงก่อน');
+        if (!String(($('driverPickupItems') || {}).value || '').trim()) return why('ต้องมีรายการ House อย่างน้อย 1 แถว');
+        var mismatch = []; try { mismatch = pickupCountMismatches(); } catch (e) {}
+        if (mismatch.length && String(($('pickupCountMismatchReason') || {}).value || '').trim().length < 3) return why('จำนวนไม่ตรงแผน กรอกเหตุผลก่อน');
+        setFlag('count', true); }];
+      case 'check': return ['ตรวจครบแล้ว ไปต่อ →', function () {
+        if (!checksDone()) return why('ติ๊กให้ครบทุกข้อก่อน');
+        var special = false; try { special = isSpecialOrWd(); } catch (e) {}
+        if (special && !String(($('driverStickerColor') || {}).value || '').trim()) return why('งานพิเศษ/WD ต้องกรอกสี Sticker');
+        setFlag('check', true); }];
+      case 'photos': return ['ถ่ายครบแล้ว ไปต่อ →', function () { if (!photosReady()) return why('ถ่ายรูปให้ครบทั้ง 3 อย่างก่อน'); setFlag('photos', true); }];
+      case 'sign': return ['เซ็นครบแล้ว ไปต่อ →', function () { if (!signReady()) return why('ใส่ชื่อและลายเซ็นให้ครบทั้ง 2 คน'); setFlag('sign', true); }];
+      case 'confirm': return loaded ? ['✓ ยืนยันรับสินค้าแล้ว', 'completePickupBtn'] : ['โหลดสินค้าขึ้นรถ', 'loadCargoBtn'];
+      case 'airport': return ['📷 ถึงสนามบินแล้ว · ถ่ายรูป', 'arriveAirportBtn'];
+      case 'wh3': return ['📷 ถึง WH3 แล้ว · ถ่ายรูป', 'arriveWh3Btn'];
+      case 'release': return ['แนบใบตรวจปล่อย', 'releaseDocumentBtn'];
+      case 'dock': return [null];
+      case 'done': return ['เช็คเอาท์ออกงาน', function () { showTab('attendance'); }];
+    }
+    return [null];
+  }
+  function why(text) { var w = $('dwWhy'); w.textContent = text; w.hidden = !text; }
+
+  function onGo() {
+    why('');
+    var a = action(current)[1];
+    if (typeof a === 'function') return a();
+    var target = a && $(a);
+    if (target && !target.disabled) target.click();
+  }
+  function onBack() {
+    why('');
+    var i = AT_PICKUP.indexOf(current);
+    if (current === 'confirm') return setFlag('sign', false);
+    if (i > 0) return setFlag(AT_PICKUP[i - 1], false);
+    if (current === 'depart') { try { state.pickupUnlockedSelection = ''; renderPickupGuide(); } catch (e) {} render(); }
+  }
+  function onSkip() {
+    why('');
+    if (current === 'airport') return setFlag('airportSkipped', true);
+    if (current === 'done') {
+      setFlag('closed', true); // a finished job is not reopened by itself again
+      var select = $('driverJobSelect');
+      try { state.pickupUnlockedSelection = ''; } catch (e) {}
+      if (select) { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); }
+      pickSig = '';
+      render();
+    }
+  }
+
+  function render() {
+    if (!built) return;
+    var key = currentStep();
+    var idx = indexOf(key), info = STEPS[idx];
+    if (key !== current) {
+      current = key;
+      why('');
+      document.querySelectorAll('#dwBody .dw-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
+      $('dwBar').innerHTML = STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'd' : i === idx ? 'a' : '') + '"></i>'; }).join('');
+      $('dwK').textContent = 'ขั้นที่ ' + (idx + 1) + ' จาก ' + STEPS.length;
+      $('dwTitle').textContent = info.title;
+      $('dwHint').textContent = info.hint;
+      $('dwBack').style.visibility = (AT_PICKUP.indexOf(key) > 0 || key === 'confirm' || key === 'depart') ? 'visible' : 'hidden';
+      var skip = key === 'airport' ? 'ไม่ได้แวะสนามบิน ข้าม →' : key === 'done' ? 'เลือกงานต่อไป →' : '';
+      $('dwSkip').textContent = skip;
+      $('dwSkip').style.visibility = skip ? 'visible' : 'hidden';
+      if ($('dwPause')) $('dwPause').hidden = ['arrive', 'count', 'check', 'photos', 'sign', 'confirm'].indexOf(key) < 0;
+      if (key === 'depart') $('dwPlace').innerHTML = placeCard(job());
+      if (key === 'arrive') $('dwArrivePlace').innerHTML = placeCard(job());
+      if (key === 'done') $('dwDone').innerHTML = '<div class="dw-card"><b>งานรอบนี้เสร็จแล้ว ✓</b><small>House: ' + esc(selectedJobs().map(function (x) { return x.houseNumber; }).join(', ')) + '</small></div>';
+      clearInterval(dockTimer);
+      if (key === 'dock') { try { renderMDock(); } catch (e) {} dockTimer = setInterval(function () { try { renderMDock(); } catch (e) {} }, 20000); }
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    }
+    if (key === 'pick') {
+      renderJobs();
+      var remaining = roundJobs().filter(function (j) { return !j.completedAt && PICKED.indexOf(j.status) < 0; });
+      var doneHere = selectedJobs().length && selectedJobs().every(function (j) { return j.completedAt || PICKED.indexOf(j.status) >= 0; });
+      var note = $('dwPickNote');
+      note.hidden = !(doneHere && remaining.length);
+      note.textContent = 'รับจุดนี้แล้ว ยังเหลือ ' + remaining.length + ' House ในรอบรถ เลือกจุดรับถัดไป';
+    }
+    if (key === 'confirm') summary();
+    if (key === 'photos') document.querySelectorAll('#dwBody .dw-photo').forEach(function (c) { c.classList.toggle('ok', simulated() || hasFiles(c.getAttribute('data-photo'))); });
+    if (key === 'dock') $('dwDockWait').hidden = !($('foDockCard') || {}).hidden;
+    var a = action(key), go = $('dwGo');
+    go.hidden = !a[0];
+    if (a[0]) {
+      go.textContent = a[0];
+      var target = typeof a[1] === 'string' ? $(a[1]) : null;
+      var blocked = Boolean(target && (target.disabled || target.scdBusy));
+      if (key === 'pick') blocked = !selection() || selection() === 'manual';
+      if (key === 'check') blocked = !checksDone();
+      if (key === 'photos') blocked = !photosReady();
+      go.disabled = blocked;
+      if (target && target.scdBusy) go.textContent = 'กำลังบันทึก…';
+    }
+  }
+
+  // After the morning check-in the driver is taken straight to the work steps (once per check-in).
+  function followCheckin() {
+    if (!checkedIn()) { armed = true; return; }
+    var active = document.querySelector('.mobile-panel.active');
+    if (armed && active && active.id === 'tab-attendance') {
+      armed = false;
+      try { showTab('pickup'); } catch (e) {}
+    } else if (active && active.id !== 'tab-attendance') armed = false;
+  }
+
+  function tick() {
+    if (!isDriver()) { if (built) location.reload(); return; }
+    if (!built) build();
+    followCheckin();
+    render();
+  }
+  function start() { tick(); setInterval(tick, 1000); document.addEventListener('change', function () { if (built) render(); }, true); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 700); }); else setTimeout(start, 700);
+})(typeof window !== 'undefined' ? window : globalThis);

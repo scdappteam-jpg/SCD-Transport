@@ -9,7 +9,9 @@ test('drivers open the app on check-in first', () => {
     assert.match(mobile, /if \(role === "Driver"\) return \[ "attendance", "pickup" \];/);
     assert.match(mobile, /if \(!attendance\) return driverCheckinFirst\(\);/);
     const fn = mobile.slice(mobile.indexOf('function driverCheckinFirst()'), mobile.indexOf('function passwordForUser'));
-    assert.match(fn, /driverCheckinFirst\.shown \|\| currentUser\(\)\?\.role !== "Driver"/, 'only once per visit, only for drivers');
+    assert.match(fn, /currentUser\(\)\?\.role !== "Driver" \|\| driverCheckinFirst\.userMoved/, 'only drivers, until they choose another screen');
+    assert.match(fn, /if \(!driverCheckinFirst\.shown\)/, 'check-in is opened once; later refreshes keep the work screen');
+    assert.match(mobile, /closest\?\.\("\[data-mnav\]"\)\) driverCheckinFirst\.userMoved = true/);
     assert.match(fn, /showMnav\("work"\)/);
     assert.match(fn, /showTab\("attendance"\)/);
 });
