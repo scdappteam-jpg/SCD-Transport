@@ -72,6 +72,7 @@ const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const attendanceSelfie = require("./attendance-selfie.cjs");
 const myProfile = require("./my-profile.cjs");
+const sickCertificate = require("./sick-certificate.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
 const mapTiles = require("./map-tiles.cjs");
@@ -1381,6 +1382,47 @@ async function saveAttendancePhoto(bytes) {
         } catch (error) { console.warn("Attendance selfie upload failed:", error.message); }
     }
     return { url: "/storage/attendance/" + filename, durable };
+}
+
+// Medical certificates are private: kept outside the public /storage folder
+// (in DATA_DIR) and in Supabase, and served only through an API call that
+// checks who is asking.
+async function saveMedicalCertificate(decoded) {
+    const filename = sickCertificate.newFilename(decoded.ext, Date.now());
+    const dir = path.join(DATA_DIR, "hr-medical");
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, filename), decoded.bytes);
+    if (supabaseEnabled()) {
+        const objectPath = sickCertificate.objectPath(filename).split("/").map(encodeURIComponent).join("/");
+        const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
+            method: "PUT",
+            headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": decoded.mimeType, "x-upsert": "true" },
+            body: decoded.bytes,
+            signal: AbortSignal.timeout(30000)
+        });
+        if (!response.ok) throw Object.assign(new Error("เก็บใบรับรองแพทย์ไม่สำเร็จ ลองใหม่อีกครั้ง"), { statusCode: 503 });
+    }
+    return filename;
+}
+
+async function readMedicalCertificate(filename) {
+    if (!sickCertificate.validFilename(filename)) return null;
+    const localPath = path.join(DATA_DIR, "hr-medical", filename);
+    if (fs.existsSync(localPath)) return fs.readFileSync(localPath);
+    if (!supabaseEnabled()) return null;
+    const objectPath = sickCertificate.objectPath(filename).split("/").map(encodeURIComponent).join("/");
+    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
+        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
+        signal: AbortSignal.timeout(30000)
+    });
+    return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+}
+
+function notifyCertificateAttached(db, request, actor) {
+    const name = (db.users || []).find(user => user.id === request.employeeId)?.name || request.employeeId;
+    const recipients = new Set([ ...hrSecurity.approvalRecipients(db, request.employeeId), ...(db.users || []).filter(user => [ "Admin", "Executive" ].includes(user.role) && user.status !== "Inactive").map(user => user.id) ]);
+    recipients.delete(actor.id);
+    recipients.forEach(recipientUserId => createHrNotification(db, { recipientUserId, title: "แนบใบรับรองแพทย์แล้ว", body: `${name} แนบใบรับรองแพทย์ของใบลาป่วย ${request.startDate}${request.endDate !== request.startDate ? ` ถึง ${request.endDate}` : ""}`, request, kind: "leave", actor }));
 }
 
 async function savePeopleDirectoryPhoto(photoBase64, identity) {
@@ -9421,6 +9463,37 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings, policy: hrWorkflows.policy(db) });
     }
+    if (req.method === 'POST' && pathname === '/api/hr/leave-certificate') {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        try {
+            sickCertificate.checkAttach(db, { actor, id: payload.id });
+            const decoded = sickCertificate.decode(payload.fileBase64);
+            const file = await saveMedicalCertificate(decoded);
+            const request = sickCertificate.attach(db, { actor, id: payload.id, file, mimeType: decoded.mimeType, size: decoded.bytes.length, at: nowIso() });
+            notifyCertificateAttached(db, request, actor);
+            hrWorkflows.audit(db, actor, pathname, { id: payload.id }, nowIso());
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, request, leaveRequests: hrSecurity.scoped(db, actor, db.hr.leaveRequests) });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'GET' && pathname === '/api/hr/leave-certificate') {
+        const db = readDb();
+        try {
+            const request = sickCertificate.checkView(db, { actor: sessionUser(db, req), id: new URL(req.url, 'http://localhost').searchParams.get('id') });
+            const bytes = await readMedicalCertificate(request.medicalCertificate.file);
+            if (!bytes) return sendJson(res, 404, { error: 'ไม่พบไฟล์ใบรับรองแพทย์' });
+            res.writeHead(200, { 'Content-Type': request.medicalCertificate.mimeType || 'application/octet-stream', 'Content-Length': bytes.length, 'Cache-Control': 'private, no-store' });
+            res.end(bytes);
+            return;
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
+    if (req.method === 'GET' && pathname === '/api/hr/leave-certificates/open') {
+        const db = readDb();
+        try { return sendJson(res, 200, { leaves: sickCertificate.openList(db, { actor: sessionUser(db, req) }) }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+    }
     if (req.method === 'GET' && pathname === '/api/hr/my-profile') {
         const db = readDb();
         try { return sendJson(res, 200, myProfile.view(db, { actor: sessionUser(db, req), photoOf: peopleViewer.photoOf })); }
@@ -9435,7 +9508,7 @@ async function handleApi(req, res, pathname) {
             if (payload.photoBase64) {
                 const me = (db.users || []).find(u => u.id === actor?.id);
                 if (!me) throw Object.assign(new Error('กรุณาเข้าสู่ระบบ'), { statusCode: 401 });
-                if (peopleViewer.photoOf(db, me)) throw Object.assign(new Error('มีรูปในทะเบียนแล้ว ถ้าต้องการเปลี่ยนให้กด "แจ้งข้อมูลไม่ถูกต้อง"'), { statusCode: 409 });
+                if (peopleViewer.photoOf(db, me)) throw Object.assign(new Error('มีรูปในทะเบียนแล้ว ถ้าต้องการเปลี่ยนรูปให้ติดต่อ HR'), { statusCode: 409 });
                 livePhoto.check(payload.photoMeta || {}, 'รูปโปรไฟล์', { payload, maxAgeMinutes: 10 });
                 // Validate the text fields before the photo is stored.
                 myProfile.fill(structuredClone(db), { actor, changes: payload, photoUrl: 'pending', at: nowIso() });
@@ -9453,7 +9526,7 @@ async function handleApi(req, res, pathname) {
         try {
             const item = myProfile.report(db, { actor, topic: payload.topic, message: payload.message, at: nowIso() });
             (db.users || []).filter(user => [ "Admin", "Executive" ].includes(user.role) && user.status !== "Inactive").forEach(user => createHrNotification(db, {
-                recipientUserId: user.id, title: "พนักงานแจ้งข้อมูลไม่ถูกต้อง",
+                recipientUserId: user.id, title: "พนักงานแจ้งเงินเดือนไม่ถูกต้อง",
                 body: `${item.employeeCode} ${item.employeeName} แจ้งเรื่อง${myProfile.TOPICS[item.topic]}: ${item.message.slice(0, 120)}`,
                 request: item, kind: "profile_report", actor
             }));
@@ -9629,6 +9702,8 @@ async function handleApi(req, res, pathname) {
         if (!user) return sendJson(res, 404, { error: "Employee not found" });
         const permission = hrRequireSelfServiceActor(db, req, user.id);
         if (permission.error) return sendJson(res, 403, { error: permission.error });
+        // Older phone builds sent "morning"/"afternoon" and were saved as a full day.
+        payload.part = { morning: "am", afternoon: "pm" }[payload.part] || payload.part;
         let checkedLeave;
         try { checkedLeave = hrWorkflows.checkLeave(db, { ...payload, endDate: payload.endDate || payload.startDate, part: payload.part || 'full' }); }
         catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
@@ -9654,6 +9729,17 @@ async function handleApi(req, res, pathname) {
             trail: []
         };
         Object.assign(request, checkedLeave);
+        if (request.type === "sick") {
+            request.certificateRequired = true;
+            request.medicalCertificate = null;
+            if (payload.certificateBase64) {
+                try {
+                    const decoded = sickCertificate.decode(payload.certificateBase64);
+                    const file = await saveMedicalCertificate(decoded);
+                    request.medicalCertificate = { file, mimeType: decoded.mimeType, size: decoded.bytes.length, uploadedAt: nowIso(), uploadedBy: permission.actor.id };
+                } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
+            }
+        }
         db.hr.leaveRequests.unshift(request);
         notifyHrApprover(db, request, "leave");
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());

@@ -816,6 +816,19 @@ label{color:#64748B!important;font-weight:400!important}
 .mhr-it b{display:block;font-size:13.5px}
 .mhr-it span{display:block;font-size:11px;color:#8494aa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pill.amber{background:#fcf3e3!important;color:#b26b00!important}
+.mhr-cert{margin-top:12px;border:1px dashed #e0a43a;background:#fffaf0;border-radius:12px;padding:11px 12px}
+.mhr-cert b{display:block;font-size:12.5px;color:#9a5b00;font-weight:500}
+.mhr-cert>span{display:block;font-size:11px;color:#8a6a35;margin-top:3px}
+.mhr-cert-pick{display:flex;align-items:center;gap:8px;margin-top:9px;background:#fff;border:1px solid #f0dcb5;border-radius:10px;padding:10px 12px;font-size:12.5px;color:#1b4db1;cursor:pointer}
+.mhr-cert-pick input{position:absolute;opacity:0;width:1px;height:1px}
+.mhr-cert-pick span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mhr-cert-row{display:flex;align-items:center;gap:8px;margin:-4px 0 10px 45px;padding:8px 10px;border-radius:10px;font-size:11.5px}
+.mhr-cert-row{flex-wrap:wrap}
+.mhr-cert-row span{flex:1 1 100%;min-width:0}
+.mhr-cert-row.wait{background:#fff4e0;color:#9a5b00}
+.mhr-cert-row.ok{background:#eaf7ef;color:#0f8a4d}
+.mhr-cert-row button{flex:0 0 auto;width:auto!important;margin:0!important;min-height:32px!important;padding:0 10px!important;border-radius:8px!important;border:1px solid currentColor!important;background:#fff!important;color:inherit!important;font-size:11.5px!important;font-weight:400!important}
+.mhr-cert-row button.go{background:#b26b00!important;color:#fff!important;border-color:#b26b00!important}
 .pill.green{background:#e6f6ed!important;color:#0f8a4d!important}
 .pill.red{background:#fbebeb!important;color:#c62828!important}
 .pill.gray{background:#eef2f8!important;color:#64748b!important}
@@ -1298,3 +1311,9 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .mi-report.open{background:#fff7ed}
 .mi-report.resolved{background:#f0fdf4}
 .mi-report small{display:block;color:#64748b;margin-top:2px}
+
+.mi-section h3 [data-mi-edit]{float:right;font-size:13px}
+.mi-edit-actions{display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-top:8px}
+.mi-edit-actions button{min-height:46px;border-radius:10px}
+.mi-edit-actions [data-mi-cancel]{border:1px solid #cbd5e1;background:#fff;color:#475569}
+.mi-edit-actions .fo-primary-btn{margin:0!important}
