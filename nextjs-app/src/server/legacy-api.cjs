@@ -28,6 +28,7 @@ const zlib = require("zlib");
 const { createProductionRelationalMirror } = require("./production-relational-mirror.cjs");
 const { consolPacking } = require("./consol-packing.cjs");
 const { planShipmentMerges, applyShipmentMerges, restoreShipmentMerge, updateMergedPickup } = require("./shipment-merge.cjs");
+const { autoMergeAfterImport } = require("./auto-shipment-merge.cjs");
 const { planReferenceFill, applyReferenceFill, restoreReferenceFill } = require("./shipment-reference-fill.cjs");
 const inboundReceipts = require("./inbound-receipts.cjs");
 const inboundFlight = require("./inbound-flight.cjs");
@@ -3204,6 +3205,8 @@ async function processImportFeedDirectory() {
         summary.jobs += result.imported.length;
         summary.changes += result.changes.length;
     }
+    // Pickup (ONHAND) and Consol (HAWB) rows for the same shipment become one job when it is safe.
+    if (summary.importedFiles) summary.autoMerge = autoMergeAfterImport(db, "system:feed");
     db.integrations.lastFeedRun = summary;
     if (summary.importedFiles) {
         await createAlert(db, `Automatic feed imported ${summary.jobs} jobs from ${summary.importedFiles} CSV file(s); ${summary.changes} change(s)`, summary.changes ? "warning" : "info");
@@ -3659,6 +3662,7 @@ async function processEmailAttachments(db, attachments, meta = {}) {
             skippedOldRows: result.skippedOldRows || 0
         });
     }
+    if (summary.imported) summary.autoMerge = autoMergeAfterImport(db, "system:n8n-email");
     const hashKeys = Object.keys(db.integrations.n8nEmailHashes);
     if (hashKeys.length > 200) {
         for (const key of hashKeys.slice(0, hashKeys.length - 200)) delete db.integrations.n8nEmailHashes[key];
@@ -6002,6 +6006,7 @@ async function handleApi(req, res, pathname) {
             const result = importGlobalConsolRows(db, consolXlsxToCsv(rows));
             const history = recordImportHistory(db, result, payload.fileName || "Consol Planning.xlsx", "Manual");
             const fileReport = importWatch.after(db, "consol", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Consol Planning.xlsx" });
+            const autoMerge = autoMergeAfterImport(db, actor.id);
             await sendImportAlerts(db, [ fileReport ]);
             const planReport = readConsolPlan(db, rows, payload.fileName || "Consol Planning.xlsx");
             await sendConsolPlanAlerts(db, [ planReport ]);
@@ -6021,6 +6026,7 @@ async function handleApi(req, res, pathname) {
                 newJobs: result.newJobs,
                 changedJobs: result.changedJobs || 0,
                 replacedPreviousJobs: replacedPreviousJobs,
+                autoMerge: autoMerge,
                 changes: result.changes,
                 history: history,
                 dashboard: buildDashboard(db)
@@ -6031,6 +6037,7 @@ async function handleApi(req, res, pathname) {
             const result = importPickupXlsxRows(db, rows);
             const history = recordImportHistory(db, result, payload.fileName || "Pickup Report.xlsx", "Manual");
             const fileReport = importWatch.after(db, "pickup", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Pickup Report.xlsx" });
+            const autoMerge = autoMergeAfterImport(db, actor.id);
             await sendImportAlerts(db, [ fileReport ]);
             await createAlert(db, `Pickup import: งานใหม่ ${result.newJobs} งาน อัปเดต ${result.changedJobs} งาน`, "info");
             writeDb(db);
@@ -6042,6 +6049,7 @@ async function handleApi(req, res, pathname) {
                 newJobs: result.newJobs,
                 changedJobs: result.changedJobs,
                 changes: result.changes,
+                autoMerge: autoMerge,
                 history: history,
                 dashboard: buildDashboard(db)
             });
@@ -6057,6 +6065,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const result = isGlobalConsolFormat(payload.csvText) ? importGlobalConsolRows(db, payload.csvText) : importScdRows(db, payload.csvText);
         const history = recordImportHistory(db, result, payload.fileName, "Manual");
+        const autoMerge = autoMergeAfterImport(db, actor.id);
         const criticalChanges = result.changes.filter(change => change.changes.some(item => item !== "NEW_JOB"));
         if (criticalChanges.length) {
             await createAlert(db, `SCD update: มี ${criticalChanges.length} งานที่ข้อมูลเปลี่ยน กรุณาตรวจเที่ยวบิน ปลายทาง และจำนวน`, "danger");
@@ -6095,6 +6104,7 @@ async function handleApi(req, res, pathname) {
             totalRows: result.totalRows,
             uniqueRows: result.uniqueRows,
             notIssued: result.notIssued,
+            autoMerge: autoMerge,
             history: history,
             dashboard: buildDashboard(db)
         });
