@@ -24,7 +24,7 @@ function fixture() {
         ],
         hr: {
             employeeProfiles: { employee: { supervisorId: 'lead', assignedLocationIds: ['office'] }, driver: { supervisorId: 'lead', assignedLocationIds: ['office'] }, other: { supervisorId: 'stranger' } },
-            settings: { attendance: { enforceAssignedLocations: true, defaultRadiusMeters: 300 }, otRates: { normal: 1.5 }, quotas: { personal: 6 } },
+            settings: { attendance: { enforceAssignedLocations: true, defaultRadiusMeters: 300, requireSelfie: false }, otRates: { normal: 1.5 }, quotas: { personal: 6 } },
             checkInLocations: [{ id: 'office', name: 'Office', latitude: 13.7, longitude: 100.5, radiusMeters: 300 }],
             leaveRequests: [], otRequests: [], attendanceCorrections: [],
             payrollProfiles: { employee: { baseSalary: 20000 } }, payrollRuns: []
@@ -45,6 +45,8 @@ async function request(db: ReturnType<typeof fixture>, actorId: string, path: st
         sessionUser: () => db.users.find((user: { id: string }) => user.id === actorId),
         hrSecurity: policy, hrWorkflows: require('../src/server/hr-workflows.cjs'), URL, Date, crypto, TZ: 'Asia/Bangkok',
         nowIso: () => at,
+        attendanceSelfie: require('../src/server/attendance-selfie.cjs'),
+        saveAttendancePhoto: async (bytes: unknown) => ({ url: bytes ? '/storage/attendance/ATT-1764558000000-' + 'a'.repeat(24) + '.jpg' : null, durable: true }),
         writeDb: () => { writes++; },
         sendJson: (_res: unknown, status: number, body: unknown) => ({ status, body }),
         notifyHrApprover: () => {}, notifyHrExecutive: () => {}, notifyHrEmployee: () => {},
@@ -175,6 +177,28 @@ test('inside-radius checkin and checkout store server time and location evidence
     assert.equal(repeatedCheckin.status, 409);
     assert.equal(repeatedCheckin.body.code, 'ATTENDANCE_ALREADY_COMPLETED');
     assert.equal((await request(db, 'employee', '/api/attendance/checkout', payload)).status, 404);
+});
+
+test('with the selfie switched on, check-in and check-out are refused without a live photo and keep it when sent', async () => {
+    const db = fixture();
+    db.hr.settings.attendance.requireSelfie = true;
+    const gps = { userId: 'employee', gpsLat: 13.7, gpsLon: 100.5 };
+    const before = structuredClone(db);
+    const refused = await request(db, 'employee', '/api/attendance/checkin', gps);
+    assert.equal(refused.status, 422);
+    assert.equal(refused.body.code, 'SELFIE_REQUIRED');
+    assert.equal(refused.writes, 0);
+    assert.deepEqual(db, before);
+    const photo = 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(2000, 1)]).toString('base64');
+    const photoMeta = { captureSource: 'live-camera', capturedAt: new Date(Date.now() - 30e3).toISOString() };
+    const checkin = await request(db, 'employee', '/api/attendance/checkin', { ...gps, photo, photoMeta, actionAt: new Date().toISOString() });
+    assert.equal(checkin.status, 200);
+    assert.match(checkin.body.record.checkInPhoto, /^\/storage\/attendance\/ATT-/);
+    assert.equal(checkin.body.record.checkInPhotoMeta.durable, true);
+    assert.equal((await request(db, 'employee', '/api/attendance/checkout', { ...gps, photo, photoMeta: { captureSource: 'gallery' } })).status, 422);
+    const checkout = await request(db, 'employee', '/api/attendance/checkout', { ...gps, photo, photoMeta, actionAt: new Date().toISOString() });
+    assert.equal(checkout.status, 200);
+    assert.ok(checkout.body.record.checkOutPhoto);
 });
 
 test('live location is limited to active attendance, 5 minutes or 50 metres, and twelve hours', async () => {
@@ -351,6 +375,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
                 $: () => ({ value: '', disabled: false, textContent: '' }),
                 api: async (_path: string, payload: Record<string, unknown>) => { calls.push(payload); return { record: {} }; },
                 updateAttendanceGeofenceStatus: async () => ({ canCheckIn: true }),
+                takeAttSelfie: async () => ({ photo: 'data:image/jpeg;base64,selfie', photoMeta: { captureSource: 'live-camera' } }),
                 stopAttendanceLocationTracking: async () => {},
                 renderAttendanceStatus: () => {}, loadMyAttTasks: () => {},
                 showAttResult: () => {}, toast: () => {}, formatBangkokMobile: () => ''
@@ -366,6 +391,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
             if (success) {
                 assert.equal(calls[0].gpsLat, 13.7);
                 assert.equal(calls[0].gpsLon, 100.5);
+                assert.equal(calls[0].photo, 'data:image/jpeg;base64,selfie');
             } else {
                 assert.equal(state.gpsLat, null);
                 assert.equal(state.gpsLon, null);

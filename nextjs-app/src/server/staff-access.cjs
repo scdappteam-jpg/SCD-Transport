@@ -19,6 +19,8 @@ const EXEMPT_ROLES = new Set(['Admin', 'Executive', 'People_Viewer']);
 const ALLOWED_PATHS = new Set([
     '/api/bootstrap', '/api/mobile/bootstrap', '/api/auth/me', '/api/auth/set-pin', '/api/auth/change-password',
     '/api/hr/bootstrap', '/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction', '/api/hr/request-action', '/api/hr/attendance-history',
+    // Supervisors compare their team's check-in selfies (scoped by hr-security.canLead).
+    '/api/hr/attendance-photos', '/api/hr/attendance-photos/review',
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',
     '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop',
     '/api/attendance/device-change/requests', '/api/attendance/device-change/decide',

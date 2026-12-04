@@ -32,21 +32,25 @@
         return node;
     }
 
-    function capture({ title = "ถ่ายรูป" } = {}) {
+    // facing "user" opens the front camera (selfie); extraLines are burned in above the time.
+    function capture({ title = "ถ่ายรูป", facing = "environment", extraLines = [], hint = "" } = {}) {
+        const selfie = facing === "user";
         return new Promise((resolve, reject) => {
             if (!navigator.mediaDevices?.getUserMedia) return reject(new Error("อุปกรณ์นี้เปิดกล้องในแอปไม่ได้ กรุณาใช้เบราว์เซอร์ Chrome หรือ Safari บนมือถือ"));
             const overlay = el("div", "position:fixed;inset:0;z-index:100000;background:#000;display:flex;flex-direction:column");
             overlay.className = "live-photo-overlay";
             const head = el("div", "padding:14px 16px;color:#fff;font:600 17px Kanit,sans-serif;display:flex;justify-content:space-between;align-items:center;gap:12px");
             head.append(el("span", "", title), el("small", "font-weight:400;color:#e5e7eb;font-size:13px", "กล้องสด · ห้ามใช้รูปจากคลังภาพ"));
-            const video = el("video", "flex:1;width:100%;object-fit:cover;background:#000");
+            // Mirror the front-camera preview like a mirror; the saved photo is not mirrored.
+            const video = el("video", "flex:1;width:100%;min-height:0;object-fit:cover;background:#000" + (selfie ? ";transform:scaleX(-1)" : ""));
             video.setAttribute("playsinline", ""); video.muted = true; video.autoplay = true;
             const bar = el("div", "display:flex;justify-content:space-around;align-items:center;padding:18px 16px 28px;gap:16px");
             const cancel = el("button", "flex:0 0 auto;width:auto;min-height:48px;padding:0 20px;border:1px solid #fff;border-radius:999px;background:transparent;color:#fff;font:500 16px Kanit,sans-serif", "ยกเลิก");
             cancel.type = "button";
             const shutter = el("button", "flex:0 0 76px;width:76px;height:76px;min-width:76px;min-height:76px;max-width:76px;padding:0;border-radius:50%;border:6px solid #fff;background:#ef4444");
             shutter.type = "button"; shutter.setAttribute("aria-label", "ถ่ายรูป"); shutter.disabled = true;
-            const status = el("div", "color:#fff;font:14px Kanit,sans-serif;text-align:center;padding:0 16px 8px", "กำลังเปิดกล้อง…");
+            const status = el("div", "color:#fff;font:14px Kanit,sans-serif;text-align:center;padding:8px 16px", "กำลังเปิดกล้อง…");
+            const readyText = hint || (selfie ? "ให้เห็นหน้าชัด ๆ แล้วกดปุ่มแดง" : "กดปุ่มแดงเพื่อถ่าย");
             bar.append(cancel, shutter, el("span", "flex:0 0 88px;width:88px"));
             overlay.append(head, video, status, bar);
             document.body.appendChild(overlay);
@@ -54,22 +58,22 @@
             const position = gps();
             const close = () => { stream?.getTracks().forEach(t => t.stop()); overlay.remove(); };
             cancel.onclick = () => { if (done) return; done = true; close(); reject(Object.assign(new Error("ยกเลิกการถ่ายรูป"), { cancelled: true })); };
-            navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false })
+            navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: selfie ? "user" : "environment" }, width: { ideal: selfie ? 1280 : 1920 }, height: { ideal: selfie ? 960 : 1440 } }, audio: false })
                 .then(s => { stream = s; video.srcObject = s; return video.play(); })
-                .then(() => { shutter.disabled = false; status.textContent = "กดปุ่มแดงเพื่อถ่าย"; })
+                .then(() => { shutter.disabled = false; status.textContent = readyText; })
                 .catch(() => { if (done) return; done = true; close(); reject(new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้เว็บนี้ใช้กล้องในการตั้งค่าเบราว์เซอร์")); });
             shutter.onclick = async () => {
                 if (done || !video.videoWidth) return;
                 shutter.disabled = true; status.textContent = "กำลังบันทึกรูป…";
                 const at = new Date();
-                const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
+                const scale = Math.min(1, (selfie ? 1080 : 1600) / Math.max(video.videoWidth, video.videoHeight));
                 const canvas = document.createElement("canvas");
                 canvas.width = Math.round(video.videoWidth * scale);
                 canvas.height = Math.round(video.videoHeight * scale);
                 const ctx = canvas.getContext("2d");
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
                 const pos = await Promise.race([ position, new Promise(r => setTimeout(() => r(null), 1500)) ]);
-                const lines = [ `${bangkok(at)} (เวลาไทย)`, pos ? `GPS ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}` : "GPS: ไม่มีพิกัด", title ];
+                const lines = [ ...extraLines.filter(Boolean).map(String), `${bangkok(at)} (เวลาไทย)`, pos ? `GPS ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}` : "GPS: ไม่มีพิกัด", title ];
                 const fs = Math.max(16, Math.round(canvas.width / 42));
                 ctx.font = `600 ${fs}px Kanit, sans-serif`;
                 const boxH = lines.length * fs * 1.35 + fs * .8;

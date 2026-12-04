@@ -357,6 +357,7 @@ function applyWebRoleVisibility() {
     document.body.classList.toggle("hr-only", allowed.length === 1 && allowed[0] === "hr");
     $$("[data-hr-manager]").forEach(button => button.hidden = !["Admin", "Executive"].includes(user.role));
     $$("[data-hr-attendance]").forEach(button => button.hidden = !allowed.includes("attendance"));
+    syncFaceReviewButton();
     if (!allowed.includes("operations-control")) window.OperationsWorkspace?.clear();
     $$('[data-view="operations-control"]').forEach(button => button.hidden = !allowed.includes("operations-control"));
     const alertBell = $("#alertBell");
@@ -8050,7 +8051,7 @@ function applyHrData(data) {
     if (Array.isArray(data?.leaveRequests)) state.leaveRequests = data.leaveRequests;
     if (Array.isArray(data?.otRequests)) state.otRequests = data.otRequests;
     if (data?.settings) state.hrSettings = data.settings;
-    if (data?.employeeProfiles) state.hrEmployeeProfiles = data.employeeProfiles;
+    if (data?.employeeProfiles) { state.hrEmployeeProfiles = data.employeeProfiles; syncFaceReviewButton(); }
     if (Array.isArray(data?.checkInLocations)) state.hrCheckInLocations = data.checkInLocations;
     if (Array.isArray(data?.attendanceCorrections)) state.hrAttendanceCorrections = data.attendanceCorrections;
     if (Array.isArray(data?.notifications)) state.hrNotifications = data.notifications;
@@ -8457,6 +8458,7 @@ function renderHrCoreSetup() {
         <div class="hr-form-grid">
           <label>รัศมีเริ่มต้น (เมตร)<input id="hrAttendanceDefaultRadius" type="number" min="20" max="5000" value="${safeHtml(state.hrSettings.attendance?.defaultRadiusMeters || 200)}"></label>
           <label><span>บังคับ GPS ตามจุดที่กำหนด</span><select id="hrAttendanceEnforce"><option value="false" ${state.hrSettings.attendance?.enforceAssignedLocations ? "" : "selected"}>ยังไม่บังคับ</option><option value="true" ${state.hrSettings.attendance?.enforceAssignedLocations ? "selected" : ""}>บังคับเมื่ออยู่นอกจุด</option></select></label>
+          <label><span>รูปหน้าตอนเช็คอิน/เช็คเอาท์</span><select id="hrAttendanceSelfie"><option value="true" ${state.hrSettings.attendance?.requireSelfie === false ? "" : "selected"}>บังคับถ่ายด้วยกล้องหน้า</option><option value="false" ${state.hrSettings.attendance?.requireSelfie === false ? "selected" : ""}>ไม่บังคับ</option></select></label>
         </div>
         <button type="button" class="ghost-button" onclick="saveHrAttendanceSettings()">บันทึกนโยบายเช็กอิน</button>
       </section>`;
@@ -8536,7 +8538,7 @@ async function toggleHrCheckinLocation(id) {
 
 async function saveHrAttendanceSettings() {
     try {
-        const data = await api("/api/hr/attendance-settings", { actorId: currentWebUser()?.id || "", defaultRadiusMeters: $("#hrAttendanceDefaultRadius").value, enforceAssignedLocations: $("#hrAttendanceEnforce").value === "true" });
+        const data = await api("/api/hr/attendance-settings", { actorId: currentWebUser()?.id || "", defaultRadiusMeters: $("#hrAttendanceDefaultRadius").value, enforceAssignedLocations: $("#hrAttendanceEnforce").value === "true", requireSelfie: $("#hrAttendanceSelfie") ? $("#hrAttendanceSelfie").value !== "false" : undefined });
         state.hrSettings = data.settings || state.hrSettings;
         await renderHR();
         toast("บันทึกนโยบายเช็กอินแล้ว");
@@ -13857,6 +13859,99 @@ function showIssuedPins(issued) {
         const link = document.createElement("a"); link.href = url; link.download = "SCD-temporary-pins.csv"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
     $("#staffPinsClose").addEventListener("click", () => { box.innerHTML = ""; box.hidden = true; });
+}
+
+/* ══════════ ตรวจรูปหน้าตอนเช็คอิน/เช็คเอาท์ (Admin · ผู้บริหาร · หัวหน้าของพนักงาน) ══════════ */
+const FACE_REVIEW_LABEL = { match: "ตรงกัน", mismatch: "ไม่ตรง" };
+
+function canReviewFaces(user) {
+    if (!user) return false;
+    if (["Admin", "Executive"].includes(user.role)) return true;
+    return Object.values(state.hrEmployeeProfiles || {}).some(profile => profile && profile.supervisorId === user.id);
+}
+
+function syncFaceReviewButton() {
+    const user = typeof currentWebUser === "function" ? currentWebUser() : null;
+    $$("[data-hr-face]").forEach(button => button.hidden = !canReviewFaces(user));
+}
+
+function faceReviewShot(label, url, time, place) {
+    const caption = `<figcaption><b>${safeHtml(label)}</b>${time ? ` ${safeHtml(time)}` : ""}${place ? `<small>${safeHtml(place)}</small>` : ""}</figcaption>`;
+    if (!url) return `<figure class="face-shot is-empty"><div>ไม่มีรูป</div>${caption}</figure>`;
+    return `<figure class="face-shot"><a href="${safeHtml(url)}" target="_blank" rel="noopener"><img src="${safeHtml(url)}" alt="${safeHtml(label)}" loading="lazy"></a>${caption}</figure>`;
+}
+
+function faceReviewTime(iso) {
+    if (!iso) return "";
+    return new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+}
+
+function renderFaceReviewRows(box) {
+    const all = box._records || [];
+    const filter = box.querySelector("#faceReviewFilter").value;
+    const rows = all.filter(r => filter === "all" || (filter === "todo" ? !r.faceReview : r.faceReview?.result === "mismatch"));
+    box.querySelector("#faceReviewCount").textContent = `${all.length} คน · รอตรวจ ${all.filter(r => !r.faceReview).length}`;
+    const list = box.querySelector("#faceReviewList");
+    if (!rows.length) { list.innerHTML = `<p class="face-review-empty">${all.length ? "ไม่มีรายการในตัวกรองนี้" : "ยังไม่มีรูปลงเวลาของลูกทีมในวันนี้"}</p>`; return; }
+    list.innerHTML = rows.map(r => `<article class="face-row ${r.faceReview ? "is-" + r.faceReview.result : ""}" data-face-id="${safeHtml(r.id)}">
+        <div class="face-who"><b>${safeHtml(r.code)}</b> ${safeHtml(r.name)}${r.nickname ? ` (${safeHtml(r.nickname)})` : ""}
+          ${r.faceReview ? `<span class="face-badge">${FACE_REVIEW_LABEL[r.faceReview.result]} · ${safeHtml(r.faceReview.byName || "")}</span>` : `<span class="face-badge is-todo">รอตรวจ</span>`}</div>
+        <div class="face-shots">${faceReviewShot("รูปทะเบียน", r.registerPhoto, "", "")}${faceReviewShot("เช็คอิน", r.checkInPhoto, faceReviewTime(r.checkInTime), r.checkInLocationName)}${faceReviewShot("เช็คเอาท์", r.checkOutPhoto, faceReviewTime(r.checkOutTime), r.checkOutLocationName)}</div>
+        <div class="face-actions"><button type="button" class="primary-button" data-face-result="match">ตรงกัน</button><button type="button" class="face-mismatch" data-face-result="mismatch">ไม่ตรง</button></div>
+      </article>`).join("");
+}
+
+async function loadFaceReview(box) {
+    const date = box.querySelector("#faceReviewDate").value;
+    const list = box.querySelector("#faceReviewList");
+    list.innerHTML = `<p class="face-review-empty">กำลังโหลด…</p>`;
+    try {
+        const data = await api(`/api/hr/attendance-photos?date=${encodeURIComponent(date)}`, null, "GET");
+        box._records = data.records || [];
+        renderFaceReviewRows(box);
+    } catch (error) {
+        list.innerHTML = `<p class="face-review-empty">${safeHtml(error.message || "โหลดไม่สำเร็จ")}</p>`;
+    }
+}
+
+function openFaceReview() {
+    const old = document.querySelector(".face-review");
+    if (old) old.parentNode.removeChild(old);
+    const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+    const back = document.createElement("div");
+    back.className = "face-review";
+    back.innerHTML = `<section class="face-review-box" role="dialog" aria-label="ตรวจรูปหน้าตอนลงเวลา">
+        <header><div><h2>ตรวจรูปหน้าตอนลงเวลา</h2><p>เทียบรูปเช็คอิน · เช็คเอาท์ กับรูปในทะเบียน แล้วกดผล</p></div><button type="button" class="ghost-button" data-face-close>ปิด</button></header>
+        <div class="face-review-tools"><label>วันที่<input type="date" id="faceReviewDate" value="${today}" max="${today}"></label>
+          <label>แสดง<select id="faceReviewFilter"><option value="todo">รอตรวจ</option><option value="all">ทั้งหมด</option><option value="mismatch">ไม่ตรง</option></select></label>
+          <span id="faceReviewCount"></span></div>
+        <div id="faceReviewList"></div></section>`;
+    document.body.appendChild(back);
+    const onKey = event => { if (event.key === "Escape") close(); };
+    const close = () => { document.removeEventListener("keydown", onKey); if (back.parentNode) back.parentNode.removeChild(back); };
+    document.addEventListener("keydown", onKey);
+    back.addEventListener("click", async event => {
+        if (event.target === back || event.target.closest("[data-face-close]")) return close();
+        const button = event.target.closest("[data-face-result]");
+        if (!button) return;
+        const record = (back._records || []).find(r => r.id === button.closest("[data-face-id]").dataset.faceId);
+        if (!record) return;
+        const result = button.dataset.faceResult;
+        let note = "";
+        if (result === "mismatch") {
+            note = await scdPrompt({ title: "รูปไม่ตรงกับพนักงาน", label: "หมายเหตุ (ไม่บังคับ)", placeholder: "เช่น เป็นคนอื่น · ไม่เห็นหน้า", okText: "บันทึกว่าไม่ตรง" });
+            if (note === null) return;
+        }
+        await runAction(button, async () => {
+            const data = await api("/api/hr/attendance-photos/review", { attendanceId: record.id, result, note });
+            record.faceReview = data.faceReview;
+            renderFaceReviewRows(back);
+            toast(`บันทึกแล้ว: ${record.code} ${FACE_REVIEW_LABEL[result]}`);
+        });
+    });
+    back.querySelector("#faceReviewDate").addEventListener("change", () => loadFaceReview(back));
+    back.querySelector("#faceReviewFilter").addEventListener("change", () => renderFaceReviewRows(back));
+    loadFaceReview(back);
 }
 
 /* ══════════ ป็อปอัพกรอกข้อมูลในระบบ (แทน prompt ของเบราว์เซอร์) ══════════ */

@@ -2903,26 +2903,48 @@ function stopAttCamera() {
     attState.stream = null;
 }
 
+// Front-camera selfie with name, code, Bangkok time and GPS burned in.
+// HR compares it with the register photo later. Returns null when cancelled.
+async function takeAttSelfie(kind) {
+    const user = currentUser() || {};
+    const title = kind === "checkout" ? "เช็คเอาท์" : "เช็คอิน";
+    if (!window.LivePhoto?.capture) throw new Error("เปิดกล้องไม่ได้ กรุณาปิดแล้วเปิดหน้าลงเวลาใหม่");
+    try {
+        const file = await window.LivePhoto.capture({ title, facing: "user", extraLines: [ [ user.code, user.name ].filter(Boolean).join(" ") ], hint: "ถ่ายรูปหน้าตัวเองให้ชัด แล้วกดปุ่มแดงเพื่อ" + title });
+        const photo = await new Promise((resolve, reject) => {
+            const reader = new FileReader;
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("อ่านรูปไม่สำเร็จ ลองถ่ายใหม่"));
+            reader.readAsDataURL(file);
+        });
+        return { photo, photoMeta: window.LivePhoto.uploadMeta(file), actionAt: new Date().toISOString() };
+    } catch (err) {
+        if (err && err.cancelled) return null;
+        throw err;
+    }
+}
+
 async function submitAttCheckin() {
     const user = currentUser();
     if (!user) return toast("กรุณาเข้าสู่ระบบก่อน");
     const zone = $("#attZoneSelect")?.value || attState.currentLocation?.name || "";
     const roleJobType = {Driver:"Transport",WH_Staff:"Inbound",WH3_TeamLeader:"Inbound",Team_Transport:"Transport",Terminal:"XRay",Billing:"Other"}[user.role] || "Other";
     const jobType = $("#attJobTypeSelect")?.value || roleJobType;
-    const deviceVerified = attState.deviceVerified === true;
-    if (!attState.photoBase64 && !deviceVerified) return toast("กรุณาเข้าหน้าลงเวลาด้วย PIN และอุปกรณ์ประจำตัวก่อน");
     const btn = $("#attCheckinBtn");
     if (btn) {
         btn.disabled = true;
-        btn.textContent = "กำลังบันทึก...";
+        btn.textContent = "กำลังตรวจตำแหน่ง...";
     }
     try {
         const gps = await refreshGpsForAtt();
         const geofence = await updateAttendanceGeofenceStatus(gps.gpsLat, gps.gpsLon);
         if (!geofence || geofence.canCheckIn === false) throw new Error("อยู่นอกจุดลงเวลาที่กำหนด จึงยังเช็กอินไม่ได้");
+        const selfie = await takeAttSelfie("checkin");
+        if (!selfie) throw new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คอิน");
+        if (btn) btn.textContent = "กำลังบันทึก...";
         const res = await api("/api/attendance/checkin", {
             userId: user.id,
-            photo: attState.photoBase64,
+            ...selfie,
             ...gps,
             zone: zone,
             jobType: jobType
@@ -2992,9 +3014,11 @@ async function submitAttCheckout() {
     }
     try {
         const gps = await refreshGpsForAtt();
+        const selfie = await takeAttSelfie("checkout");
+        if (!selfie) throw new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คเอาท์");
         const res = await api("/api/attendance/checkout", {
             userId: user.id,
-            photo: attState.photoBase64,
+            ...selfie,
             ...gps
         });
         attState.currentRecord = null;
