@@ -8360,7 +8360,31 @@ async function openOpenSickCertificates() {
     }
 }
 
+// Step-1 approver for staff who have no supervisor yet (Admin or Executive picks).
+function renderHrFirstApprover() {
+    const box = $("#hrFirstApprover");
+    if (!box) return;
+    box.hidden = !hrCanManageCore();
+    if (box.hidden) return;
+    const current = state.hrSettings?.firstApproverId || "";
+    const people = (state.users || []).filter(user => user.status !== "Inactive" && user.name).sort((a, b) => String(a.code || "").localeCompare(String(b.code || "")));
+    box.innerHTML = `<label><span>ผู้อนุมัติขั้นแรก · สำหรับพนักงานที่ยังไม่มีหัวหน้า</span>
+      <select id="hrFirstApproverSelect"><option value="">ไม่ตั้ง (ส่งให้ Admin และผู้บริหาร)</option>${people.map(user => `<option value="${safeHtml(user.id)}"${user.id === current ? " selected" : ""}>${safeHtml([ user.code, user.name ].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>
+      <button type="button" class="primary-button" onclick="saveHrFirstApprover()">บันทึก</button>`;
+}
+
+async function saveHrFirstApprover() {
+    const userId = $("#hrFirstApproverSelect")?.value || "";
+    try {
+        const data = await api("/api/hr/first-approver", { userId });
+        if (data?.settings) state.hrSettings = data.settings;
+        renderHrFirstApprover();
+        toast(data?.firstApprover ? `ตั้ง ${data.firstApprover.name} เป็นผู้อนุมัติขั้นแรกแล้ว` : "ยกเลิกผู้อนุมัติขั้นแรกแล้ว");
+    } catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); }
+}
+
 function renderHrApprovalQueue() {
+    renderHrFirstApprover();
     const combined = [ ...(state.leaveRequests || []).map(req => ({
         ...req,
         kind: "leave"

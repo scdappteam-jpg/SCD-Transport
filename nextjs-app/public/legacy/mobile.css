@@ -813,6 +813,26 @@ label{color:#64748B!important;font-weight:400!important}
 .mhr-ic.lv{background:#e9f0fd;color:#1b4db1}
 .mhr-ic.ot{background:#efeafb;color:#5b35b5}
 .mhr-ic.tm{background:#fff1e6;color:#b4560a}
+.mhr-approve-bar{display:flex;align-items:center;gap:10px;width:100%!important;margin:0 0 12px!important;min-height:52px!important;padding:0 14px!important;border-radius:12px!important;border:1px solid var(--m-line,#e5e9f0)!important;background:#fff!important;color:#4a5a72!important;text-align:left;font-weight:400!important}
+.mhr-approve-bar b{font-size:14px;font-weight:500;color:#0b1a30}
+.mhr-approve-bar span{flex:1;font-size:12px}
+.mhr-approve-bar i{font-style:normal;min-width:26px;height:26px;border-radius:99px;display:grid;place-items:center;background:#d93636;color:#fff;font-size:13px}
+.mhr-approve-bar.has{border-color:#f0c9c9!important;background:#fff6f6!important}
+.mhr-approve-bar.on{border-color:#0b1a30!important;box-shadow:0 0 0 1px #0b1a30}
+.mhr-ap{padding:6px 14px 14px!important}
+.mhr-ap .mhr-item{border-bottom:0;padding-bottom:6px}
+.mhr-ap-what{background:#f4f6fa;border-radius:10px;padding:9px 11px}
+.mhr-ap-what b{display:block;font-size:13.5px;font-weight:500}
+.mhr-ap-what span{display:block;font-size:12px;color:#5a6b85;margin-top:2px}
+.mhr-ap-reason,.mhr-ap-by{font-size:12px;color:#4a5a72;margin-top:8px}
+.mhr-ap-by{color:#0f8a4d}
+.mhr-ap-warn{margin-top:8px;font-size:12px;color:#9a5b00;background:#fff4e0;border-radius:8px;padding:7px 10px}
+.mhr-ap-link{width:auto!important;margin:8px 0 0!important;min-height:32px!important;padding:0 11px!important;border-radius:8px!important;border:1px solid #1b4db1!important;background:#fff!important;color:#1b4db1!important;font-size:12px!important;font-weight:400!important}
+.mhr-ap-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:12px}
+.mhr-ap-actions button{margin:0!important;min-height:44px!important;border-radius:11px!important;font-size:14px!important;font-weight:500!important}
+.mhr-ap-actions .no{background:#fff!important;color:#b42323!important;border:1px solid #f0c9c9!important}
+.mhr-ap-actions .yes{background:#0f8a4d!important;color:#fff!important;border:1px solid #0f8a4d!important}
+.pill.blue{background:#e9f0fd!important;color:#1b4db1!important}
 .mhr-tabs button{padding:0 4px!important;white-space:nowrap}
 .mhr-cert-row.no{background:#fdecec;color:#b42323}
 .mhr-fix-record{margin:2px 0 10px;padding:9px 11px;border-radius:10px;background:#f4f6fa;color:#5a6b85;font-size:12px}
