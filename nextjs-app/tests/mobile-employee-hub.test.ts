@@ -52,7 +52,7 @@ test("verified attendance login opens the dedicated check-in view and checks GPS
 test("device login waits for the shared session before returning success", () => {
   const api = readFileSync(new URL("../src/server/legacy-api.cjs", import.meta.url), "utf8");
   assert.match(api, /return authSessionPersistPromise/);
-  assert.match(api, /Promise\.all\(\[dbPersistPromise,scheduleAuthSessionPersist\(db\.authSessions\)\]\)/);
+  assert.match(api, /Promise\.all\(\[result\.created\?flushMutationPersistence\(\):null,scheduleAuthSessionPersist\(db\.authSessions\)\]\)/);
   assert.match(api, /DEVICE_SESSION_SAVE_FAILED/);
 });
 

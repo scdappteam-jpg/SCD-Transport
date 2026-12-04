@@ -636,6 +636,7 @@ function sanitizedClone(db) {
 
 async function supabaseRequest(method, query, body, {returnRepresentation = false} = {}) {
     const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_STATE_TABLE}${query}`;
+    const payload = body ? JSON.stringify(body) : undefined;
     return stateHttp.requestJson(url, {
         method,
         headers: {
@@ -643,8 +644,8 @@ async function supabaseRequest(method, query, body, {returnRepresentation = fals
             "Content-Type": "application/json",
             Prefer: method === "GET" || returnRepresentation ? "return=representation" : "resolution=merge-duplicates,return=minimal"
         },
-        body: body ? JSON.stringify(body) : undefined
-    });
+        body: payload
+    }, stateHttp.limitsFor(payload));
 }
 
 function splitStateChunks(items) {
@@ -926,7 +927,10 @@ async function drainSupabasePersist() {
                 // older object on top of the newer shared version.
                 if (source !== dbCache) throw Object.assign(new Error("ข้อมูลกลางเปลี่ยนระหว่างบันทึก กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่"), {code: "STATE_WRITE_CONFLICT"});
                 const version = snapshotVersions.get(snapshot);
+                const startedAt = Date.now();
                 await persistDbToSupabase(snapshot, version.expected, version.commitId);
+                const tookMs = Date.now() - startedAt;
+                if (tookMs > 2000) console.warn(`[db] Shared state save took ${tookMs} ms`);
                 if (pendingSnapshot === snapshot) pendingSnapshot = null;
                 markSupabaseOk();
             } catch (err) {
@@ -3904,6 +3908,8 @@ function billingDocumentStatus(db, job) {
     };
 }
 
+const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/device/login", "/api/auth/test-mode"]);
+
 async function handleApi(req, res, pathname) {
     // A Render request can be served by a warm worker whose in-memory cache
     // predates a write made by another worker.  A few mutations below refresh
@@ -3914,7 +3920,9 @@ async function handleApi(req, res, pathname) {
     }
     let db = readDb();
     if (supabaseEnabled() && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-        await flushSharedStatePersistence();
+        // Sign-in does not need to wait for other people's saves to finish
+        // uploading; the version check below skips while our upload runs.
+        if (!SIGN_IN_PATHS.has(pathname)) await flushSharedStatePersistence();
         await refreshDbIfSharedStateChanged(true, true);
         if (!dbCache) return sendJson(res, 503, {error:'กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่', code:'STATE_WRITE_CONFLICT'});
         db = readDb();
@@ -4085,17 +4093,23 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/auth/device/login") {
         const payload = await parseBody(req);
         try {
-            const result=attendanceDeviceAuth.authenticate(db,{...payload,at:nowIso()}),user=result.user;
+            // Check the PIN off the event loop, then work on the live state.
+            const candidate=attendanceDeviceAuth.findUser(db,payload.login);
+            const pinMatched=candidate?.pinHash?await attendanceDeviceAuth.pinMatchesAsync(payload.pin,candidate.pinHash):false;
+            db=readDb();
+            const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;
             const token=crypto.randomBytes(32).toString('base64url');
             db.authSessions=(db.authSessions||[]).filter(item=>new Date(item.expiresAt).getTime()>Date.now()).slice(-200);
             db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+12*60*60*1e3).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso()});
             writeDb(db);
             if(supabaseEnabled()){
-                try{await Promise.all([dbPersistPromise,scheduleAuthSessionPersist(db.authSessions)]);}
+                // A new device binding must reach the shared state before the
+                // phone is told it worked; a known device only needs its session.
+                try{await Promise.all([result.created?flushMutationPersistence():null,scheduleAuthSessionPersist(db.authSessions)]);}
                 catch(error){return sendJson(res,503,{error:'บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณากดลองอีกครั้ง',code:'DEVICE_SESSION_SAVE_FAILED'});}
             }
             return sendJson(res,200,{ok:true,token,expiresInSeconds:43200,user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
-        }catch(error){writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
+        }catch(error){if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
     // Public: tile provider for the maps, loaded by a <script> tag before sign-in.

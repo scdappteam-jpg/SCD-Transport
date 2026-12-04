@@ -143,3 +143,49 @@ test('phone, web and directory sign-in and PIN change use the waiting pop-up', (
   assert.match(read('people-directory.js'), /addEventListener\("click", signInWithPopup\)/);
   for (const page of ['mobile.html', 'index.html', 'people-directory.html']) assert.match(read(page), /wait-popup\.js\?v=20261204/);
 });
+
+const PHONE = 'phone_a_'.padEnd(48, 'x');
+
+test('device sign-in reports a new binding once, and honours an async PIN result', () => {
+  const db = {users: [{id: 'u1', code: 'SCD1', status: 'Active', pinHash: auth.pinHash('482913')}], attendanceDeviceBindings: [] as unknown[]};
+  const first = auth.authenticate(db, {login: 'SCD1', pin: '482913', deviceToken: PHONE, at: new Date().toISOString()});
+  assert.equal(first.created, true);
+  const again = auth.authenticate(db, {login: 'SCD1', pin: 'ignored', pinMatched: true, deviceToken: PHONE, at: new Date().toISOString()});
+  assert.equal(again.created, false);
+  assert.throws(() => auth.authenticate(db, {login: 'SCD1', pin: '482913', pinMatched: false, deviceToken: PHONE, at: new Date().toISOString()}), /ข้อมูลยืนยันไม่ถูกต้อง/);
+});
+
+test('device sign-in does not wait behind other saves or photo uploads', () => {
+  const adapter = readFileSync(new URL('../src/server/legacy-api-adapter.ts', import.meta.url), 'utf8');
+  assert.match(adapter, /pathname === "\/api\/auth\/test-mode" \|\| pathname === "\/api\/auth\/device\/login"\) \{\s*await legacyApi\.flushAuthSessionPersistence\(\)/);
+  assert.match(api, /const SIGN_IN_PATHS = new Set\(\["\/api\/auth\/login", "\/api\/auth\/device\/login", "\/api\/auth\/test-mode"\]\)/);
+  assert.match(api, /if \(!SIGN_IN_PATHS\.has\(pathname\)\) await flushSharedStatePersistence\(\);/);
+  const device = slice('if (req.method === "POST" && pathname === "/api/auth/device/login")', '// Truck QR links authenticate');
+  assert.match(device, /await attendanceDeviceAuth\.pinMatchesAsync\(/);
+  assert.match(device, /result\.created\?flushMutationPersistence\(\):null/);
+});
+
+test('large state uploads get longer time limits instead of being cut off at 3 s', () => {
+  const stateHttp = require('../src/server/state-http.cjs');
+  assert.equal(stateHttp.limitsFor(undefined), undefined);
+  assert.equal(stateHttp.limitsFor('x'.repeat(1000)), undefined);
+  assert.deepEqual(stateHttp.limitsFor('x'.repeat(300 * 1024)), {attemptMs: 20000, totalMs: 45000, attempts: 2});
+});
+
+test('the check-in sign-in page gives up after 40 s with a clear message', () => {
+  const page = readFileSync(new URL('../src/app/attendance-auth/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /setTimeout\(\(\)=>controller\.abort\(\),40000\)/);
+  assert.match(page, /ระบบตอบช้ากว่าปกติ กรุณากดยืนยันอีกครั้ง/);
+});
+
+test('saving twice in a row leaves the stored jobs unchanged, so they are not re-uploaded', () => {
+  const flightRisk = require('../src/server/flight-risk.cjs');
+  const job = {houseNumber: 'H1', flightNo: 'TG123', flightTime: new Date(Date.now() + 30 * 3600000).toISOString(), status: 'Pending', minutesToAirportDue: 5};
+  const db = {jobs: [job], alerts: []};
+  flightRisk.refresh(db, {now: Date.now()});
+  const first = JSON.stringify(db.jobs);
+  flightRisk.refresh(db, {now: Date.now() + 1234});
+  assert.equal(JSON.stringify(db.jobs), first);
+  assert.equal('minutesToAirportDue' in job, false);
+  assert.equal(typeof flightRisk.derive(job).minutesToAirportDue, 'number');
+});
