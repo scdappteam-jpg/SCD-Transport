@@ -322,6 +322,8 @@ function fieldOpsRoleAccess(role) {
 }
 
 function allowedWebViews(role) {
+    // Staff self-service period (server decides): own HR only.
+    if (typeof state !== "undefined" && state.hrOnly && !["Admin","Executive","People_Viewer"].includes(role)) return ["hr"];
     const operations = ["Admin","Executive","Team_Transport","Terminal","CS","Billing"].includes(role) ? ["operations-control"] : [];
     if (role === "Employee") return ["dashboard","hr"];
     if (role === "People_Viewer") return [];
@@ -351,6 +353,10 @@ function applyWebRoleVisibility() {
     const user = currentWebUser();
     if (!user) return;
     const allowed = allowedWebViews(user.role);
+    // Staff self-service: hide the work shortcuts in the top bar and HR manager tools.
+    document.body.classList.toggle("hr-only", allowed.length === 1 && allowed[0] === "hr");
+    $$("[data-hr-manager]").forEach(button => button.hidden = !["Admin", "Executive"].includes(user.role));
+    $$("[data-hr-attendance]").forEach(button => button.hidden = !allowed.includes("attendance"));
     if (!allowed.includes("operations-control")) window.OperationsWorkspace?.clear();
     $$('[data-view="operations-control"]').forEach(button => button.hidden = !allowed.includes("operations-control"));
     const alertBell = $("#alertBell");
@@ -960,8 +966,12 @@ async function refresh(options) {
     notifyTargetedAlerts(state.dashboard?.alerts);
     state.customers = data.customers || [];
     state.users = data.users || [];
+    state.hrOnly = data.hrOnly === true;
     renderWebLoginUsers();
-    try {
+    if (state.hrOnly) {
+        state.loadPlan = null;
+        state.lpTodayOutbound = 0;
+    } else try {
         const lpData = await api("/api/loadplan/latest", null, "GET");
         state.loadPlan = lpData.latest || null;
         state.lpTodayOutbound = lpData.todayOutbound || 0;
@@ -7789,6 +7799,11 @@ async function resetStaffPin(button) {
 function renderStaff() {
     const codeButton = $("#assignScdCodesBtn");
     if (codeButton) codeButton.hidden = currentWebUser()?.role !== "Admin";
+    const accessPanel = $("#staffAccessPanel");
+    if (accessPanel) {
+        accessPanel.hidden = currentWebUser()?.role !== "Admin";
+        if (!accessPanel.hidden && !state.staffAccessLoaded) loadStaffAccess();
+    }
     const users = state.personnelDirectoryLoaded ? state.personnelDirectory : [];
     if (!state.personnelDirectoryLoaded) {
         $("#staffTotal").textContent = state.personnelDirectoryLoading ? "…" : "0";
@@ -10781,6 +10796,8 @@ function bindEvents() {
     });
     $("#assignScdCodesBtn").addEventListener("click", event => standardizeEmployeeCodes(event.currentTarget));
     $("#staffResetPinBtn")?.addEventListener("click", event => resetStaffPin(event.currentTarget));
+    $("#staffHrOnlyToggle")?.addEventListener("change", event => setStaffHrOnly(event.currentTarget));
+    $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());
@@ -13743,6 +13760,100 @@ async function dockRemoveQueue(house) {
     _renderDockHtml();
 }
 
+
+/* ══════════ เปิดให้พนักงานเข้าใช้: โหมดเห็นเฉพาะ HR + ออก PIN ชั่วคราว (Admin) ══════════ */
+const STAFF_PIN_STATE_LABEL = { none: "ยังไม่มี PIN", issued: "ออกแล้ว รอเปลี่ยน", ready: "ตั้ง PIN เองแล้ว" };
+
+async function loadStaffAccess() {
+    state.staffAccessLoaded = true;
+    const summary = $("#staffAccessSummary");
+    try {
+        const data = await api("/api/admin/staff-access", null, "GET");
+        state.staffAccess = data;
+        const toggle = $("#staffHrOnlyToggle");
+        if (toggle) toggle.checked = data.mode?.hrOnly === true;
+        if (summary) summary.textContent = `พนักงาน ${data.people.length} คน · ยังไม่มี PIN ${data.counts.none} · ออกแล้วรอเปลี่ยน ${data.counts.issued} · ตั้ง PIN เองแล้ว ${data.counts.ready}`;
+    } catch (error) {
+        state.staffAccessLoaded = false;
+        if (summary) summary.textContent = error.message || "โหลดสถานะไม่สำเร็จ";
+    }
+}
+
+async function setStaffHrOnly(toggle) {
+    const hrOnly = toggle.checked;
+    const message = hrOnly
+        ? "เปิดโหมดเห็นเฉพาะ HR?\n\nพนักงานทุกบทบาท (ยกเว้น Admin, ผู้บริหาร, ผู้ดูแลทะเบียน) จะเห็นแค่ข้อมูล HR และการลงเวลาของตัวเอง เมนูงานอื่นจะใช้ไม่ได้จนกว่าจะปิดโหมดนี้"
+        : "ปิดโหมดเห็นเฉพาะ HR?\n\nพนักงานจะกลับไปเห็นเมนูงานตามบทบาทของตัวเอง (บทบาท Employee ยังเห็นเฉพาะ HR เหมือนเดิม)";
+    if (!window.confirm(message)) { toggle.checked = !hrOnly; return; }
+    toggle.disabled = true;
+    try {
+        const data = await api("/api/admin/staff-access/mode", { hrOnly });
+        toggle.checked = data.mode.hrOnly === true;
+        toast(toggle.checked ? "เปิดโหมดเห็นเฉพาะ HR แล้ว" : "ปิดโหมดเห็นเฉพาะ HR แล้ว");
+    } catch (error) {
+        toggle.checked = !hrOnly;
+        toast(error.message || "บันทึกไม่สำเร็จ");
+    } finally { toggle.disabled = false; }
+}
+
+async function openIssuePins() {
+    const box = $("#staffIssuePinsBox");
+    if (!box) return;
+    await loadStaffAccess();
+    const people = state.staffAccess?.people || [];
+    box.hidden = false;
+    box.innerHTML = `<p>เลือกคนที่จะออก PIN ชั่วคราว ระบบสุ่ม PIN ให้คนละชุด และทุกคนต้องตั้ง PIN ของตัวเองตอนเข้าครั้งแรก ถ้าเลือกคนที่ตั้ง PIN เองแล้ว PIN เดิมของเขาจะใช้ไม่ได้ทันที</p>
+      <div class="button-pair"><button type="button" data-pin-pick="none">เลือกคนที่ยังไม่มี PIN</button><button type="button" data-pin-pick="clear" class="secondary">ไม่เลือกเลย</button></div>
+      <div class="staff-pin-list"><table><thead><tr><th></th><th>รหัส</th><th>ชื่อ</th><th>สถานะ</th></tr></thead><tbody>${people.map(p => `<tr><td><input type="checkbox" data-pin-user="${safeHtml(p.id)}" ${p.state === "none" ? "checked" : ""} aria-label="เลือก ${safeHtml(p.code)}"></td><td>${safeHtml(p.code)}</td><td>${safeHtml(p.name)}${p.nickname ? ` (${safeHtml(p.nickname)})` : ""}</td><td>${STAFF_PIN_STATE_LABEL[p.state] || p.state}</td></tr>`).join("")}</tbody></table></div>
+      <div class="button-pair"><button type="button" id="staffIssuePinsConfirm" class="primary-button">ออก PIN ให้ที่เลือก</button></div>`;
+    const picked = () => $$("#staffIssuePinsBox [data-pin-user]:checked").map(input => input.dataset.pinUser);
+    const confirmButton = $("#staffIssuePinsConfirm");
+    const syncCount = () => { confirmButton.textContent = `ออก PIN ให้ที่เลือก (${picked().length} คน)`; };
+    syncCount();
+    box.addEventListener("change", syncCount);
+    $$("#staffIssuePinsBox [data-pin-pick]").forEach(button => button.addEventListener("click", () => {
+        $$("#staffIssuePinsBox [data-pin-user]").forEach(input => {
+            const person = people.find(p => p.id === input.dataset.pinUser);
+            input.checked = button.dataset.pinPick === "none" && person?.state === "none";
+        });
+        syncCount();
+    }));
+    confirmButton.addEventListener("click", () => runAction(confirmButton, async () => {
+        const userIds = picked();
+        if (!userIds.length) { toast("ยังไม่ได้เลือกพนักงาน"); return; }
+        const replacing = userIds.filter(id => people.find(p => p.id === id)?.state === "ready").length;
+        if (!window.confirm(`ออก PIN ชั่วคราวให้ ${userIds.length} คน?${replacing ? `\n\nมี ${replacing} คนที่ตั้ง PIN เองแล้ว PIN เดิมของเขาจะใช้ไม่ได้ทันที` : ""}\n\nPIN จะแสดงครั้งเดียว ต้องพิมพ์หรือดาวน์โหลดเก็บไว้ก่อนออกจากหน้านี้`)) return;
+        const data = await api("/api/admin/users/issue-pins", { userIds });
+        showIssuedPins(data.issued);
+        state.staffAccessLoaded = false;
+        loadStaffAccess();
+        toast(`ออก PIN ชั่วคราวแล้ว ${data.issued.length} คน`);
+    }));
+}
+
+function showIssuedPins(issued) {
+    const box = $("#staffIssuePinsBox");
+    box.innerHTML = `<p><strong>PIN แสดงครั้งเดียว</strong> พิมพ์หรือดาวน์โหลดเก็บไว้ก่อนออกจากหน้านี้ เข้าระบบด้วยรหัสพนักงาน + PIN นี้ แล้วระบบจะให้ตั้ง PIN ของตัวเอง</p>
+      <table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>PIN ชั่วคราว</th></tr></thead><tbody>${issued.map(p => `<tr><td>${safeHtml(p.code)}</td><td>${safeHtml(p.name)}${p.nickname ? ` (${safeHtml(p.nickname)})` : ""}</td><td><strong>${safeHtml(p.pin)}</strong></td></tr>`).join("")}</tbody></table>
+      <div class="button-pair"><button type="button" id="staffPinsPrint" class="primary-button">พิมพ์ใบแจ้ง PIN</button><button type="button" id="staffPinsCsv">ดาวน์โหลด CSV</button><button type="button" id="staffPinsClose" class="secondary">ปิด (ลบ PIN ออกจากหน้าจอ)</button></div>`;
+    $("#staffPinsPrint").addEventListener("click", () => {
+        const site = window.location.origin + "/legacy/index.html";
+        const slips = issued.map(p => `<div class="slip"><h2>SCD Transport · เข้าใช้ระบบครั้งแรก</h2><p>ชื่อ <b>${safeHtml(p.name)}${p.nickname ? ` (${safeHtml(p.nickname)})` : ""}</b></p><p>รหัสพนักงาน <b class="big">${safeHtml(p.code)}</b></p><p>PIN ชั่วคราว <b class="big">${safeHtml(p.pin)}</b></p><p class="note">เข้าที่ ${safeHtml(site)} แล้วตั้ง PIN ใหม่ 6 หลักของตัวเอง ห้ามบอก PIN กับผู้อื่น</p></div>`).join("");
+        const win = window.open("", "_blank");
+        if (!win) { toast("เบราว์เซอร์บล็อกหน้าต่างพิมพ์ กรุณาอนุญาตป็อปอัพ"); return; }
+        win.document.write(`<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบแจ้ง PIN</title><style>body{font-family:sans-serif;margin:0}.slip{border:1px dashed #555;padding:12px 16px;margin:8px;break-inside:avoid}.slip h2{font-size:15px;margin:0 0 6px}.slip p{margin:4px 0;font-size:14px}.big{font-size:20px;letter-spacing:2px}.note{font-size:12px;color:#444}@media print{.slip{margin:4px}}</style></head><body>${slips}</body></html>`);
+        win.document.close();
+        win.focus();
+        win.print();
+    });
+    $("#staffPinsCsv").addEventListener("click", () => {
+        const quote = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const csv = "﻿code,name,nickname,temporaryPin\n" + issued.map(p => [p.code, p.name, p.nickname, p.pin].map(quote).join(",")).join("\n");
+        const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a"); link.href = url; link.download = "SCD-temporary-pins.csv"; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    $("#staffPinsClose").addEventListener("click", () => { box.innerHTML = ""; box.hidden = true; });
+}
 
 /* ══════════ ป็อปอัพกรอกข้อมูลในระบบ (แทน prompt ของเบราว์เซอร์) ══════════ */
 function scdPrompt(options) {
