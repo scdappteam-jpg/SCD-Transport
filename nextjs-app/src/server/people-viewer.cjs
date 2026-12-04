@@ -623,4 +623,4 @@ function reviewPerson(db, { actor, employeeId, now = new Date().toISOString() })
     return directory(db).find(item => item.id === userKey);
 }
 
-module.exports = { VIEWER_ROLE, canEditRegister, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, cleanupAndRenumber, undoCleanup, changePassword, createPerson, updatePerson, reviewPerson };
+module.exports = { VIEWER_ROLE, canEditRegister, TEST_VIEWER_CODE, validateRecords, provision, provisionTest, provisionAdditional, provisionScdViewerAccess, directory, assignScdCodes, cleanupAndRenumber, undoCleanup, changePassword, createPerson, updatePerson, reviewPerson, photoOf };
