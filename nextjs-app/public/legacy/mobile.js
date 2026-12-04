@@ -114,7 +114,16 @@ function openRequestedMobileView() {
     const brandSubtitle = document.querySelector(".mh-name span");
     if (brandTitle) brandTitle.textContent = "S.C.D.TRANSPORT";
     if (brandSubtitle) brandSubtitle.textContent = attendance ? "ลงเวลาพนักงาน · Attendance" : "Field Operation · งานภาคสนาม";
-    if (!attendance) return false;
+    if (!attendance) return driverCheckinFirst();
+    if (typeof showMnav === "function") showMnav("work");
+    if (typeof showTab === "function") showTab("attendance");
+    return true;
+}
+
+// Drivers start every visit on check-in; after that they move freely between screens.
+function driverCheckinFirst() {
+    if (driverCheckinFirst.shown || currentUser()?.role !== "Driver") return false;
+    driverCheckinFirst.shown = true;
     if (typeof showMnav === "function") showMnav("work");
     if (typeof showTab === "function") showTab("attendance");
     return true;
@@ -568,7 +577,7 @@ function allowedMobileTabs(role) {
     if (role === "People_Viewer") return [ "attendance" ];
     if ([ "Tagging_Staff", "QA_Inspector" ].includes(role)) return [ "quality", "attendance" ];
     if ([ "CS", "Employee", "Console_Office" ].includes(role)) return [ "attendance" ];
-    if (role === "Driver") return [ "pickup", "attendance" ];
+    if (role === "Driver") return [ "attendance", "pickup" ];
     if (role === "WH_Staff") return [ "inbound", "quality", "outbound", "attendance" ];
     if (role === "WH3_TeamLeader") return [ "inbound", "quality", "outbound", "attendance" ];
     if (role === "Team_Transport") return [ "inbound", "outbound", "attendance" ];
@@ -2640,7 +2649,8 @@ function renderAttendanceStatus(record) {
         badge.textContent = "ยังไม่ได้เช็คอิน";
         badge.className = "att-status-badge att-status-out";
         if (card) card.hidden = true;
-        if (selectors) selectors.hidden = false;
+        // Drivers do not pick a zone or job type: the check-in takes the place from GPS and the job type from the role.
+        if (selectors) selectors.hidden = currentUser()?.role === "Driver";
         if (checkinBtn) checkinBtn.hidden = false;
         if (checkoutBtn) checkoutBtn.hidden = true;
         stopAttendanceLocationTracking("inactive", false);

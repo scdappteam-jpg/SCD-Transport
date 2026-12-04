@@ -98,5 +98,5 @@ test('phone Back/Forward moves between the staff tabs instead of leaving the pag
   assert.match(mobile,/history\.pushState\(entry, "", location\.href\)/,'same address: keeps ?verified=device');
   assert.match(mobile,/window\.addEventListener\("popstate", event => \{\n\s+const entry = event\.state;/);
   assert.match(mobile,/function switchMHr\(tab, opts\) \{\n\s+mhrState\.tab = tab;\n\s+mnavHistory\(\{ mnav: "hr", mhr: tab \}, opts\);/);
-  assert.match(readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),/back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204"><\/script>/);
+  assert.match(readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),/back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204"><\/script>/);
 });
