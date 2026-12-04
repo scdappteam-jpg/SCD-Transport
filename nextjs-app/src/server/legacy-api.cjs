@@ -51,6 +51,7 @@ const pickupCountCheck = require("./pickup-count-check.cjs");
 const splitLegs = require("./split-legs.cjs");
 const srsAlerts = require("./srs-alerts.cjs");
 const importWatch = require("./import-watch.cjs");
+const consolPlan = require("./consol-plan.cjs");
 const dockLayout = require("./dock-layout.cjs");
 const whGeofence = require("./wh-geofence.cjs");
 const lithiumControl = require("./lithium-control.cjs");
@@ -3160,7 +3161,10 @@ async function processImportFeedDirectory() {
             try {
                 const rows = parseXlsxRows(fileBuf);
                 const kind = detectXlsxKind(rows);
-                if (kind === "consol") result = importGlobalConsolRows(db, consolXlsxToCsv(rows)); else if (kind === "pickup") result = importPickupXlsxRows(db, rows);
+                if (kind === "consol") {
+                    result = importGlobalConsolRows(db, consolXlsxToCsv(rows));
+                    await sendConsolPlanAlerts(db, [ readConsolPlan(db, rows, name) ]);
+                } else if (kind === "pickup") result = importPickupXlsxRows(db, rows);
             } catch (err) {
                 console.error("[feed] xlsx parse failed:", name, err.message);
             }
@@ -3561,7 +3565,8 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         skippedOldRows: 0,
         skipped: 0,
         errors: 0,
-        reports: []
+        reports: [],
+        planReports: []
     };
     for (const att of attachments) {
         const name = String(att.fileName || att.filename || att.name || "attachment").slice(0, 180);
@@ -3597,8 +3602,10 @@ async function processEmailAttachments(db, attachments, meta = {}) {
             if (isXlsx) {
                 const rows = parseXlsxRows(buf);
                 kind = detectXlsxKind(rows);
-                if (kind === "consol") result = importGlobalConsolRows(db, consolXlsxToCsv(rows));
-                else if (kind === "pickup") result = importPickupXlsxRows(db, rows);
+                if (kind === "consol") {
+                    result = importGlobalConsolRows(db, consolXlsxToCsv(rows));
+                    summary.planReports.push(readConsolPlan(db, rows, name));
+                } else if (kind === "pickup") result = importPickupXlsxRows(db, rows);
             } else {
                 const csvText = buf.toString("utf8");
                 kind = isGlobalConsolFormat(csvText) ? "consol-csv" : "scd-csv";
@@ -3654,10 +3661,24 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         await createAlert(db, `อีเมลอัตโนมัติ (n8n): อ่านไฟล์แนบไม่สำเร็จ ${summary.errors} ไฟล์ — ตรวจสอบรูปแบบไฟล์`, "warning");
     }
     await sendImportAlerts(db, summary.reports);
+    await sendConsolPlanAlerts(db, summary.planReports);
     return summary;
 }
 
 // Targeted alerts for what changed in each imported plan file (import-watch.cjs).
+// Consol Planning sections with no Master-House pairing (consol-plan.cjs): kept as a plan, alerts only.
+function readConsolPlan(db, rows, fileName) {
+    try { return consolPlan.store(db, consolPlan.parse(rows), { at: nowIso(), fileName: fileName }); } catch (error) { console.warn("Consol plan read failed", error.message); return null; }
+}
+
+async function sendConsolPlanAlerts(db, reports) {
+    for (const report of reports || []) {
+        for (const alert of consolPlan.alerts(report)) {
+            try { await srsAlerts.notify(db, createAlert, alert); } catch (error) { console.warn("Consol plan alert failed", error.message); }
+        }
+    }
+}
+
 async function sendImportAlerts(db, reports) {
     for (const report of reports || []) {
         for (const alert of importWatch.alerts(report)) {
@@ -5895,6 +5916,11 @@ async function handleApi(req, res, pathname) {
             dashboard: buildDashboard(db)
         });
     }
+    if (req.method === "GET" && pathname === "/api/import/consol-plan") {
+        const actor = requireSessionRole(db, req, [ "CS", "Team_Transport", "Admin", "Executive" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูแผน Consol" });
+        return sendJson(res, 200, { ok: true, plan: db.consolPlan || null });
+    }
     if (req.method === "POST" && pathname === "/api/import/file-change-accept") {
         const payload = await parseBody(req);
         const actor = requireSessionRole(db, req, [ "CS", "Team_Transport", "Admin", "Executive" ]);
@@ -5947,6 +5973,8 @@ async function handleApi(req, res, pathname) {
             const history = recordImportHistory(db, result, payload.fileName || "Consol Planning.xlsx", "Manual");
             const fileReport = importWatch.after(db, "consol", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Consol Planning.xlsx" });
             await sendImportAlerts(db, [ fileReport ]);
+            const planReport = readConsolPlan(db, rows, payload.fileName || "Consol Planning.xlsx");
+            await sendConsolPlanAlerts(db, [ planReport ]);
             const criticalChanges = result.changes.filter(change => change.changes.some(item => item !== "NEW_JOB"));
             if (criticalChanges.length) {
                 await createAlert(db, `Consol update: มี ${criticalChanges.length} งานที่ข้อมูลเปลี่ยน กรุณาตรวจเที่ยวบินและปลายทาง`, "danger");
@@ -5958,6 +5986,7 @@ async function handleApi(req, res, pathname) {
                 ok: true,
                 kind: kind,
                 fileReport: fileReport,
+                plan: planReport ? { masters: planReport.masters, houses: planReport.houses, housesInJobs: planReport.housesInJobs, newMasters: planReport.newMasters.length, mawbAssigned: planReport.mawbAssigned.length, flightChanged: planReport.flightChanged.length } : null,
                 imported: result.imported.length,
                 newJobs: result.newJobs,
                 changedJobs: result.changedJobs || 0,

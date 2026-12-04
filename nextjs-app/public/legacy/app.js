@@ -9601,7 +9601,8 @@ async function confirmPendingImport() {
             duplicateJobs: Math.max(0, (data.imported || 0) - (data.newJobs || 0) - (data.changedJobs || 0)),
             notIssued: data.notIssued || 0
         }, `${pending.fileName} / ${kindLabel}`);
-        toast(`Import ${kindLabel} สำเร็จ: งานใหม่ ${data.newJobs || 0} · อัปเดต ${data.changedJobs || 0} รายการ`);
+        const planNote = data.plan ? ` · แผนรอจับคู่: Master ${data.plan.masters} · House ${data.plan.houses}` : "";
+        toast(`Import ${kindLabel} สำเร็จ: งานใหม่ ${data.newJobs || 0} · อัปเดต ${data.changedJobs || 0} รายการ${planNote}`);
     } else {
         const data = await api("/api/admin/import-flight", {
             csvText: pending.csvText
