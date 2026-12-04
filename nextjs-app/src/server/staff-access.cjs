@@ -10,6 +10,7 @@
 const crypto = require('node:crypto');
 const deviceAuth = require('./attendance-device-auth.cjs');
 const hrSecurity = require('./hr-security.cjs');
+const adminPinReset = require('./admin-pin-reset.cjs');
 
 const EXEMPT_ROLES = new Set(['Admin', 'Executive', 'People_Viewer']);
 
@@ -98,18 +99,21 @@ function randomPin(user) {
     fail('สุ่ม PIN ไม่สำเร็จ', 500, 'PIN_GENERATION_FAILED');
 }
 
-// Validates the whole list before anything changes.
-function prepareIssue(db, { actor, userIds, hasCredential }) {
+// Validates the whole list before anything changes. With sharedPin, everyone
+// selected gets that same temporary PIN (typed by the Admin); otherwise each
+// person gets a random one.
+function prepareIssue(db, { actor, userIds, hasCredential, sharedPin }) {
     if (!actor || actor.role !== 'Admin') fail('เฉพาะ Admin เท่านั้นที่ออก PIN ได้', 403, 'FORBIDDEN');
     const ids = [...new Set((Array.isArray(userIds) ? userIds : []).map(id => String(id || '').trim()).filter(Boolean))];
     if (!ids.length) fail('เลือกพนักงานอย่างน้อย 1 คน', 422, 'USERS_REQUIRED');
     if (ids.length > 300) fail('ออกได้ครั้งละไม่เกิน 300 คน', 422, 'TOO_MANY');
+    const shared = sharedPin === undefined || sharedPin === null || sharedPin === '' ? null : adminPinReset.checkTemporaryPin(sharedPin);
     const allowed = new Map(candidates(db, actor, hasCredential).map(p => [p.id, p]));
     const missing = ids.filter(id => !allowed.has(id));
     if (missing.length) fail(`ออก PIN ให้บัญชีเหล่านี้ไม่ได้: ${missing.join(', ')}`, 409, 'USER_NOT_ELIGIBLE');
     return ids.map(id => {
         const user = db.users.find(u => u.id === id);
-        return { user, pin: randomPin(user) };
+        return { user, pin: shared || randomPin(user), shared: Boolean(shared) };
     });
 }
 
@@ -129,7 +133,7 @@ function applyIssue(db, { actor, items, at }) {
     db.hr.auditLogs.push({
         id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         action: 'AdminBulkPinIssue', actorId: actor.id,
-        detail: { count: items.length, codes: items.map(item => item.user.code || item.user.id), sessionsEnded: before - db.authSessions.length },
+        detail: { count: items.length, sharedPin: items.some(item => item.shared), codes: items.map(item => item.user.code || item.user.id), sessionsEnded: before - db.authSessions.length },
         at
     });
     return {

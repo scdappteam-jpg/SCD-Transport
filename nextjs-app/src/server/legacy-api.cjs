@@ -3993,7 +3993,7 @@ async function handleApi(req, res, pathname) {
         const payload = await parseBody(req);
         try {
             const actor = sessionUser(db, req);
-            const items = staffAccess.prepareIssue(db, { actor, userIds: payload.userIds, hasCredential: user => Boolean(passwordHashForUser(user)) });
+            const items = staffAccess.prepareIssue(db, { actor, userIds: payload.userIds, sharedPin: payload.sharedPin, hasCredential: user => Boolean(passwordHashForUser(user)) });
             // Accounts signed in through Supabase Auth must get the same PIN there, or the old one would keep working.
             for (const item of items) await updateSupabaseAuthPassword(item.user, item.pin);
             const result = staffAccess.applyIssue(db, { actor, items, at: nowIso() });

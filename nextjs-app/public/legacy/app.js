@@ -13805,6 +13805,7 @@ async function openIssuePins() {
     box.innerHTML = `<p>เลือกคนที่จะออก PIN ชั่วคราว ระบบสุ่ม PIN ให้คนละชุด และทุกคนต้องตั้ง PIN ของตัวเองตอนเข้าครั้งแรก ถ้าเลือกคนที่ตั้ง PIN เองแล้ว PIN เดิมของเขาจะใช้ไม่ได้ทันที</p>
       <div class="button-pair"><button type="button" data-pin-pick="none">เลือกคนที่ยังไม่มี PIN</button><button type="button" data-pin-pick="clear" class="secondary">ไม่เลือกเลย</button></div>
       <div class="staff-pin-list"><table><thead><tr><th></th><th>รหัส</th><th>ชื่อ</th><th>สถานะ</th></tr></thead><tbody>${people.map(p => `<tr><td><input type="checkbox" data-pin-user="${safeHtml(p.id)}" ${p.state === "none" ? "checked" : ""} aria-label="เลือก ${safeHtml(p.code)}"></td><td>${safeHtml(p.code)}</td><td>${safeHtml(p.name)}${p.nickname ? ` (${safeHtml(p.nickname)})` : ""}</td><td>${STAFF_PIN_STATE_LABEL[p.state] || p.state}</td></tr>`).join("")}</tbody></table></div>
+      <label class="staff-pin-shared">PIN ครั้งแรกเหมือนกันทุกคน (ตัวเลข 6 หลัก · เว้นว่าง = สุ่มคนละชุด)<input id="staffSharedPin" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="เว้นว่างเพื่อสุ่ม"></label>
       <div class="button-pair"><button type="button" id="staffIssuePinsConfirm" class="primary-button">ออก PIN ให้ที่เลือก</button></div>`;
     const picked = () => $$("#staffIssuePinsBox [data-pin-user]:checked").map(input => input.dataset.pinUser);
     const confirmButton = $("#staffIssuePinsConfirm");
@@ -13821,9 +13822,12 @@ async function openIssuePins() {
     confirmButton.addEventListener("click", () => runAction(confirmButton, async () => {
         const userIds = picked();
         if (!userIds.length) { toast("ยังไม่ได้เลือกพนักงาน"); return; }
+        const sharedPin = ($("#staffSharedPin")?.value || "").trim();
+        if (sharedPin && !/^\d{6}$/.test(sharedPin)) { toast("PIN ต้องเป็นตัวเลข 6 หลัก หรือเว้นว่างเพื่อสุ่ม"); return; }
         const replacing = userIds.filter(id => people.find(p => p.id === id)?.state === "ready").length;
+        if (sharedPin && !window.confirm(`ทุกคนที่เลือก (${userIds.length} คน) จะได้ PIN ครั้งแรกเหมือนกัน\n\nใครรู้ PIN นี้และรู้รหัสพนักงานของคนอื่น จะเข้าบัญชีคนที่ยังไม่ได้เปลี่ยน PIN ได้ ควรให้ทุกคนเข้าและตั้ง PIN ของตัวเองโดยเร็ว\n\nยืนยันใช้ PIN เดียวกัน?`)) return;
         if (!window.confirm(`ออก PIN ชั่วคราวให้ ${userIds.length} คน?${replacing ? `\n\nมี ${replacing} คนที่ตั้ง PIN เองแล้ว PIN เดิมของเขาจะใช้ไม่ได้ทันที` : ""}\n\nPIN จะแสดงครั้งเดียว ต้องพิมพ์หรือดาวน์โหลดเก็บไว้ก่อนออกจากหน้านี้`)) return;
-        const data = await api("/api/admin/users/issue-pins", { userIds });
+        const data = await api("/api/admin/users/issue-pins", sharedPin ? { userIds, sharedPin } : { userIds });
         showIssuedPins(data.issued);
         state.staffAccessLoaded = false;
         loadStaffAccess();
