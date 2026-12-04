@@ -8447,6 +8447,21 @@ function hrCanManageCore() {
     return [ "Admin", "Executive" ].includes(currentWebUser()?.role);
 }
 
+// One readiness check: a short status line; long name lists stay folded.
+function hrReadinessRow(check) {
+    const ids = check.employeeIds || [];
+    const names = ids.length ? `<details><summary>ดูรายชื่อ ${ids.length} คน</summary><p>${safeHtml(ids.map(hrEmployeeName).join(", "))}</p></details>` : "";
+    let note = "";
+    if (check.key === "supervisors" && check.coveredBy?.length) {
+        note = ids.length ? `พนักงาน ${ids.length} คนที่ยังไม่มีหัวหน้าตรง ส่งคำขอไปที่ ${check.coveredBy.join(", ")} (ใครอนุมัติก่อนก็ได้)` : `ผู้อนุมัติขั้นแรก: ${check.coveredBy.join(", ")}`;
+    } else if (check.key === "supervisors" && ids.length) {
+        note = `พนักงาน ${ids.length} คนยังไม่มีหัวหน้าตรง ตั้งหัวหน้าในโปรไฟล์ หรือเลือกผู้อนุมัติขั้นแรกในหน้าอนุมัติ`;
+    } else if (ids.length) {
+        note = `ยังขาดอีก ${ids.length} คน`;
+    }
+    return `<article class="hr-request-row"><div><strong>${check.ok ? "✓" : "ต้องตั้งค่า ·"} ${safeHtml(check.label)}</strong>${note ? `<p>${safeHtml(note)}</p>` : ""}${names}</div></article>`;
+}
+
 function renderHrOperationsSetup() {
     let container = document.getElementById("hrOperationsSetup");
     if (!hrCanManageCore()) { container?.remove(); return; }
@@ -8477,7 +8492,7 @@ function renderHrOperationsSetup() {
       </section>
       <section class="card hr-request-card">
         <div class="card-head"><div><h2>ตรวจความพร้อม HR</h2><p>เงินเดือนเป็นร่างตรวจสอบเท่านั้น ยังไม่เปิดจ่ายจริง</p></div></div>
-        ${checks.map(check => `<article class="hr-request-row"><div><strong>${check.ok ? "✓" : "ต้องตั้งค่า"} ${safeHtml(check.label)}</strong>${check.employeeIds?.length ? `<p>${safeHtml(check.employeeIds.map(hrEmployeeName).join(", "))}</p>` : ""}</div></article>`).join("")}
+        ${checks.map(hrReadinessRow).join("")}
         <h3>รอบเงินเดือนร่างล่าสุด</h3>
         ${(state.hrPayrollRuns || []).slice(0, 3).map(run => `<article><strong>${safeHtml(run.periodStart)} – ${safeHtml(run.periodEnd)}</strong><p>${safeHtml((run.warnings || ["ร่างเดิม ต้องสร้างใหม่เพื่อใช้การตรวจสอบล่าสุด"]).join(" · "))}</p>
           <div style="overflow:auto"><table class="hr-rep-tbl"><thead><tr><th>พนักงาน</th><th>OT ชม.</th><th>OT ร่าง</th><th>สุทธิร่าง</th></tr></thead><tbody>${(run.rows || []).map(row => `<tr><td>${safeHtml(hrEmployeeName(row.employeeId))}</td><td>${safeHtml(row.otHours)}</td><td>${safeHtml(money(row.otAmount))}</td><td>${safeHtml(money(row.netPay))}</td></tr>`).join("")}</tbody></table></div></article>`).join("") || '<p>ยังไม่มีรอบเงินเดือน</p>'}
