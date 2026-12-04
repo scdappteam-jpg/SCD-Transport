@@ -662,13 +662,31 @@ function authSessionStateId() {
     return `${SUPABASE_STATE_ID}:auth-sessions`;
 }
 
+// Sign-ins save the whole session list.  Coalesce them like the state
+// document: one upload carries every session added while the last one ran.
+let authSessionLatest = [];
+let authSessionDirty = false;
+let authSessionRunning = null;
+
 function scheduleAuthSessionPersist(sessions) {
     if (!supabaseEnabled()) return Promise.resolve();
-    const snapshot = sanitizedClone(Array.isArray(sessions) ? sessions : []);
-    authSessionPersistPromise = authSessionPersistPromise.catch(() => {}).then(() => supabaseRequest("POST", "", {
-        id: authSessionStateId(), data: { sessions: snapshot }, updated_at: nowIso()
-    }));
+    authSessionLatest = Array.isArray(sessions) ? sessions : [];
+    authSessionDirty = true;
+    if (!authSessionRunning) authSessionRunning = authSessionPersistPromise.catch(() => {}).then(drainAuthSessionPersist);
+    authSessionPersistPromise = authSessionRunning;
     return authSessionPersistPromise;
+}
+
+async function drainAuthSessionPersist() {
+    try {
+        while (authSessionDirty) {
+            authSessionDirty = false;
+            const snapshot = sanitizedClone(authSessionLatest);
+            await supabaseRequest("POST", "", { id: authSessionStateId(), data: { sessions: snapshot }, updated_at: nowIso() });
+        }
+    } finally {
+        authSessionRunning = null;
+    }
 }
 
 async function loadAuthSessions(db) {
@@ -741,6 +759,9 @@ async function loadDbFromSupabase() {
 // retaining the full chunked reload only for a newer shared-state version.
 async function refreshDbIfSharedStateChanged(force = false, onlyIfChanged = false) {
     if (!supabaseEnabled()) return;
+    // Our own upload is still running: the version differs only because of
+    // it.  Reloading now would drop writes queued behind it.
+    if (persistRunning) return;
     const now = Date.now();
     if (!force && now - lastSharedStateCheckAt < SUPABASE_STATE_CHECK_INTERVAL_MS) return;
     lastSharedStateCheckAt = now;
@@ -874,32 +895,58 @@ async function retrySupabasePersist() {
     return supabaseHealth;
 }
 
+// Many people saving at once (sign-in, PIN change) must not queue one full
+// snapshot upload per request.  While an upload is running, later writes only
+// mark the state dirty; the next upload sends the newest state once.  Each
+// upload is based on the version this worker last committed, so writes queued
+// behind our own upload no longer fail as version conflicts.
+let persistLatestDb = null;
+let persistDirty = false;
+let persistRunning = null;
+
 function scheduleSupabasePersist(db) {
     if (!supabaseEnabled()) return;
-    // เขียนทันที (ตัวตั้งเวลาอาจหายถ้าเครื่องถูกรีไซเคิลหลังตอบ response)
-    const snapshot = sanitizedClone(db);
-    snapshotVersions.set(snapshot, {expected: dbCacheUpdatedAt, commitId: crypto.randomUUID()});
     lastStateWriteError = null;
-    pendingSnapshot = snapshot;
-    dbPersistPromise = dbPersistPromise.catch(() => {}).then(async () => {
-        try {
-            const version = snapshotVersions.get(snapshot);
-            await persistDbToSupabase(snapshot, version.expected, version.commitId);
-            if (pendingSnapshot === snapshot) pendingSnapshot = null;
-            markSupabaseOk();
-        } catch (err) {
-            // ข้อมูลยังอยู่ในเครื่องและในหน่วยความจำ ไม่หาย — เข้าคิวลองใหม่ ไม่ขวางผู้ใช้
-            markSupabaseFailed(err);
-            if (err.code === 'STATE_WRITE_CONFLICT') {
-                lastStateWriteError = err;
+    persistLatestDb = db;
+    persistDirty = true;
+    if (!persistRunning) persistRunning = dbPersistPromise.catch(() => {}).then(drainSupabasePersist);
+    dbPersistPromise = persistRunning;
+}
+
+async function drainSupabasePersist() {
+    try {
+        while (persistDirty) {
+            persistDirty = false;
+            const source = persistLatestDb;
+            const snapshot = sanitizedClone(source);
+            snapshotVersions.set(snapshot, {expected: dbCacheUpdatedAt, commitId: crypto.randomUUID()});
+            pendingSnapshot = snapshot;
+            try {
+                // A reload replaced the cache under this write: never upload an
+                // older object on top of the newer shared version.
+                if (source !== dbCache) throw Object.assign(new Error("ข้อมูลกลางเปลี่ยนระหว่างบันทึก กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่"), {code: "STATE_WRITE_CONFLICT"});
+                const version = snapshotVersions.get(snapshot);
+                await persistDbToSupabase(snapshot, version.expected, version.commitId);
                 if (pendingSnapshot === snapshot) pendingSnapshot = null;
-                dbCache = null;
+                markSupabaseOk();
+            } catch (err) {
+                // ข้อมูลยังอยู่ในเครื่องและในหน่วยความจำ ไม่หาย — เข้าคิวลองใหม่ ไม่ขวางผู้ใช้
+                markSupabaseFailed(err);
+                if (err.code === 'STATE_WRITE_CONFLICT') {
+                    lastStateWriteError = err;
+                    if (pendingSnapshot === snapshot) pendingSnapshot = null;
+                    dbCache = null;
+                    persistDirty = false;
+                    return;
+                }
+                supabaseHealth.pendingWrites = 1;
+                queueRetry();
                 return;
             }
-            supabaseHealth.pendingWrites = 1;
-            queueRetry();
         }
-    });
+    } finally {
+        persistRunning = null;
+    }
 }
 
 let lastMirrorError = null;
@@ -1457,6 +1504,10 @@ async function savePeopleDirectoryPhoto(photoBase64, identity) {
         if (!response.ok) throw Object.assign(new Error("ไม่สามารถเก็บรูปถ่ายลงพื้นที่จัดเก็บถาวรได้"), { statusCode: 503 });
     }
     return `/storage/profile/${filename}`;
+}
+
+function serverPasswordMatchesAsync(password, encoded) {
+    return attendanceDeviceAuth.pinMatchesAsync(String(password || ""), encoded);
 }
 
 function serverPasswordMatches(password, encoded) {
@@ -4017,9 +4068,11 @@ async function handleApi(req, res, pathname) {
                 error: "ยังไม่ได้ตั้งค่ารหัสผ่านฝั่งเซิร์ฟเวอร์",
                 code: "SERVER_AUTH_NOT_CONFIGURED"
             });
-            if (!serverPasswordMatches(payload.password, passwordHash)) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
+            if (!await serverPasswordMatchesAsync(payload.password, passwordHash)) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         }
         const token = crypto.randomBytes(32).toString("base64url");
+        // The checks above awaited the network/hash pool; add the session to the live state.
+        db = readDb();
         db.authSessions = (db.authSessions || []).filter(item => new Date(item.expiresAt).getTime() > Date.now()).slice(-200);
         db.authSessions.push({ id: `SES-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, userId: user.id, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), createdAt: nowIso(), expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1e3).toISOString() });
         if (supabaseEnabled()) {
@@ -4063,7 +4116,7 @@ async function handleApi(req, res, pathname) {
         let credentialValid=currentPinValid;
         if(!credentialValid){
             const supabaseAuth=await authenticateWithSupabaseAuth(actor,payload.currentPassword);
-            credentialValid=supabaseAuth.managed?supabaseAuth.valid:serverPasswordMatches(payload.currentPassword,passwordHashForUser(actor));
+            credentialValid=supabaseAuth.managed?supabaseAuth.valid:await serverPasswordMatchesAsync(payload.currentPassword,passwordHashForUser(actor));
         }
         if(!credentialValid)return sendJson(res,401,{error:'รหัสผ่านหรือ PIN ปัจจุบันไม่ถูกต้อง'});
         try{const result=attendanceDeviceAuth.setPin(db,actor,payload.newPin,nowIso());writeDb(db);return sendJson(res,200,result);}
@@ -4169,16 +4222,20 @@ async function handleApi(req, res, pathname) {
             const nextCredential = String(payload.password || payload.newCredential || "");
             attendanceDeviceAuth.validatePin(nextCredential, actor);
             await updateSupabaseAuthPassword(actor, nextCredential);
-            const encoded = attendanceDeviceAuth.pinHash(nextCredential);
-            actor.passwordHash = encoded;
-            actor.pinHash = attendanceDeviceAuth.pinHash(nextCredential);
-            actor.mustChangePassword = false;
-            actor.mustChangePin = false;
-            actor.initialCredentialRequired = false;
-            actor.passwordChangedAt = nowIso();
-            actor.pinUpdatedAt = actor.passwordChangedAt;
-            actor.updatedAt = actor.passwordChangedAt;
-            writeDb(currentDb);
+            // One hash serves both sign-in paths (same scrypt format); off the event loop.
+            const encoded = await attendanceDeviceAuth.pinHashAsync(nextCredential);
+            // Other sign-ins may have replaced the cached state while this awaited.
+            const liveDb = readDb();
+            const target = (liveDb.users || []).find(item => item.id === actor.id) || actor;
+            target.passwordHash = encoded;
+            target.pinHash = encoded;
+            target.mustChangePassword = false;
+            target.mustChangePin = false;
+            target.initialCredentialRequired = false;
+            target.passwordChangedAt = nowIso();
+            target.pinUpdatedAt = target.passwordChangedAt;
+            target.updatedAt = target.passwordChangedAt;
+            writeDb(liveDb);
             return sendJson(res, 200, { ok: true, mustChangePassword: false, mustChangePin: false });
         } catch (error) {
             return sendJson(res, error.statusCode || 400, { error: error.message });

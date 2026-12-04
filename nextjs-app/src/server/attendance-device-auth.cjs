@@ -13,6 +13,21 @@ function pinHash(pin) {
     return `scrypt$${salt.toString('base64')}$${derived.toString('base64')}`;
 }
 
+// Async variant for request paths: scrypt runs on the libuv pool instead of
+// blocking the event loop, so many people signing in at once do not queue.
+const scryptAsync = (value, salt) => new Promise((resolve, reject) => crypto.scrypt(value, salt, 64, (error, key) => error ? reject(error) : resolve(key)));
+async function pinHashAsync(pin) {
+    const salt = crypto.randomBytes(16), derived = await scryptAsync(String(pin), salt);
+    return `scrypt$${salt.toString('base64')}$${derived.toString('base64')}`;
+}
+
+async function pinMatchesAsync(pin, encoded) {
+    const [algorithm, salt, expected] = String(encoded || '').split('$');
+    if (algorithm !== 'scrypt' || !salt || !expected) return false;
+    const actual = await scryptAsync(String(pin ?? ''), Buffer.from(salt, 'base64')), target = Buffer.from(expected, 'base64');
+    return actual.length === target.length && crypto.timingSafeEqual(actual, target);
+}
+
 function pinMatches(pin, encoded) {
     const [algorithm, salt, expected] = String(encoded || '').split('$');
     if (algorithm !== 'scrypt' || !salt || !expected) return false;
@@ -242,4 +257,4 @@ function audit(db, actorId, action, detail, at) {
     db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, actorId, action, detail, at });
 }
 
-module.exports = { pinHash, pinMatches, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listRequests, decideRequest, resetBinding, deviceHash };
+module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listRequests, decideRequest, resetBinding, deviceHash };

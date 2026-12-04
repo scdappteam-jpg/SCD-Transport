@@ -472,7 +472,17 @@ function requestWebCredentialChange(data, fallbackUserId) {
     $("#webNewCredential")?.focus();
 }
 
-async function saveWebCredential() {
+// Sign-in and PIN change show a full-screen waiting pop-up (wait-popup.js)
+// so people do not tap again while many others sign in at the same time.
+function withBusyOverlay(title, work) {
+    return window.SCDWaitPopup ? window.SCDWaitPopup.run(title, "กรุณารอสักครู่ อย่ากดซ้ำหรือปิดหน้านี้", work) : work();
+}
+
+function saveWebCredential() {
+    return withBusyOverlay("กำลังบันทึก PIN ใหม่…", saveWebCredentialNow);
+}
+
+async function saveWebCredentialNow() {
     const nextCredential = $("#webNewCredential")?.value.trim() || "";
     const confirmation = $("#webConfirmCredential")?.value.trim() || "";
     const message = $("#webCredentialMessage");
@@ -496,7 +506,11 @@ async function saveWebCredential() {
     }
 }
 
-async function submitWebLogin() {
+function submitWebLogin() {
+    return withBusyOverlay("กำลังเข้าสู่ระบบ…", submitWebLoginNow);
+}
+
+async function submitWebLoginNow() {
     const userId = $("#webLoginUser")?.value || "";
     const password = $("#webLoginPassword")?.value.trim();
     const message = $("#webLoginMessage");

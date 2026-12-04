@@ -29,10 +29,10 @@ test("first sign-in forces one six-digit credential for operations, directory an
   assert.match(mobile, /requestMobileCredentialChange/);
   assert.match(auth, /setPending\(data\)/);
   assert.match(auth, /ตั้ง PIN ครั้งแรก/);
-  assert.match(api, /actor\.passwordHash = encoded/);
-  assert.match(api, /actor\.pinHash = attendanceDeviceAuth\.pinHash\(nextCredential\)/);
-  assert.match(api, /actor\.mustChangePassword = false/);
-  assert.match(api, /actor\.mustChangePin = false/);
+  assert.match(api, /target\.passwordHash = encoded/);
+  assert.match(api, /target\.pinHash = encoded/);
+  assert.match(api, /target\.mustChangePassword = false/);
+  assert.match(api, /target\.mustChangePin = false/);
   assert.match(api, /user\.passwordChangedAt && user\.passwordHash/);
 });
 
