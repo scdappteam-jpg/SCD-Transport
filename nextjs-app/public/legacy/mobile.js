@@ -3238,7 +3238,7 @@ async function foLoadAttToday(force) {
     }
 }
 
-function showMnav(nav) {
+function showMnav(nav, opts) {
     const tabs = allowedMobileTabs(currentUser()?.role);
     // Attendance-only accounts get two screens: check-in and their own leave/OT.
     if (tabs.length === 1 && tabs[0] === "attendance" && nav !== "hr" && nav !== "profile") {
@@ -3273,7 +3273,28 @@ function showMnav(nav) {
     window.scrollTo({
         top: 0
     });
+    mnavHistory(nav === "hr" ? { mnav: nav, mhr: mhrState.tab } : { mnav: nav }, opts);
 }
+
+// The phone's Back / Forward buttons move between the app's screens instead of
+// leaving the page (which reloaded the previous page and dropped the
+// "device verified" flag from the address).
+function mnavHistory(entry, opts) {
+    if (opts && opts.fromHistory) return;
+    try {
+        const now = history.state || {};
+        if (!now.mnav) history.replaceState({ ...now, ...entry }, "", location.href);
+        else if (now.mnav !== entry.mnav || (entry.mhr && now.mhr !== entry.mhr)) history.pushState(entry, "", location.href);
+    } catch (e) {}
+}
+
+window.addEventListener("popstate", event => {
+    const entry = event.state;
+    if (!entry || !entry.mnav || typeof showMnav !== "function" || !currentUser()) return;
+    if (entry.mhr) mhrState.tab = entry.mhr;
+    if (entry.mnav !== foState.nav) showMnav(entry.mnav, { fromHistory: true });
+    else if (entry.mnav === "hr" && entry.mhr) switchMHr(entry.mhr, { fromHistory: true });
+});
 
 function foUntaggedBadge(rec) {
     const tagged = rec && rec.taskGroupId;
@@ -3849,8 +3870,9 @@ var MHR_STATUS = {
 
 function mhrToday() { return new Date().toISOString().slice(0, 10); }
 
-function switchMHr(tab) {
+function switchMHr(tab, opts) {
     mhrState.tab = tab;
+    mnavHistory({ mnav: "hr", mhr: tab }, opts);
     document.querySelectorAll("[data-mhr]").forEach(function (b) {
         b.classList.toggle("on", b.dataset.mhr === tab);
     });

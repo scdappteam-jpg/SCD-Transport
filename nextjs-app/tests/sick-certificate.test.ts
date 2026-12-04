@@ -90,3 +90,13 @@ test('server, phone and web are wired; files stay out of the public /storage fol
   assert.match(web,/\/api\/hr\/leave-certificates\/open/);
   assert.match(readFileSync(new URL('../public/legacy/index.html',import.meta.url),'utf8'),/openOpenSickCertificates\(\)/);
 });
+
+test('phone Back/Forward moves between the staff tabs instead of leaving the page',()=>{
+  const mobile=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
+  assert.match(mobile,/function showMnav\(nav, opts\)/);
+  assert.match(mobile,/mnavHistory\(nav === "hr" \? \{ mnav: nav, mhr: mhrState\.tab \} : \{ mnav: nav \}, opts\);/);
+  assert.match(mobile,/history\.pushState\(entry, "", location\.href\)/,'same address: keeps ?verified=device');
+  assert.match(mobile,/window\.addEventListener\("popstate", event => \{\n\s+const entry = event\.state;/);
+  assert.match(mobile,/function switchMHr\(tab, opts\) \{\n\s+mhrState\.tab = tab;\n\s+mnavHistory\(\{ mnav: "hr", mhr: tab \}, opts\);/);
+  assert.match(readFileSync(new URL('../public/legacy/mobile.html',import.meta.url),'utf8'),/back=20261204"><\/script>/);
+});
