@@ -8060,7 +8060,8 @@ async function handleApi(req, res, pathname) {
         if (!allowedRoles.has(payload.role)) return sendJson(res, 400, {
             error: "Invalid role"
         });
-        const duplicate = db.users.find(user => String(user.code || "").toUpperCase() === code && user.id !== payload.id);
+        // A closed account that once had this code does not block the active account that has it now.
+        const duplicate = db.users.find(user => String(user.code || "").toUpperCase() === code && user.id !== payload.id && !(user.status === "Inactive" && payload.status !== "Inactive"));
         if (duplicate) return sendJson(res, 409, {
             error: `Employee code ${code} already exists`
         });

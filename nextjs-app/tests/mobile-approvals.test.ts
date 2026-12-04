@@ -102,4 +102,5 @@ test('server, phone and web are wired',()=>{
   const web=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
   assert.match(web,/api\("\/api\/hr\/first-approver", \{ userIds \}\)/);
   assert.match(web,/id="hrFirstApproverSelect" multiple/);
+  assert.match(api,/user\.id !== payload\.id && !\(user\.status === "Inactive" && payload\.status !== "Inactive"\)\);/,'an old closed account with the same code does not block editing the active one');
 });
