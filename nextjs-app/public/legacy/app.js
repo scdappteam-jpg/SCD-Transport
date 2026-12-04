@@ -14316,7 +14316,8 @@ async function loadAttDashData() {
         const [attRes, tgRes, dashRes] = await Promise.all([ api("/api/attendance/today", null, "GET"), api("/api/taskgroups/today", null, "GET"), api("/api/bootstrap", null, "GET") ]);
         attDash.staff = attRes.records || [];
         attDash.taskGroups = tgRes.groups || [];
-        attDash.allUsers = (dashRes.users || []).filter(u => [ "WH_Staff", "Driver", "WH3_TeamLeader", "Team_Transport" ].includes(u.role));
+        // Staff expected to check in: open accounts, not Admin/Executive, customers, terminals or SIT test accounts.
+        attDash.allUsers = (dashRes.users || []).filter(u => ![ "Inactive", "Resigned" ].includes(u.status) && ![ "Admin", "Executive", "EI_Customer", "Terminal" ].includes(u.role) && !/^SIT/i.test(String(u.code || "")));
         const date = attRes.date || "";
         const dateEl = $("#attDashDate");
         if (dateEl) dateEl.textContent = "วันที่ " + date + " · อัปเดตล่าสุด " + new Intl.DateTimeFormat("th-TH", {
@@ -14345,7 +14346,8 @@ async function loadAttDashData() {
 function updateAttStats() {
     const onDuty = attDash.staff.filter(r => !r.checkOutTime).length;
     const out = attDash.staff.filter(r => r.checkOutTime).length;
-    const absent = Math.max(0, attDash.allUsers.length - attDash.staff.length);
+    const present = new Set(attDash.staff.map(r => r.userId));
+    const absent = attDash.allUsers.filter(u => !present.has(u.id)).length;
     const taskCount = attDash.taskGroups.filter(g => g.status !== "done").length;
     const gpsPoints = attDash.staff.reduce((sum, r) => sum + (hasAttPoint(r, "in") ? 1 : 0) + (hasAttPoint(r, "out") ? 1 : 0) + (!r.checkOutTime && hasAttPoint(r, "live") ? 1 : 0), 0);
     setText("statOnDuty", onDuty);
@@ -14373,7 +14375,9 @@ function hasAttPoint(record, type) {
     const source = type === "live" ? record.liveLocation || {} : record;
     const lat = attNumber(type === "live" ? source.latitude : type === "out" ? record.checkOutLat : record.checkInLat);
     const lon = attNumber(type === "live" ? source.longitude : type === "out" ? record.checkOutLon : record.checkInLon);
-    return lat !== null && lon !== null;
+    // 0,0 means no position was sent (for example, not checked out yet).
+    if (type === "out" && !record.checkOutTime) return false;
+    return lat !== null && lon !== null && !(lat === 0 && lon === 0);
 }
 
 function attPoint(record, type) {

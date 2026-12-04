@@ -1075,3 +1075,7 @@ html.has-open-popup { overflow: hidden; }
 #adminSteps .wizard-step.active{background:#eff6ff!important;border-color:#1d4ed8!important;box-shadow:0 0 0 1px #1d4ed8 inset!important}
 #adminSteps .wizard-step.done strong{background:#dcfce7;color:#047857}
 #adminSteps .wizard-step:hover{border-color:#93c5fd!important}
+
+/* Attendance map: a check-in selfie inside a marker stays inside the 38px circle (Leaflet lifts img max-width). */
+.att-map-marker span{width:100%;height:100%;display:grid;place-items:center;border-radius:50%;overflow:hidden}
+.att-map-marker span img{width:100%!important;height:100%!important;max-width:100%!important;object-fit:cover;display:block;border-radius:50%}
