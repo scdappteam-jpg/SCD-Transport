@@ -112,3 +112,27 @@ test('web and mobile show only HR when the server says hrOnly',()=>{
   assert.match(app,/state\.hrOnly = data\.hrOnly === true;/);
   assert.match(mobile,/state\.hrOnly\) return \[ "attendance" \];/);
 });
+
+test('a shared temporary PIN goes to everyone selected, still forces a change, and is never logged',()=>{
+  const db=sampleDb();
+  const items=staffAccess.prepareIssue(db,{actor:admin,userIds:['u_wh','u_emp'],hasCredential,sharedPin:'135790'});
+  const r=staffAccess.applyIssue(db,{actor:admin,items,at:'2026-12-04T04:00:00Z'});
+  assert.deepEqual(r.issued.map((x:any)=>x.pin),['135790','135790']);
+  for(const id of ['u_wh','u_emp']){
+    const user=by(db,id);
+    assert.ok(deviceAuth.pinMatches('135790',user.passwordHash));
+    assert.equal(user.initialCredentialRequired,true);
+  }
+  const log=db.hr.auditLogs.at(-1);
+  assert.equal(log.detail.sharedPin,true);
+  assert.doesNotMatch(JSON.stringify(db.hr.auditLogs),/135790/);
+  for(const bad of ['12345','abcdef','1234567'])
+    assert.throws(()=>staffAccess.prepareIssue(sampleDb(),{actor:admin,userIds:['u_wh'],hasCredential,sharedPin:bad}),/6 หลัก/);
+  assert.equal(staffAccess.prepareIssue(sampleDb(),{actor:admin,userIds:['u_wh'],hasCredential,sharedPin:''})[0].shared,false);
+});
+
+test('the issue dialog sends the shared PIN only when one is typed',()=>{
+  const app=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
+  assert.match(app,/id="staffSharedPin"/);
+  assert.match(app,/sharedPin \? \{ userIds, sharedPin \} : \{ userIds \}/);
+});
