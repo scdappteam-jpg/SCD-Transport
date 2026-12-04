@@ -50,6 +50,7 @@ const pickupFlow = require("./pickup-flow.cjs");
 const pickupCountCheck = require("./pickup-count-check.cjs");
 const splitLegs = require("./split-legs.cjs");
 const srsAlerts = require("./srs-alerts.cjs");
+const importWatch = require("./import-watch.cjs");
 const dockLayout = require("./dock-layout.cjs");
 const whGeofence = require("./wh-geofence.cjs");
 const lithiumControl = require("./lithium-control.cjs");
@@ -3559,7 +3560,8 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         changedJobs: 0,
         skippedOldRows: 0,
         skipped: 0,
-        errors: 0
+        errors: 0,
+        reports: []
     };
     for (const att of attachments) {
         const name = String(att.fileName || att.filename || att.name || "attachment").slice(0, 180);
@@ -3589,6 +3591,7 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         }
         let result = null;
         let kind = "";
+        const beforeImport = importWatch.before(db);
         try {
             const isXlsx = /\.xlsx$/i.test(name) || (buf[0] === 80 && buf[1] === 75);
             if (isXlsx) {
@@ -3612,6 +3615,7 @@ async function processEmailAttachments(db, attachments, meta = {}) {
             continue;
         }
         recordImportHistory(db, result, name, "n8n-email");
+        if (["consol", "consol-csv", "pickup"].includes(kind)) summary.reports.push(importWatch.after(db, kind === "pickup" ? "pickup" : "consol", beforeImport, result.imported, { at: nowIso(), fileName: name }));
         db.integrations.n8nEmailHashes[hash] = nowIso();
         summary.imported += result.imported.length;
         summary.newJobs += result.newJobs || 0;
@@ -3649,7 +3653,17 @@ async function processEmailAttachments(db, attachments, meta = {}) {
     } else if (summary.errors) {
         await createAlert(db, `อีเมลอัตโนมัติ (n8n): อ่านไฟล์แนบไม่สำเร็จ ${summary.errors} ไฟล์ — ตรวจสอบรูปแบบไฟล์`, "warning");
     }
+    await sendImportAlerts(db, summary.reports);
     return summary;
+}
+
+// Targeted alerts for what changed in each imported plan file (import-watch.cjs).
+async function sendImportAlerts(db, reports) {
+    for (const report of reports || []) {
+        for (const alert of importWatch.alerts(report)) {
+            try { await srsAlerts.notify(db, createAlert, alert); } catch (error) { console.warn("Import alert failed", error.message); }
+        }
+    }
 }
 
 async function createAlert(db, message, severity = "warning") {
@@ -4434,10 +4448,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, { users: users.map(publicUser), customers: [], hrOnly: true, dashboard: buildDashboard(empty) });
     }
     if (req.method === "GET" && pathname === "/api/bootstrap") {
-        if ((db.importInbox || []).length && importSchedule.config(db).mode !== "immediate" && importSchedule.isDue(db, nowIso())) {
-            try { await processEmailAttachments(db, importSchedule.drain(db, nowIso()), { subject: "รอบดึงอีเมลตามเวลา" }); writeDb(db); }
-            catch (error) { console.warn("scheduled import round failed", error.message); }
-        }
+        if ((db.importInbox || []).length) await runDueImportRound(db);
         if (refreshFlightSla(db)) writeDb(db);
         return sendJson(res, 200, {
             users: publicUsers(db),
@@ -5884,6 +5895,17 @@ async function handleApi(req, res, pathname) {
             dashboard: buildDashboard(db)
         });
     }
+    if (req.method === "POST" && pathname === "/api/import/file-change-accept") {
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, [ "CS", "Team_Transport", "Admin", "Executive" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันการเปลี่ยนจากไฟล์" });
+        try {
+            const review = importWatch.acceptReview(db, { actor, houseNumber: String(payload.houseNumber || ""), at: nowIso() });
+            logActivity(db, { houseNumber: payload.houseNumber, userId: actor.id, activityType: "FileChangeAccepted", detail: JSON.stringify(review.changes || []) });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, review });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
     if (req.method === "POST" && pathname === "/api/admin/import-xlsx") {
         const payload = await parseBody(req);
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Team_Transport" ]);
@@ -5908,6 +5930,7 @@ async function handleApi(req, res, pathname) {
             // but discard operational records that reference the previous jobs.
             const replacedPreviousJobs = Boolean(payload.replaceAll);
             if (replacedPreviousJobs) {
+                try { importWatch.blockReplaceAll(db); } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
                 db.jobs = [];
                 db.billing = [];
                 db.loadPlans = [];
@@ -5919,8 +5942,11 @@ async function handleApi(req, res, pathname) {
                 db.alerts = [];
                 db.notifications = [];
             }
+            const beforeImport = importWatch.before(db);
             const result = importGlobalConsolRows(db, consolXlsxToCsv(rows));
             const history = recordImportHistory(db, result, payload.fileName || "Consol Planning.xlsx", "Manual");
+            const fileReport = importWatch.after(db, "consol", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Consol Planning.xlsx" });
+            await sendImportAlerts(db, [ fileReport ]);
             const criticalChanges = result.changes.filter(change => change.changes.some(item => item !== "NEW_JOB"));
             if (criticalChanges.length) {
                 await createAlert(db, `Consol update: มี ${criticalChanges.length} งานที่ข้อมูลเปลี่ยน กรุณาตรวจเที่ยวบินและปลายทาง`, "danger");
@@ -5931,6 +5957,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 200, {
                 ok: true,
                 kind: kind,
+                fileReport: fileReport,
                 imported: result.imported.length,
                 newJobs: result.newJobs,
                 changedJobs: result.changedJobs || 0,
@@ -5941,13 +5968,17 @@ async function handleApi(req, res, pathname) {
             });
         }
         if (kind === "pickup") {
+            const beforeImport = importWatch.before(db);
             const result = importPickupXlsxRows(db, rows);
             const history = recordImportHistory(db, result, payload.fileName || "Pickup Report.xlsx", "Manual");
+            const fileReport = importWatch.after(db, "pickup", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Pickup Report.xlsx" });
+            await sendImportAlerts(db, [ fileReport ]);
             await createAlert(db, `Pickup import: งานใหม่ ${result.newJobs} งาน อัปเดต ${result.changedJobs} งาน`, "info");
             writeDb(db);
             return sendJson(res, 200, {
                 ok: true,
                 kind: kind,
+                fileReport: fileReport,
                 imported: result.imported.length,
                 newJobs: result.newJobs,
                 changedJobs: result.changedJobs,
@@ -10618,6 +10649,27 @@ if (require.main === module) {
         console.error("Failed to start server:", err);
         process.exit(1);
     });
+}
+
+// Scheduled import rounds (09:00 / 17:00 / 20:00 by default): run the files waiting
+// in the inbox once a round is due. Called on desktop load and by a one-minute timer,
+// so a round runs on time even when nobody has the system open.
+async function runDueImportRound(current) {
+    if (!(current.importInbox || []).length || importSchedule.config(current).mode === "immediate" || !importSchedule.isDue(current, nowIso())) return false;
+    try { await processEmailAttachments(current, importSchedule.drain(current, nowIso()), { subject: "รอบดึงอีเมลตามเวลา" }); writeDb(current); return true; }
+    catch (error) { console.warn("scheduled import round failed", error.message); return false; }
+}
+let importRoundRunning = false;
+async function importRoundTick() {
+    if (importRoundRunning) return;
+    importRoundRunning = true;
+    try { await refreshDbIfSharedStateChanged(true, true); await runDueImportRound(readDb()); }
+    catch (error) { console.warn("import round timer skipped", error.message); }
+    finally { importRoundRunning = false; }
+}
+if (process.env.SCD_IMPORT_TIMER !== "off" && process.env.NODE_ENV !== "test" && !process.env.NODE_TEST_CONTEXT && !globalThis.__scdImportRoundTimer) {
+    globalThis.__scdImportRoundTimer = setInterval(importRoundTick, 60000);
+    globalThis.__scdImportRoundTimer.unref?.();
 }
 
 const independentPersonnelReader = personnelRead.createPersonnelReader({
