@@ -3691,7 +3691,7 @@ async function renderMHome() {
     if (card) {
         const gpsIn = rec && rec.checkInLat ? `${Number(rec.checkInLat).toFixed(4)}, ${Number(rec.checkInLon).toFixed(4)}` : "ไม่มีพิกัด";
         const gpsOut = rec && rec.checkOutLat ? `${Number(rec.checkOutLat).toFixed(4)}, ${Number(rec.checkOutLon).toFixed(4)}` : "";
-        card.innerHTML = !rec ? `\n      <div class="fo-ci-status"><strong>ยังไม่ได้เช็คอินวันนี้</strong><span>เริ่มงานด้วยการเช็คอิน พร้อมรูปถ่ายและ GPS</span></div>\n      <button type="button" class="fo-primary-btn big" onclick="foGoCheckin()">เช็คอินเริ่มงาน</button>` : `\n      <div class="fo-ci-status">\n        <strong>${rec.checkOutTime ? "จบวันทำงานแล้ว" : "กำลังปฏิบัติงาน"} ${foUntaggedBadge(rec)}</strong>\n        <div class="fo-ci-grid">\n          <div><small>เริ่มงาน</small><b>${formatBangkokMobile(rec.checkInTime).slice(-8, -3) || "-"}</b><span>${gpsIn}</span></div>\n          <div><small>เลิกงาน</small><b>${rec.checkOutTime ? formatBangkokMobile(rec.checkOutTime).slice(-8, -3) : "—"}</b>${gpsOut ? `<span>${gpsOut}</span>` : ""}</div>\n        </div>\n      </div>\n      ${!rec.checkOutTime ? `<button type="button" class="fo-primary-btn big outline" onclick="foGoCheckin()">เช็คเอาท์เลิกงาน</button>` : ""}`;
+        card.innerHTML = !rec ? `\n      <div class="fo-ci-status"><strong>ยังไม่ได้เช็คอินวันนี้</strong><span>เริ่มงานด้วยการเช็คอิน พร้อมรูปถ่ายและ GPS</span></div>\n      <button type="button" class="fo-primary-btn big" onclick="foGoCheckin()">เช็คอินเริ่มงาน</button>${foForgotLink()}` : `\n      <div class="fo-ci-status">\n        <strong>${rec.checkOutTime ? "จบวันทำงานแล้ว" : "กำลังปฏิบัติงาน"} ${foUntaggedBadge(rec)}</strong>\n        <div class="fo-ci-grid">\n          <div><small>เริ่มงาน</small><b>${formatBangkokMobile(rec.checkInTime).slice(-8, -3) || "-"}</b><span>${gpsIn}</span></div>\n          <div><small>เลิกงาน</small><b>${rec.checkOutTime ? formatBangkokMobile(rec.checkOutTime).slice(-8, -3) : "—"}</b>${gpsOut ? `<span>${gpsOut}</span>` : ""}</div>\n        </div>\n      </div>\n      ${!rec.checkOutTime ? `<button type="button" class="fo-primary-btn big outline" onclick="foGoCheckin()">เช็คเอาท์เลิกงาน</button>` : ""}${foForgotLink()}`;
     }
     const allDriverJobs = visibleDriverJobs();
     const runningJobs = allDriverJobs.filter(j => !mobileJobCompleted(j));
@@ -3919,8 +3919,10 @@ function renderMHrQuota() {
 function renderMHrBody() {
     var box = $("#mhrBody");
     if (!box) return;
+    document.querySelectorAll("[data-mhr]").forEach(function (b) { b.classList.toggle("on", b.dataset.mhr === mhrState.tab); });
     if (mhrState.tab === "history") return renderMHrHistory(box);
     if (mhrState.tab === "ot") return renderMHrOtForm(box);
+    if (mhrState.tab === "fix") return renderMHrFixForm(box);
     renderMHrLeaveForm(box);
 }
 
@@ -3981,15 +3983,21 @@ function renderMHrHistory(box) {
                  sub: r.date + " · " + (r.startTime || "") + "–" + (r.endTime || "") + (r.workRef ? " · " + r.workRef : ""),
                  status: r.status, at: r.createdAt || r.date };
     });
-    var all = leaves.concat(ots).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+    var fixes = mhrMine(mhrState.data?.attendanceCorrections).map(function (r) {
+        return { kind: "เวลา", title: MHR_MISSED[mhrMissed(r)] || "ขอแก้เวลา",
+                 sub: mhrDateTh(r.targetDate) + " · " + mhrFixTimes(r),
+                 status: r.status, at: r.createdAt || r.targetDate, id: r.id, fix: true, reason: r.rejectionReason };
+    });
+    var all = leaves.concat(ots, fixes).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
     box.innerHTML = all.length
         ? '<div class="fo-card mhr-list">' + all.map(function (r) {
             var st = MHR_STATUS[r.status] || [ r.status, "gray" ];
-            return '<div class="mhr-item"><div class="mhr-ic ' + (r.kind === "ลา" ? "lv" : "ot") + '">' + (r.kind === "ลา" ? "ล" : "O") + '</div>' +
+            var ic = r.kind === "ลา" ? [ "lv", "ล" ] : r.kind === "เวลา" ? [ "tm", "⏱" ] : [ "ot", "O" ];
+            return '<div class="mhr-item"><div class="mhr-ic ' + ic[0] + '">' + ic[1] + '</div>' +
               '<div class="mhr-it"><b>' + escapeHtmlMobile(r.title) + '</b><span>' + escapeHtmlMobile(r.sub) + '</span></div>' +
-              '<span class="pill ' + st[1] + '">' + st[0] + '</span></div>' + mhrCertRow(r);
+              '<span class="pill ' + st[1] + '">' + st[0] + '</span></div>' + mhrCertRow(r) + mhrFixRow(r);
           }).join("") + '</div>'
-        : '<div class="fo-card"><div class="fo-empty">ยังไม่มีประวัติการลาหรือโอที</div></div>';
+        : '<div class="fo-card"><div class="fo-empty">ยังไม่มีประวัติการลา โอที หรือขอแก้เวลา</div></div>';
 }
 
 // Sick leave needs a medical certificate; until it is attached the leave stays open.
@@ -4057,6 +4065,169 @@ async function mhrCertOpen(id) {
         if (win) win.close();
         toast(e.message || "เปิดไฟล์ไม่สำเร็จ");
     }
+}
+
+/* ══ ลืมลงเวลา: ขออนุมัติแก้เวลาเข้า-ออกงาน หัวหน้าอนุมัติ แล้ว Admin หรือผู้บริหารอนุมัติขั้นสุดท้าย ══ */
+var MHR_MISSED = { checkIn: "ลืมลงเวลาเข้างาน", checkOut: "ลืมลงเวลาออกงาน", both: "ลืมลงเวลาเข้าและออก" };
+var MHR_FIX_DAYS_BACK = 31;
+var mhrFix = { missed: "checkIn", date: "", record: null, loading: false };
+
+function mhrBangkokToday() {
+    return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+}
+
+function mhrDateTh(ymd) {
+    if (!ymd) return "";
+    return new Intl.DateTimeFormat("th-TH", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(ymd + "T00:00:00Z"));
+}
+
+function mhrMissed(r) {
+    if (r.missed && MHR_MISSED[r.missed]) return r.missed;
+    if (r.requestedCheckIn && r.requestedCheckOut) return "both";
+    return r.requestedCheckOut ? "checkOut" : "checkIn";
+}
+
+function mhrFixTimes(r) {
+    var parts = [];
+    if (r.requestedCheckIn) parts.push("เข้า " + r.requestedCheckIn);
+    if (r.requestedCheckOut) parts.push("ออก " + r.requestedCheckOut);
+    return parts.join(" · ");
+}
+
+function mhrClock(iso) {
+    if (!iso) return "";
+    return new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+}
+
+function foForgotLink() {
+    return '<button type="button" class="fo-forgot-link" onclick="mhrOpenFix()">ลืมลงเวลา? ขออนุมัติแก้เวลา</button>';
+}
+
+function mhrOpenFix(date) {
+    if (date) mhrFix.date = date;
+    mhrState.tab = "fix";
+    showMnav("hr");
+}
+
+function mhrFixRow(r) {
+    if (!r.fix) return "";
+    if ([ "pendingLead", "pendingExecutive" ].includes(r.status)) {
+        return '<div class="mhr-cert-row wait"><span>อนุมัติแล้วระบบจะแก้เวลาในวันนั้นให้เอง</span>' +
+          '<button type="button" onclick="mhrFixCancel(\'' + escapeHtmlMobile(r.id) + '\')">ยกเลิกคำขอ</button></div>';
+    }
+    if (r.status === "approved") return '<div class="mhr-cert-row ok"><span>แก้เวลาในระบบแล้ว</span></div>';
+    if (r.status === "rejected" && r.reason) return '<div class="mhr-cert-row no"><span>เหตุผล: ' + escapeHtmlMobile(r.reason) + '</span></div>';
+    return "";
+}
+
+function renderMHrFixForm(box) {
+    var today = mhrBangkokToday();
+    var earliest = new Date(Date.parse(today + "T00:00:00Z") - MHR_FIX_DAYS_BACK * 864e5).toISOString().slice(0, 10);
+    if (!mhrFix.date || mhrFix.date > today || mhrFix.date < earliest) mhrFix.date = today;
+    var seg = [ [ "checkIn", "ลืมเข้างาน" ], [ "checkOut", "ลืมออกงาน" ], [ "both", "ลืมทั้งสอง" ] ];
+    box.innerHTML = '<div class="fo-card">' +
+      '<label class="fo-label">วันที่ลืมลงเวลา</label>' +
+      '<input id="mhrFixDate" type="date" class="fo-select" min="' + earliest + '" max="' + today + '" value="' + mhrFix.date + '">' +
+      '<div id="mhrFixRecord" class="mhr-fix-record"></div>' +
+      '<label class="fo-label">ลืมลงเวลาอะไร</label>' +
+      '<div class="mhr-seg" id="mhrFixMissed">' + seg.map(function (s) {
+          return '<button type="button" data-missed="' + s[0] + '"' + (s[0] === mhrFix.missed ? ' class="on"' : "") + '>' + s[1] + '</button>';
+      }).join("") + '</div>' +
+      '<div class="mhr-row">' +
+        '<div id="mhrFixInBox"><label class="fo-label">เวลาเข้างานจริง</label><input id="mhrFixIn" type="time" class="fo-select" value="08:00"></div>' +
+        '<div id="mhrFixOutBox"><label class="fo-label">เวลาออกงานจริง</label><input id="mhrFixOut" type="time" class="fo-select" value="17:00"></div>' +
+      '</div>' +
+      '<label class="fo-label">เหตุผล</label>' +
+      '<div class="mhr-chips" id="mhrFixChips">' + [ "ลืมกดลงเวลา", "มือถือแบตหมด", "GPS หรือกล้องใช้ไม่ได้", "ออกไปทำงานนอกสถานที่" ].map(function (t) {
+          return '<button type="button">' + t + '</button>';
+      }).join("") + '</div>' +
+      '<textarea id="mhrFixReason" class="fo-select" rows="2" placeholder="เล่าสั้น ๆ เช่น ลืมกดตอนเข้างาน หัวหน้าเห็นว่ามาถึง 07:55"></textarea>' +
+      '<button type="button" class="fo-primary-btn" onclick="submitMHrFix()">ส่งขออนุมัติ</button>' +
+      '<div class="mhr-note">หัวหน้าอนุมัติก่อน แล้ว HR หรือผู้บริหารอนุมัติขั้นสุดท้าย · อนุมัติแล้วระบบแก้เวลาให้เอง · ขอย้อนหลังได้ไม่เกิน ' + MHR_FIX_DAYS_BACK + ' วัน</div></div>';
+    var segBox = document.getElementById("mhrFixMissed");
+    segBox.querySelectorAll("button").forEach(function (b) {
+        b.onclick = function () { mhrFix.missed = b.dataset.missed; mhrFixSync(); };
+    });
+    document.getElementById("mhrFixChips").querySelectorAll("button").forEach(function (b) {
+        b.onclick = function () {
+            var area = document.getElementById("mhrFixReason");
+            area.value = area.value.trim() ? area.value.trim() + " · " + b.textContent : b.textContent;
+            area.focus();
+        };
+    });
+    document.getElementById("mhrFixDate").onchange = function (e) { mhrFix.date = e.target.value || today; mhrFixLoad(); };
+    mhrFixSync();
+    mhrFixLoad();
+}
+
+function mhrFixSync() {
+    var seg = document.getElementById("mhrFixMissed");
+    if (!seg) return;
+    seg.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.missed === mhrFix.missed); });
+    document.getElementById("mhrFixInBox").hidden = mhrFix.missed === "checkOut";
+    document.getElementById("mhrFixOutBox").hidden = mhrFix.missed === "checkIn";
+}
+
+// Show what the system already has for that day, so staff pick the right missing time.
+async function mhrFixLoad() {
+    var box = document.getElementById("mhrFixRecord");
+    var date = mhrFix.date;
+    if (!box) return;
+    box.className = "mhr-fix-record";
+    box.textContent = "กำลังดูเวลาที่ลงไว้...";
+    var rec = null;
+    try {
+        var res = await fetch(apiUrl("/api/hr/attendance-history?from=" + date + "&to=" + date));
+        var data = res.ok ? await res.json() : null;
+        rec = (data?.records || []).find(function (r) { return r.userId === currentUser()?.id; }) || null;
+    } catch (e) {}
+    if (date !== mhrFix.date || !document.getElementById("mhrFixRecord")) return;
+    mhrFix.record = rec;
+    if (!rec || !rec.checkInTime) {
+        box.className = "mhr-fix-record none";
+        box.textContent = mhrDateTh(date) + " · ยังไม่มีการลงเวลา" + (date === mhrBangkokToday() ? " · เช็คอินตอนนี้ได้เลย แล้วส่งคำขอนี้เพื่อแก้เป็นเวลาที่มาถึงจริง" : "");
+        mhrFix.missed = mhrFix.missed === "checkOut" ? "both" : mhrFix.missed;
+    } else {
+        box.className = "mhr-fix-record has";
+        box.textContent = mhrDateTh(date) + " · เข้า " + mhrClock(rec.checkInTime) + " · ออก " + (rec.checkOutTime ? mhrClock(rec.checkOutTime) : "ยังไม่ได้ลง");
+        if (!rec.checkOutTime && mhrFix.missed === "checkIn") mhrFix.missed = "checkOut";
+    }
+    mhrFixSync();
+}
+
+async function submitMHrFix() {
+    var user = currentUser();
+    if (!user) return;
+    var date = document.getElementById("mhrFixDate")?.value || mhrBangkokToday();
+    var missed = mhrFix.missed;
+    var checkIn = missed === "checkOut" ? "" : (document.getElementById("mhrFixIn")?.value || "");
+    var checkOut = missed === "checkIn" ? "" : (document.getElementById("mhrFixOut")?.value || "");
+    var reason = document.getElementById("mhrFixReason")?.value.trim() || "";
+    if (missed !== "checkOut" && !checkIn) return toast("ใส่เวลาเข้างาน");
+    if (missed !== "checkIn" && !checkOut) return toast("ใส่เวลาออกงาน");
+    if (checkIn && checkOut && checkOut <= checkIn) return toast("เวลาออกต้องหลังเวลาเข้า");
+    if (missed === "checkOut" && !(mhrFix.record && mhrFix.record.checkInTime)) return toast("วันนั้นยังไม่มีเวลาเข้างาน เลือก \"ลืมทั้งสอง\"");
+    if (!reason) return toast("ใส่เหตุผลสั้น ๆ");
+    try {
+        var data = await api("/api/hr/attendance-correction", {
+            employeeId: user.id, requesterId: user.id, targetDate: date, missed: missed,
+            requestedCheckIn: checkIn, requestedCheckOut: checkOut, reason: reason
+        });
+        if (mhrState.data && Array.isArray(data?.attendanceCorrections)) mhrState.data.attendanceCorrections = data.attendanceCorrections;
+        else await renderMHr(true);
+        toast("ส่งขออนุมัติแก้เวลาแล้ว รอหัวหน้าอนุมัติ");
+        mhrFix.date = "";
+        switchMHr("history");
+    } catch (e) { toast(e.message || "ส่งคำขอไม่สำเร็จ"); }
+}
+
+async function mhrFixCancel(id) {
+    if (!confirm("ยกเลิกคำขอแก้เวลานี้?")) return;
+    try {
+        await api("/api/hr/request-action", { kind: "attendance", id: id, action: "cancel" });
+        await renderMHr(true);
+        toast("ยกเลิกคำขอแล้ว");
+    } catch (e) { toast(e.message || "ยกเลิกไม่สำเร็จ"); }
 }
 
 async function submitMHrLeave() {

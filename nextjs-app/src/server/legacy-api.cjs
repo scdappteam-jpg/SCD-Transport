@@ -9683,11 +9683,12 @@ async function handleApi(req, res, pathname) {
         const permission = hrRequireSelfServiceActor(db, req, user.id);
         if (permission.error) return sendJson(res, 403, { error: permission.error });
         let checkedCorrection;
-        try { checkedCorrection = hrWorkflows.checkCorrection(db, payload); }
+        try { hrWorkflows.correctionWindow(payload, nowIso()); checkedCorrection = hrWorkflows.checkCorrection(db, { ...payload, employeeId: user.id }); }
         catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
         const targetDate = String(payload.targetDate || "").slice(0, 10);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(targetDate) || !String(payload.reason || "").trim()) return sendJson(res, 400, { error: "Target date and reason are required" });
-        const request = { id: `ATC-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, employeeId: user.id, targetDate, requestedCheckIn: String(payload.requestedCheckIn || "").slice(0, 5), requestedCheckOut: String(payload.requestedCheckOut || "").slice(0, 5), reason: String(payload.reason).trim().slice(0, 2e3), status: "pendingLead", createdAt: nowIso(), trail: [] };
+        const missed = [ "checkIn", "checkOut", "both" ].includes(payload.missed) ? payload.missed : "";
+        const request = { id: `ATC-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, employeeId: user.id, targetDate, requestedCheckIn: String(payload.requestedCheckIn || "").slice(0, 5), requestedCheckOut: String(payload.requestedCheckOut || "").slice(0, 5), missed, reason: String(payload.reason).trim().slice(0, 2e3), status: "pendingLead", createdAt: nowIso(), trail: [] };
         Object.assign(request, checkedCorrection);
         db.hr.attendanceCorrections.unshift(request);
         notifyHrApprover(db, request, "attendance");
