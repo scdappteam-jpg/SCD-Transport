@@ -92,6 +92,7 @@ const driverDockEvents = require('./driver-dock-events.cjs');
 const releaseDocuments = require('./release-documents.cjs');
 const currentFeedPolicy = require('./current-feed-policy.cjs');
 const masterRehearsal = require('./master-rehearsal.cjs');
+const testMasterMute = require('./test-master-mute.cjs');
 
 const PORT = Number(process.env.PORT || 3e3);
 
@@ -3687,7 +3688,7 @@ async function sendImportAlerts(db, reports) {
     }
 }
 
-async function createAlert(db, message, severity = "warning") {
+async function createAlert(db, message, severity = "warning", meta = {}) {
     const alert = {
         id: `ALERT-${Date.now()}`,
         message: message,
@@ -3696,6 +3697,8 @@ async function createAlert(db, message, severity = "warning") {
     };
     db.alerts.push(alert);
     if (/\bSIT(?:UI)?[-A-Z0-9]/i.test(message)) { alert.simulation = true; alert.externalNotificationSuppressed = true; }
+    // A real Master under test with SIT users (test-master-mute.cjs): kept on the dashboard, never sent out.
+    else if (testMasterMute.isMuted(db, message, meta.houseNumber)) { alert.simulation = true; alert.externalNotificationSuppressed = true; alert.testMaster = true; }
     if (process.env.LINE_WEBHOOK_URL && !alert.simulation) {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
@@ -4619,11 +4622,17 @@ async function handleApi(req, res, pathname) {
         try {
             if(req.method==='GET'){
                 const wanted=new URL(req.url,'http://local').searchParams.get('master');
-                if(!wanted)return sendJson(res,200,{masters:masterRehearsal.list(db,actor),maxHouses:masterRehearsal.MAX_HOUSES});
+                if(!wanted)return sendJson(res,200,{masters:masterRehearsal.list(db,actor),maxHouses:masterRehearsal.MAX_HOUSES,mutes:testMasterMute.list(db)});
                 const p=masterRehearsal.prepare(db,actor,wanted);
                 return sendJson(res,200,{master:p.master,houseNumbers:p.houseNumbers,sha256:p.sha256,attachmentCount:p.snapshot.records.attachments.length,invoices:p.snapshot.records.billing.map(b=>({id:b.id,status:b.status,testOnly:b.testOnly})),jobs:p.snapshot.jobs.map(j=>({houseNumber:j.houseNumber,status:j.status}))});
             }
             const p=await parseBody(req);
+            if(p.action==='mute'||p.action==='unmute'){
+                const entry=testMasterMute[p.action](db,actor,p.master,nowIso());
+                logActivity(db,{userId:actor.id,activityType:p.action==='mute'?'TestMasterMuted':'TestMasterUnmuted',detail:JSON.stringify({master:entry.master})});
+                writeDb(db,{isolatedWorkflow:true});
+                return sendJson(res,200,{ok:true,mutes:testMasterMute.list(db)});
+            }
             if(p.action==='register'){
                 const entry=masterRehearsal.register(db,actor,p.master,p.confirm,nowIso());
                 logActivity(db,{userId:actor.id,activityType:'SITMasterRegistered',detail:JSON.stringify({master:entry.master,houseNumbers:entry.houseNumbers})});

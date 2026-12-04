@@ -26,7 +26,7 @@ test('dock release requires vehicle departure confirmation and all same-plate jo
 
 test('SIT alerts stay internal even when a LINE webhook is configured; real alerts retain delivery',async()=>{
  const {readFileSync}=require('node:fs'),vm=require('node:vm');const source=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');const a=source.indexOf('async function createAlert('),b=source.indexOf('async function deliverInvoiceEmail(',a);let calls=0;const db={alerts:[]};
- const ctx={db,process:{env:{LINE_WEBHOOK_URL:'https://example.invalid/unit-test-only'}},nowIso:()=>at,AbortController,setTimeout,clearTimeout,fetch:async()=>{calls++;return {};}};
+ const ctx={db,testMasterMute:{isMuted:()=>false},process:{env:{LINE_WEBHOOK_URL:'https://example.invalid/unit-test-only'}},nowIso:()=>at,AbortController,setTimeout,clearTimeout,fetch:async()=>{calls++;return {};}};
  await vm.runInNewContext('(async()=>{'+source.slice(a,b)+';return createAlert(db,"SIT-WH3-INBOUND-20261028-B1 simulated alert");})()',ctx);assert.equal(calls,0);assert.equal((db.alerts[0] as {externalNotificationSuppressed:boolean}).externalNotificationSuppressed,true);
  await vm.runInNewContext('(async()=>{'+source.slice(a,b)+';return createAlert(db,"House 484REAL test alert");})()',ctx);assert.equal(calls,1);
 });

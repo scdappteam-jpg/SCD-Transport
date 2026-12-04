@@ -101,7 +101,7 @@ test('an unregistered Master cannot be prepared, and a reset record carries its 
 });
 test('the Admin page asks for a Master instead of a fixed one',()=>{
  const html=readFileSync(new URL('../public/legacy/master-rehearsal.html',import.meta.url),'utf8');
- assert.doesNotMatch(html,/312-93478766 เท่านั้น|4840809294/);assert.match(html,/id="newMaster" placeholder="เช่น 160-19207930"/);assert.match(html,/master-rehearsal\.js\?v=sit-master-1/);
+ assert.doesNotMatch(html,/312-93478766 เท่านั้น|4840809294/);assert.match(html,/id="newMaster" placeholder="เช่น 160-19207930"/);assert.match(html,/master-rehearsal\.js\?v=sit-master-2/);
  const js=readFileSync(new URL('../public/legacy/master-rehearsal.js',import.meta.url),'utf8');
  assert.match(js,/action:'register',master:m,confirm:'TEST:'\+m/);assert.match(js,/confirm:'RESET:'\+master/);
  const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
