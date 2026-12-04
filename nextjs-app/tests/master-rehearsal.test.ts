@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 const require=createRequire(import.meta.url);
 const m=require('../src/server/master-rehearsal.cjs');
 const actor={id:'sit-role-admin',role:'Admin'},at='2026-11-26T06:00:00Z';
-// Any test Master works; this one has 4 Houses to prove nothing is tied to the old 6-House set.
+// Any Master run by SIT people works; this one has 4 Houses to prove nothing is tied to the old 6-House set.
 const MASTER='157-12345675',HOUSES=['5550000001','5550000002','5550000003','5550000004'];
 function fixture(){const db=rawFixture();m.register(db,actor,MASTER,'TEST:'+MASTER,at);return db;}
 type Loose={users:{id:string;code?:string;name?:string;isTestAccount?:boolean}[];jobs:{driverId?:string}[]};
@@ -101,9 +101,19 @@ test('an unregistered Master cannot be prepared, and a reset record carries its 
 });
 test('the Admin page asks for a Master instead of a fixed one',()=>{
  const html=readFileSync(new URL('../public/legacy/master-rehearsal.html',import.meta.url),'utf8');
- assert.doesNotMatch(html,/312-93478766 เท่านั้น|4840809294/);assert.match(html,/id="newMaster"/);assert.match(html,/master-rehearsal\.js\?v=any-master-1/);
+ assert.doesNotMatch(html,/312-93478766 เท่านั้น|4840809294/);assert.match(html,/id="newMaster" placeholder="เช่น 160-19207930"/);assert.match(html,/master-rehearsal\.js\?v=sit-master-1/);
  const js=readFileSync(new URL('../public/legacy/master-rehearsal.js',import.meta.url),'utf8');
  assert.match(js,/action:'register',master:m,confirm:'TEST:'\+m/);assert.match(js,/confirm:'RESET:'\+master/);
  const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
  assert.match(api,/p\.action==='register'/);assert.match(api,/masterRehearsal\.prepare\(db,actor,wanted\)/);
+});
+
+test('a real Master is accepted only once every House has a SIT driver; a SIT- copy stays apart from it',()=>{
+ assert.equal(m.normalizeMaster('160 19207930'),'160-19207930');assert.equal(m.normalizeMaster('sit16019207930'),'SIT-160-19207930');
+ assert.notEqual(m.masterKey('SIT-160-19207930'),m.masterKey('160-19207930'));
+ const noDriver=rawFixture();loose(noDriver).jobs[2].driverId='';const before=JSON.stringify(noDriver);
+ assert.throws(()=>m.register(noDriver,actor,MASTER,'TEST:'+MASTER,at),/คนขับ SIT/,'a Master real staff are still planning is refused');
+ assert.equal(JSON.stringify(noDriver),before);
+ const copy=rawFixture();loose(copy).jobs.push({mawbNumber:'SIT-157-12345675',houseNumber:'SIT-5550000001'} as never);
+ assert.equal(m.register(copy,actor,MASTER,'TEST:'+MASTER,at).houseNumbers.length,HOUSES.length,'a SIT- copy is not pulled into the real Master');
 });
