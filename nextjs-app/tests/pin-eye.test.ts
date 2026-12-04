@@ -17,3 +17,10 @@ test('the QR check-in login page has the eye button on all three PIN boxes',()=>
   assert.equal((page.match(/<PinEye shown=\{showPin\}/g)||[]).length,3);
   assert.ok(!page.includes('type="password"'));
 });
+
+test("a password box that already has its own show/hide button does not get a second eye", () => {
+  const script = readFileSync(new URL("../public/legacy/pin-eye.js", import.meta.url), "utf8");
+  assert.match(script, /data-password-toggle="' \+ input\.id \+ '"\]'\)\) return;/);
+  const index = readFileSync(new URL("../public/legacy/index.html", import.meta.url), "utf8");
+  assert.match(index, /data-password-toggle="webLoginPassword"/);
+});
