@@ -1,6 +1,6 @@
 'use strict';
 // Requests waiting for this person's decision, for the phone's approval screen,
-// and the HR setting that names the step-1 approver for staff with no supervisor.
+// and the HR setting that names the step-1 approvers for staff with no supervisor.
 const hrSecurity = require('./hr-security.cjs');
 const sickCertificate = require('./sick-certificate.cjs');
 
@@ -42,23 +42,29 @@ function inbox(db, actor) {
     return { isApprover: hrSecurity.isApprover(db, actor), items };
 }
 
-function firstApprover(db) {
-    const user = hrSecurity.activeUser(db, hrSecurity.firstApproverId(db));
-    return user ? { id: user.id, code: user.code || '', name: user.name || '' } : null;
+function firstApprovers(db) {
+    return hrSecurity.firstApproverIds(db).map(id => hrSecurity.activeUser(db, id)).map(user => ({ id: user.id, code: user.code || '', name: user.name || '' }));
 }
 
-function setFirstApprover(db, { actor, userId, at }) {
+function firstApprover(db) {
+    return firstApprovers(db)[0] || null;
+}
+
+// userIds: everyone who may approve step 1 (a single userId still works). Empty clears it.
+function setFirstApprover(db, { actor, userId, userIds, at }) {
     if (!hrSecurity.manages(actor)) fail('เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น', 403);
-    const id = String(userId || '').trim();
-    if (id && !hrSecurity.activeUser(db, id)) fail('ไม่พบผู้ใช้ที่เปิดใช้งานอยู่', 404);
+    const ids = [...new Set((Array.isArray(userIds) ? userIds : [userId]).map(id => String(id || '').trim()).filter(Boolean))];
+    if (ids.length > 10) fail('ตั้งได้ไม่เกิน 10 คน');
+    if (ids.some(id => !hrSecurity.activeUser(db, id))) fail('ไม่พบผู้ใช้ที่เปิดใช้งานอยู่', 404);
     db.hr.settings ||= {};
-    const before = db.hr.settings.firstApproverId || '';
-    db.hr.settings.firstApproverId = id;
+    const before = hrSecurity.firstApproverIds(db).join(',');
+    db.hr.settings.firstApproverIds = ids;
+    db.hr.settings.firstApproverId = ids[0] || '';
     db.hr.settings.firstApproverChangedAt = at;
     db.hr.settings.firstApproverChangedBy = actor.id;
     db.hr.auditLogs ||= [];
-    db.hr.auditLogs.push({ id: `HRA-${db.hr.auditLogs.length + 1}-${at}`, at, actorId: actor.id, action: 'first-approver', entityId: id, detail: `${before || '-'} -> ${id || '-'}` });
+    db.hr.auditLogs.push({ id: `HRA-${db.hr.auditLogs.length + 1}-${at}`, at, actorId: actor.id, action: 'first-approver', entityId: ids.join(','), detail: `${before || '-'} -> ${ids.join(',') || '-'}` });
     return firstApprover(db);
 }
 
-module.exports = { canDecide, inbox, firstApprover, setFirstApprover };
+module.exports = { canDecide, inbox, firstApprover, firstApprovers, setFirstApprover };

@@ -15,26 +15,35 @@ function activeUser(db, id) {
     return id ? (db.users || []).find(user => user.id === id && user.status !== 'Inactive') || null : null;
 }
 
-// The person HR named to approve step 1 for anyone who has no supervisor yet.
-function firstApproverId(db) {
-    return activeUser(db, db.hr?.settings?.firstApproverId)?.id || '';
+// The people HR named to approve step 1 for anyone who has no supervisor yet (any one of them may approve).
+function firstApproverIds(db) {
+    const settings = db.hr?.settings || {};
+    const ids = Array.isArray(settings.firstApproverIds) ? settings.firstApproverIds : [settings.firstApproverId];
+    return [...new Set(ids.map(id => activeUser(db, id)?.id).filter(Boolean))];
 }
 
-// Step-1 approver: the assigned supervisor, otherwise the first approver.
+function firstApproverId(db) {
+    return firstApproverIds(db)[0] || '';
+}
+
+// Step-1 approvers: the assigned supervisor, otherwise the first approvers.
+function stepOneLeads(db, employeeId) {
+    const supervisor = activeUser(db, db.hr?.employeeProfiles?.[employeeId]?.supervisorId)?.id;
+    return (supervisor ? [supervisor] : firstApproverIds(db)).filter(id => id !== employeeId);
+}
+
 function stepOneLead(db, employeeId) {
-    const supervisorId = db.hr?.employeeProfiles?.[employeeId]?.supervisorId;
-    const lead = activeUser(db, supervisorId)?.id || firstApproverId(db);
-    return lead && lead !== employeeId ? lead : '';
+    return stepOneLeads(db, employeeId)[0] || '';
 }
 
 function canLead(db, actor, employeeId) {
     return !!actor && actor.id !== employeeId && (manages(actor) ||
-        db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id || stepOneLead(db, employeeId) === actor.id);
+        db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id || stepOneLeads(db, employeeId).includes(actor.id));
 }
 
 function isApprover(db, actor) {
     if (!actor) return false;
-    return manages(actor) || firstApproverId(db) === actor.id ||
+    return manages(actor) || firstApproverIds(db).includes(actor.id) ||
         Object.values(db.hr?.employeeProfiles || {}).some(profile => profile?.supervisorId === actor.id);
 }
 
@@ -55,9 +64,9 @@ function notificationVisible(notification, actor) {
 }
 
 function approvalRecipients(db, employeeId) {
-    const lead = stepOneLead(db, employeeId);
-    // An unassigned employee goes to the first approver HR named, never to an unrelated team's lead.
-    return lead ? [lead] : (db.users || []).filter(user => manages(user) && user.id !== employeeId).map(user => user.id);
+    const leads = stepOneLeads(db, employeeId);
+    // An unassigned employee goes to the first approvers HR named, never to an unrelated team's lead.
+    return leads.length ? leads : (db.users || []).filter(user => manages(user) && user.id !== employeeId).map(user => user.id);
 }
 
 function preflight(db, path, payload, actor) {
@@ -145,4 +154,4 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
 }
 
-module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, activeUser, firstApproverId, stepOneLead, isApprover };
+module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };

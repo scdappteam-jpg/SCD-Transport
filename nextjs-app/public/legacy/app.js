@@ -8360,26 +8360,29 @@ async function openOpenSickCertificates() {
     }
 }
 
-// Step-1 approver for staff who have no supervisor yet (Admin or Executive picks).
+// Step-1 approvers for staff who have no supervisor yet; any one of them may approve (Admin or Executive picks).
 function renderHrFirstApprover() {
     const box = $("#hrFirstApprover");
     if (!box) return;
     box.hidden = !hrCanManageCore();
     if (box.hidden) return;
-    const current = state.hrSettings?.firstApproverId || "";
+    const settings = state.hrSettings || {};
+    const current = Array.isArray(settings.firstApproverIds) ? settings.firstApproverIds : [ settings.firstApproverId ].filter(Boolean);
     const people = (state.users || []).filter(user => user.status !== "Inactive" && user.name).sort((a, b) => String(a.code || "").localeCompare(String(b.code || "")));
-    box.innerHTML = `<label><span>ผู้อนุมัติขั้นแรก · สำหรับพนักงานที่ยังไม่มีหัวหน้า</span>
-      <select id="hrFirstApproverSelect"><option value="">ไม่ตั้ง (ส่งให้ Admin และผู้บริหาร)</option>${people.map(user => `<option value="${safeHtml(user.id)}"${user.id === current ? " selected" : ""}>${safeHtml([ user.code, user.name ].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>
+    const chosen = current.map(id => people.find(user => user.id === id)).filter(Boolean);
+    box.innerHTML = `<label><span>ผู้อนุมัติขั้นแรก · สำหรับพนักงานที่ยังไม่มีหัวหน้า (เลือกได้หลายคน ใครอนุมัติก่อนก็ได้)</span>
+      <select id="hrFirstApproverSelect" multiple size="6">${people.map(user => `<option value="${safeHtml(user.id)}"${current.includes(user.id) ? " selected" : ""}>${safeHtml([ user.code, user.name ].filter(Boolean).join(" · "))}</option>`).join("")}</select></label>
+      <p class="muted">ตอนนี้: ${chosen.length ? chosen.map(user => safeHtml([ user.code, user.name ].filter(Boolean).join(" "))).join(", ") : "ไม่ตั้ง (ส่งให้ Admin และผู้บริหาร)"} · กด Ctrl/⌘ ค้างเพื่อเลือกหลายคน</p>
       <button type="button" class="primary-button" onclick="saveHrFirstApprover()">บันทึก</button>`;
 }
 
 async function saveHrFirstApprover() {
-    const userId = $("#hrFirstApproverSelect")?.value || "";
+    const userIds = Array.from($("#hrFirstApproverSelect")?.selectedOptions || []).map(option => option.value);
     try {
-        const data = await api("/api/hr/first-approver", { userId });
+        const data = await api("/api/hr/first-approver", { userIds });
         if (data?.settings) state.hrSettings = data.settings;
         renderHrFirstApprover();
-        toast(data?.firstApprover ? `ตั้ง ${data.firstApprover.name} เป็นผู้อนุมัติขั้นแรกแล้ว` : "ยกเลิกผู้อนุมัติขั้นแรกแล้ว");
+        toast(data?.firstApprovers?.length ? `ตั้ง ${data.firstApprovers.map(user => user.name).join(", ")} เป็นผู้อนุมัติขั้นแรกแล้ว` : "ยกเลิกผู้อนุมัติขั้นแรกแล้ว");
     } catch (error) { toast(error.message || "บันทึกไม่สำเร็จ"); }
 }
 
