@@ -9,7 +9,6 @@
     const TABS = [
         [ "prep", "เตรียมเอกสาร", "รถออกจากโรงงานแล้ว เอกสารยังไม่เสร็จ" ],
         [ "arrived", "รถถึงแล้ว รอยื่นตรวจปล่อย", "รถถึง WH3 แล้ว เรียงตามไฟล์ทด่วนก่อน" ],
-        [ "warehouse", "เลือกคลังจัดเก็บ", "รับสินค้าแล้ว ยังไม่ติดแท็ก ทีม SCD เลือกว่าแต่ละ House ไปคลัง EAGLE หรือ WH3 คนรับของจะเห็นทันที (EI ดูได้อย่างเดียว)" ],
         [ "permit", "ตรวจใบตรวจปล่อย", "คนขับแนบแล้ว ตรวจย้อนหลังได้ ไม่ขวางคิว Dock" ],
         [ "outbound", "อนุมัติ EI ขาออก", "เบิกสินค้าแล้ว รออนุมัติ EI พร้อมรูปเอกสาร" ]
     ];
@@ -17,6 +16,7 @@
     let data = null, tab = "prep", search = "";
     const selected = new Set();
     try { tab = localStorage.getItem(TAB_KEY) || "prep"; } catch (error) {}
+    if (!TABS.some(([key]) => key === tab)) tab = "prep"; // e.g. the removed EAGLE/WH3 warehouse tab
 
     const host = () => document.getElementById("shippingEiHost");
     const when = iso => iso ? formatBangkok(iso) : "-";
@@ -47,11 +47,6 @@
               <div class="ei-row-meta"><span>ถึง WH3 ${safeHtml(when(row.arrivedWh3At))}</span></div>
               ${reasonsText(row.shippingDocStatus) ? `<p class="ei-row-note">${safeHtml(reasonsText(row.shippingDocStatus))}</p>` : ""}</div>
               ${row.shippingDocStatus?.state === "Completed" ? "" : `<button type="button" class="ghost-button" data-ei-done="${safeHtml(row.houseNumber)}">เอกสารเสร็จแล้ว</button>`}</div>`).join("");
-        if (key === "warehouse") return rows.map(row => `<div class="ei-row${data.canChooseWarehouse ? " selectable" : ""}">
-            ${data.canChooseWarehouse ? `<input type="checkbox" class="ei-pick" value="${safeHtml(row.houseNumber)}" ${selected.has(row.houseNumber) ? "checked" : ""} aria-label="เลือก ${safeHtml(row.houseNumber)}">` : ""}
-            <div class="ei-row-body">${head(row, StorageWarehouseUI.badge(row, { compact: true }))}
-              <div class="ei-row-meta"><span>${row.arrivedWh3At ? "ถึง WH3 " + safeHtml(when(row.arrivedWh3At)) : "ETA ถึง WH3 " + safeHtml(when(row.etaWh3At))}</span>${row.storageWarehouse ? `<span>เลือกโดย ${safeHtml(row.storageWarehouse.byName || row.storageWarehouse.by)} · ${safeHtml(when(row.storageWarehouse.at))}</span>` : ""}</div></div>
-            ${data.canChooseWarehouse ? `<div class="ei-wh-actions">${[ "EAGLE", "WH3" ].map(w => `<button type="button" class="${row.storageWarehouse?.warehouse === w ? "primary-button" : "ghost-button"}" aria-pressed="${row.storageWarehouse?.warehouse === w}" data-wh="${w}" data-house="${safeHtml(row.houseNumber)}">${w}</button>`).join("")}</div>` : ""}</div>`).join("");
         if (key === "permit") return rows.map(row => `<div class="ei-row"><div class="ei-row-body">${head(row)}
               <div class="ei-row-meta"><span>คนขับแนบ ${safeHtml(when(row.releaseDocumentReceivedAt))}</span>${row.releaseDocumentNumber ? `<span>เลขที่ ${safeHtml(row.releaseDocumentNumber)}</span>` : ""}</div>
               <div class="ei-permit-files">${row.permitFiles.length ? row.permitFiles.map((file, i) => /pdf/i.test(file.mimeType || file.url) ? `<a href="${safeHtml(file.url)}" target="_blank" rel="noopener">เปิดไฟล์ ${i + 1} (PDF)</a>` : `<a href="${safeHtml(file.url)}" target="_blank" rel="noopener"><img src="${safeHtml(file.url)}" alt="ใบตรวจปล่อย ${safeHtml(row.houseNumber)} ไฟล์ ${i + 1}" loading="lazy"></a>`).join("") : "<small>ไม่พบไฟล์แนบ</small>"}</div></div>
@@ -62,8 +57,6 @@
     }
 
     function bulkBar() {
-        if (tab === "warehouse") return data?.canChooseWarehouse ? `<div class="ei-bulk"><div class="ei-bulk-head"><strong>เลือกแล้ว <span id="eiPickedCount">${selected.size}</span> House</strong><button type="button" class="ghost-button" data-ei-all>เลือกทั้งหมด</button></div>
-          <div class="ship-doc-actions"><button type="button" class="primary-button" data-wh-bulk="EAGLE">ที่เลือกไปคลัง EAGLE</button><button type="button" class="primary-button" data-wh-bulk="WH3">ที่เลือกเก็บ WH3</button></div></div>` : "";
         if (tab !== "prep" || !data?.canReview && ![ "CS" ].includes(currentWebUser()?.role)) return "";
         return `<form class="ei-bulk" id="eiBulkForm"><div class="ei-bulk-head"><strong>เลือกแล้ว <span id="eiPickedCount">${selected.size}</span> House</strong><button type="button" class="ghost-button" data-ei-all>เลือกทั้งหมดที่แสดง</button></div>
           <fieldset><legend>สาเหตุที่ยังไม่เสร็จ</legend>${Object.entries(REASONS).map(([code, text]) => `<label><input type="checkbox" name="reason" value="${code}"> ${safeHtml(text)}</label>`).join("")}
@@ -110,19 +103,6 @@
         if (tabBtn) { if (tab !== tabBtn.dataset.eiTab) selected.clear(); tab = tabBtn.dataset.eiTab; try { localStorage.setItem(TAB_KEY, tab); } catch (error) {} draw(); return; }
         if (event.target.closest("#eiReload")) { load(); return; }
         if (event.target.closest("[data-ei-all]")) { (data[tab] || []).filter(matches).forEach(row => selected.add(row.houseNumber)); draw(); return; }
-        const wh = event.target.closest("[data-wh], [data-wh-bulk]");
-        if (wh) {
-            const warehouse = wh.dataset.wh || wh.dataset.whBulk;
-            const houses = wh.dataset.house ? [ wh.dataset.house ] : [ ...selected ];
-            runAction(wh, async () => {
-                if (!houses.length) throw new Error("เลือก House อย่างน้อย 1 รายการ");
-                const result = await api("/api/shipping/storage-warehouse", { houseNumbers: houses, warehouse });
-                toast(result.changed ? `${result.changed} House ไปคลัง ${warehouse} แล้ว แจ้งคนรับของแล้ว` : `เป็นคลัง ${warehouse} อยู่แล้ว`);
-                selected.clear();
-                await load();
-            });
-            return;
-        }
         const done = event.target.closest("[data-ei-done]");
         if (done) { runAction(done, () => saveDocs([ done.dataset.eiDone ], "Completed", [], "")); return; }
         const permit = event.target.closest("[data-permit]");
