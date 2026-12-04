@@ -120,14 +120,20 @@ function openRequestedMobileView() {
     return true;
 }
 
-// Drivers start every visit on check-in; after that they move freely between screens.
+// Drivers start every visit on the work screen at check-in. Later page refreshes keep them there
+// (instead of sending them to Home) until they pick another screen from the bottom menu themselves.
 function driverCheckinFirst() {
-    if (driverCheckinFirst.shown || currentUser()?.role !== "Driver") return false;
-    driverCheckinFirst.shown = true;
-    if (typeof showMnav === "function") showMnav("work");
-    if (typeof showTab === "function") showTab("attendance");
+    if (currentUser()?.role !== "Driver" || driverCheckinFirst.userMoved) return false;
+    if (!driverCheckinFirst.shown) {
+        driverCheckinFirst.shown = true;
+        if (typeof showMnav === "function") showMnav("work");
+        if (typeof showTab === "function") showTab("attendance");
+    }
     return true;
 }
+document.addEventListener("click", event => {
+    if (event.target?.closest?.("[data-mnav]")) driverCheckinFirst.userMoved = true;
+}, true);
 
 function passwordForUser(userId) {
     return AUTH_CONFIG.userPasswords?.[userId] || AUTH_CONFIG.defaultPassword || "1234";
@@ -3419,6 +3425,8 @@ function foFocusDriverJob(houseToken) {
         applyDriverJob(houseNumber);
     }
     showMnav("work");
+    // Drivers work in the step-by-step Pickup screen.
+    if (currentUser()?.role === "Driver") showTab("pickup");
 }
 
 function foOpenRequeue(houseToken) {
