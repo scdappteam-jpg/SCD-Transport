@@ -139,9 +139,25 @@ function checkCorrection(db, payload, excludeId) {
         reject('เวลาออกต้องหลังเวลาเข้า การแก้ไขกะข้ามวันต้องตรวจสอบแยกโดย HR');
     }
     if ((db.hr.attendanceCorrections || []).some(item => item.id !== excludeId && item.employeeId === payload.employeeId && item.targetDate === payload.targetDate && ['pendingLead', 'pendingExecutive'].includes(item.status))) {
-        reject('มีคำขอแก้ไขเวลาวันนี้รออนุมัติอยู่แล้ว', 409);
+        reject('มีคำขอแก้เวลาของวันนั้นรออนุมัติอยู่แล้ว', 409);
     }
     return { reason: reason(payload.reason) };
+}
+
+// A forgot-to-clock request must be for a day that has started: today or up to
+// CORRECTION_DAYS_BACK days ago (Bangkok time), and never a time still to come.
+const CORRECTION_DAYS_BACK = 31;
+function correctionWindow(payload, at) {
+    const bangkok = new Date(Date.parse(at) + 7 * 3600000).toISOString();
+    const today = bangkok.slice(0, 10), nowMinutes = minutes(bangkok.slice(11, 16));
+    const target = date(payload.targetDate);
+    if (target > today) reject('ขอแก้เวลาล่วงหน้าไม่ได้ เลือกวันนี้หรือวันที่ผ่านมาแล้ว');
+    const earliest = new Date(Date.parse(`${today}T00:00:00Z`) - CORRECTION_DAYS_BACK * 86400000).toISOString().slice(0, 10);
+    if (target < earliest) reject(`ขอแก้เวลาย้อนหลังได้ไม่เกิน ${CORRECTION_DAYS_BACK} วัน ติดต่อ HR`);
+    if (target === today) for (const value of [payload.requestedCheckIn, payload.requestedCheckOut]) {
+        if (value && minutes(value) > nowMinutes) reject('เวลาที่ขอยังมาไม่ถึง');
+    }
+    return target;
 }
 
 function applyCorrection(db, request, at) {
@@ -236,4 +252,4 @@ function payrollPreview(db, start, end) {
     return { rows, warnings, policySnapshot: policy(db), mode: 'draft_only' };
 }
 
-module.exports = { date, minutes, number, policy, calendarDays, balance, checkLeave, checkOt, checkCorrection, applyCorrection, audit, savePolicy, validateProfile, readiness, payrollPreview };
+module.exports = { date, minutes, number, policy, calendarDays, balance, checkLeave, checkOt, checkCorrection, correctionWindow, CORRECTION_DAYS_BACK, applyCorrection, audit, savePolicy, validateProfile, readiness, payrollPreview };
