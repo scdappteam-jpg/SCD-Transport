@@ -64,7 +64,7 @@
 
   // ---------- screen ----------
   var $ = function (id) { return document.getElementById(id); };
-  var built = false, current = '', pickSig = '', armed = true, dockTimer = 0, chosen = '';
+  var built = false, current = '', pickSig = '', armed = false, dockTimer = 0, chosen = '';
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var user = function () { try { return currentUser(); } catch (e) { return null; } };
   var isDriver = function () { var u = user(); return Boolean(u && u.role === 'Driver'); };
@@ -434,9 +434,10 @@
     }
   }
 
-  // After the morning check-in the driver is taken straight to the work steps (once per check-in).
+  // After the driver presses check-in, they are taken straight to the work steps (once).
+  // Opening the page already checked in (for example scanning the QR to check out) stays put.
   function followCheckin() {
-    if (!checkedIn()) { armed = true; return; }
+    if (!checkedIn()) return;
     var active = document.querySelector('.mobile-panel.active');
     if (armed && active && active.id === 'tab-attendance') {
       armed = false;
@@ -450,6 +451,9 @@
     followCheckin();
     render();
   }
+  document.addEventListener('click', function (event) {
+    if (event.target && event.target.closest && event.target.closest('#attCheckinBtn') && !checkedIn()) armed = true;
+  }, true);
   function start() { tick(); setInterval(tick, 1000); document.addEventListener('change', function () { if (built) render(); }, true); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 700); }); else setTimeout(start, 700);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -56,3 +56,10 @@ test('the driver screen is wired into the phone page and uses the existing Picku
     assert.match(wizard, /var isDriver = function \(\) \{ var u = user\(\); return Boolean\(u && u\.role === 'Driver'\); \};/, 'drivers only');
     assert.match(wizard, /if \(SAVED\.indexOf\(title\) >= 0 && document\.body\.classList\.contains\('dw-on'\)\)/, 'only routine saved pop-ups become toasts');
 });
+
+test('a driver who opens the page already checked in (e.g. scanning to check out) stays on check-in', () => {
+  const src = readFileSync(new URL('../public/legacy/driver-wizard.js', import.meta.url), 'utf8');
+  assert.match(src, /armed = false,/);
+  assert.match(src, /closest\('#attCheckinBtn'\) && !checkedIn\(\)\) armed = true/);
+  assert.doesNotMatch(src, /if \(!checkedIn\(\)\) \{ armed = true; return; \}/);
+});
