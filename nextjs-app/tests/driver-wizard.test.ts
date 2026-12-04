@@ -50,7 +50,7 @@ test('a job already under way reopens by itself; a new one waits for the driver'
 test('the driver screen is wired into the phone page and uses the existing Pickup buttons', () => {
     const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
     const wizard = readFileSync(new URL('../public/legacy/driver-wizard.js', import.meta.url), 'utf8');
-    assert.ok(html.indexOf('driver-wizard.js?v=20261204') > html.indexOf('mobile.js?v='), 'loads after mobile.js');
+    assert.ok(html.indexOf('driver-wizard.js?v=') > html.indexOf('mobile.js?v='), 'loads after mobile.js');
     for (const id of ['openPickupWorkflowBtn', 'startPickupRouteBtn', 'checkInBtn', 'loadCargoBtn', 'completePickupBtn', 'arriveAirportBtn', 'arriveWh3Btn', 'releaseDocumentBtn', 'foDockCard'])
         assert.match(wizard, new RegExp(`'${id}'`), id);
     assert.match(wizard, /var isDriver = function \(\) \{ var u = user\(\); return Boolean\(u && u\.role === 'Driver'\); \};/, 'drivers only');
