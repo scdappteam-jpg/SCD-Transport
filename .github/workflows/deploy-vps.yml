@@ -1,0 +1,35 @@
+name: Deploy SCD Transport to VPS
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: scd-vps-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Deploy and check production
+        env:
+          DEPLOY_KEY: ${{ secrets.SCD_VPS_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/scd-deploy-key"
+          known_hosts="$RUNNER_TEMP/scd-known-hosts"
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          unset DEPLOY_KEY
+          printf '%s\n' '189.31.44.74 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKGX0IPJ2qMLntvpweDtjRGw9719XYW52lqbJKicD/kp' > "$known_hosts"
+          ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 \
+            scd-deploy@189.31.44.74 deploy
+          curl -fsS --retry 3 --max-time 20 -o /dev/null \
+            https://scd-transport.co.th/legacy/index.html
