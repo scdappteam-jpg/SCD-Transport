@@ -214,7 +214,8 @@ function verifySession(db, session, userId, deviceToken) {
 
 function listRequests(db, actor) {
     if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์ดูคำขอเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
-    return (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending').map(publicRequest);
+    const codeOf = id => (db.users || []).find(user => user.id === id)?.code || '';
+    return (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending').map(item => ({ ...publicRequest(item), userCode: codeOf(item.userId) }));
 }
 
 function publicRequest(item) {
