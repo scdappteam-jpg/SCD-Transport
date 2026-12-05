@@ -7841,6 +7841,11 @@ function renderStaff() {
         accessPanel.hidden = currentWebUser()?.role !== "Admin";
         if (!accessPanel.hidden && !state.staffAccessLoaded) loadStaffAccess();
     }
+    const devicePanel = $("#deviceChangePanel");
+    if (devicePanel) {
+        devicePanel.hidden = !DEVICE_CHANGE_APPROVER_ROLES.has(currentWebUser()?.role);
+        if (!devicePanel.hidden && !state.deviceChangeLoaded) loadDeviceChangeRequests();
+    }
     const users = state.personnelDirectoryLoaded ? state.personnelDirectory : [];
     if (!state.personnelDirectoryLoaded) {
         $("#staffTotal").textContent = state.personnelDirectoryLoading ? "…" : "0";
@@ -11065,6 +11070,8 @@ function bindEvents() {
     $("#staffResetPinBtn")?.addEventListener("click", event => resetStaffPin(event.currentTarget));
     $("#staffHrOnlyToggle")?.addEventListener("change", event => setStaffHrOnly(event.currentTarget));
     $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
+    $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceChangeRequests());
+    $("#deviceChangeList")?.addEventListener("click", event => { const button = event.target.closest("[data-device-decision]"); if (button) decideDeviceChange(button); });
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());
@@ -14042,6 +14049,44 @@ async function dockRemoveQueue(house) {
     _renderDockHtml();
 }
 
+
+/* ══════════ คำขอเปลี่ยนอุปกรณ์ลงเวลา: อนุมัติจากหน้าเว็บได้ ไม่ต้องเปิดจากโทรศัพท์ที่ผูกไว้ ══════════ */
+// Same roles the server accepts in attendance-device-auth.cjs (APPROVER_ROLES).
+const DEVICE_CHANGE_APPROVER_ROLES = new Set(["Admin", "Executive", "HR_Manager", "WH3_TeamLeader", "Team_Transport"]);
+
+async function loadDeviceChangeRequests() {
+    state.deviceChangeLoaded = true;
+    const summary = $("#deviceChangeSummary");
+    const list = $("#deviceChangeList");
+    if (!summary || !list) return;
+    try {
+        const data = await api("/api/attendance/device-change/requests", null, "GET");
+        const requests = data.requests || [];
+        state.deviceChangeRequests = requests;
+        summary.textContent = requests.length ? `รออนุมัติ ${requests.length} คำขอ · อนุมัติแล้วเครื่องเดิมจะใช้ลงเวลาไม่ได้` : "ไม่มีคำขอรออนุมัติ";
+        list.innerHTML = requests.length ? `<table><thead><tr><th>รหัส</th><th>ชื่อ</th><th>อุปกรณ์ใหม่</th><th>ขอเมื่อ</th><th></th></tr></thead><tbody>${requests.map(item => `<tr><td>${safeHtml(item.userCode || "-")}</td><td>${safeHtml(item.userName || "-")}</td><td>${safeHtml(item.deviceLabel || "-")}</td><td>${safeHtml(item.requestedAt ? formatBangkok(item.requestedAt) : "-")}</td><td><div class="button-pair"><button type="button" class="primary-button" data-device-decision="Approved" data-request-id="${safeHtml(item.id)}">อนุมัติ</button><button type="button" class="secondary" data-device-decision="Rejected" data-request-id="${safeHtml(item.id)}">ปฏิเสธ</button></div></td></tr>`).join("")}</tbody></table>` : "";
+    } catch (error) {
+        state.deviceChangeLoaded = false;
+        summary.textContent = error.message || "โหลดคำขอไม่สำเร็จ";
+        list.innerHTML = "";
+    }
+}
+
+function decideDeviceChange(button) {
+    const request = (state.deviceChangeRequests || []).find(item => item.id === button.dataset.requestId);
+    if (!request) return;
+    const approve = button.dataset.deviceDecision === "Approved";
+    const who = `${request.userCode ? `${request.userCode} ` : ""}${request.userName || ""}`.trim();
+    const message = approve
+        ? `อนุมัติให้ ${who} ใช้อุปกรณ์ใหม่ลงเวลา?\n\n${request.deviceLabel || ""}\nเครื่องเดิมของเขาจะใช้ลงเวลาไม่ได้อีก`
+        : `ปฏิเสธคำขอเปลี่ยนอุปกรณ์ของ ${who}?`;
+    if (!window.confirm(message)) return;
+    return runAction(button, async () => {
+        await api("/api/attendance/device-change/decide", { requestId: request.id, decision: button.dataset.deviceDecision });
+        toast(approve ? `อนุมัติแล้ว ให้ ${who} กดยืนยัน PIN บนเครื่องใหม่อีกครั้ง` : `ปฏิเสธคำขอของ ${who} แล้ว`);
+        await loadDeviceChangeRequests();
+    });
+}
 
 /* ══════════ เปิดให้พนักงานเข้าใช้: โหมดเห็นเฉพาะ HR + ออก PIN ชั่วคราว (Admin) ══════════ */
 const STAFF_PIN_STATE_LABEL = { none: "ยังไม่มี PIN", issued: "ออกแล้ว รอเปลี่ยน", ready: "ตั้ง PIN เองแล้ว" };
