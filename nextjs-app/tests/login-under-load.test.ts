@@ -189,3 +189,20 @@ test('saving twice in a row leaves the stored jobs unchanged, so they are not re
   assert.equal('minutesToAirportDue' in job, false);
   assert.equal(typeof flightRisk.derive(job).minutesToAirportDue, 'number');
 });
+
+test('people arriving together share one shared-state reload', async () => {
+  const code = slice('let dbLoadRunning = null;', 'async function loadDbFromSupabaseNow(');
+  let loads = 0;
+  const ctx = vm.createContext({loadDbFromSupabaseNow: async () => { loads++; await new Promise(r => setTimeout(r, 10)); }});
+  vm.runInContext(code, ctx);
+  await Promise.all(Array.from({length: 40}, () => vm.runInContext('loadDbFromSupabase()', ctx)));
+  assert.equal(loads, 1);
+  await vm.runInContext('loadDbFromSupabase()', ctx);
+  assert.equal(loads, 2, 'a later request still gets a fresh reload');
+});
+
+test('opening the people directory reloads only when the shared data changed', () => {
+  const route = slice('if (req.method === "GET" && pathname === "/api/people-directory")', 'if (req.method === "POST" && pathname === "/api/people-directory/create")');
+  assert.equal((route.match(/refreshDbIfSharedStateChanged\(true, true\)/g) || []).length, 2);
+  assert.doesNotMatch(route, /refreshDbIfSharedStateChanged\(true\)/);
+});
