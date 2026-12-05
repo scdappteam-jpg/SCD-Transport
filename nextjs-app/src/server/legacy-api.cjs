@@ -101,6 +101,8 @@ const PORT = Number(process.env.PORT || 3e3);
 const HOST = process.env.HOST || "0.0.0.0";
 
 const TZ = "Asia/Bangkok";
+const bangkokLabelFormatter = new Intl.DateTimeFormat("th-TH", {timeZone: TZ, dateStyle: "short", timeStyle: "short"});
+const bangkokHourFormatter = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", hour12: false});
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -1666,8 +1668,6 @@ function autoReleaseDockAfterUnload(db, bayId) {
 }
 function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
 
-const bangkokLabelFormatter = new Intl.DateTimeFormat("th-TH", {timeZone: TZ, dateStyle: "short", timeStyle: "short"});
-const bangkokHourFormatter = new Intl.DateTimeFormat("en-US", {timeZone: TZ, hour: "2-digit", hour12: false});
 function formatBangkok(iso) {
     const d = new Date(iso);
     if (!iso || isNaN(d.getTime())) return "";
