@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const src=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
-const fn=src.slice(src.indexOf('async function loadDbFromSupabase()'),src.indexOf('// Render may serve consecutive requests'));
+const fn=src.slice(src.indexOf('let dbLoadRunning = null;'),src.indexOf('// Render may serve consecutive requests'));
 const refresh=src.slice(src.indexOf('async function refreshDbIfSharedStateChanged('),src.indexOf('async function persistDbToSupabase('));
 
 test('pre-write version checks bypass throttling but reload chunks only when another writer changed them',async()=>{

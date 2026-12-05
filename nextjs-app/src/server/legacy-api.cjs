@@ -724,7 +724,15 @@ async function loadChunkedState(main) {
     return { ...main, jobs, alerts };
 }
 
-async function loadDbFromSupabase() {
+// People who arrive together share one reload instead of each downloading
+// the complete shared state.
+let dbLoadRunning = null;
+function loadDbFromSupabase() {
+    if (!dbLoadRunning) dbLoadRunning = loadDbFromSupabaseNow().finally(() => { dbLoadRunning = null; });
+    return dbLoadRunning;
+}
+
+async function loadDbFromSupabaseNow() {
     if (!supabaseEnabled()) return;
     try {
         const rows = await supabaseRequest("GET", `?id=eq.${encodeURIComponent(SUPABASE_STATE_ID)}&select=data,updated_at`, null);
@@ -4256,7 +4264,9 @@ async function handleApi(req, res, pathname) {
         }
     }
     if (req.method === "GET" && pathname === "/api/people-directory") {
-        await refreshDbIfSharedStateChanged(true);
+        // Reload only when another server changed the data; a full reload per
+        // viewer made sign-in spin when many people opened the page at once.
+        await refreshDbIfSharedStateChanged(true, true);
         db = readDb();
         const actor = sessionUser(db, req);
         if (!actor || ![peopleViewer.VIEWER_ROLE, "Admin"].includes(actor.role)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูทะเบียนบุคลากร" });
@@ -4265,7 +4275,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, { items, count: items.length });
     }
     if (req.method === "GET" && pathname === "/api/people-directory/export") {
-        await refreshDbIfSharedStateChanged(true);
+        await refreshDbIfSharedStateChanged(true, true);
         db = readDb();
         const actor = sessionUser(db, req);
         if (!peopleViewer.canEditRegister(actor)) return sendJson(res, 403, { error: "เฉพาะผู้ดูแลทะเบียนบุคลากรหรือ Admin เท่านั้นที่ส่งออกชุดข้อมูลได้" });
