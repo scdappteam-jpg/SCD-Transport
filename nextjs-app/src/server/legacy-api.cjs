@@ -52,6 +52,7 @@ const pickupCountCheck = require("./pickup-count-check.cjs");
 const splitLegs = require("./split-legs.cjs");
 const srsAlerts = require("./srs-alerts.cjs");
 const importWatch = require("./import-watch.cjs");
+const importFileHistory = require("./import-file-history.cjs");
 const consolPlan = require("./consol-plan.cjs");
 const dockLayout = require("./dock-layout.cjs");
 const whGeofence = require("./wh-geofence.cjs");
@@ -3645,7 +3646,6 @@ function updateTrackedStep(db, job, payload) {
 // the result. Shared by the webhook and the scheduled round runner.
 async function processEmailAttachments(db, attachments, meta = {}) {
     db.integrations ||= {};
-    db.integrations.n8nEmailHashes ||= {};
     const summary = {
         files: [],
         imported: 0,
@@ -3677,8 +3677,9 @@ async function processEmailAttachments(db, attachments, meta = {}) {
             summary.errors += 1;
             continue;
         }
-        const hash = crypto.createHash("sha256").update(buf).digest("hex");
-        if (db.integrations.n8nEmailHashes[hash]) {
+        const isXlsx = /\.xlsx$/i.test(name) || (buf[0] === 80 && buf[1] === 75);
+        const { hash, duplicate } = importFileHistory.inspect(db, buf, { csv: !isXlsx });
+        if (duplicate) {
             summary.files.push({ file: name, status: "duplicate_skipped" });
             summary.skipped += 1;
             continue;
@@ -3687,7 +3688,6 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         let kind = "";
         const beforeImport = importWatch.before(db);
         try {
-            const isXlsx = /\.xlsx$/i.test(name) || (buf[0] === 80 && buf[1] === 75);
             if (isXlsx) {
                 const rows = parseXlsxRows(buf);
                 kind = detectXlsxKind(rows);
@@ -3712,7 +3712,7 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         }
         recordImportHistory(db, result, name, "n8n-email");
         if (["consol", "consol-csv", "pickup"].includes(kind)) summary.reports.push(importWatch.after(db, kind === "pickup" ? "pickup" : "consol", beforeImport, result.imported, { at: nowIso(), fileName: name }));
-        db.integrations.n8nEmailHashes[hash] = nowIso();
+        importFileHistory.record(db, hash, nowIso());
         summary.imported += result.imported.length;
         summary.newJobs += result.newJobs || 0;
         summary.changedJobs += result.changedJobs || 0;
@@ -3727,10 +3727,6 @@ async function processEmailAttachments(db, attachments, meta = {}) {
         });
     }
     if (summary.imported) summary.autoMerge = autoMergeAfterImport(db, "system:n8n-email");
-    const hashKeys = Object.keys(db.integrations.n8nEmailHashes);
-    if (hashKeys.length > 200) {
-        for (const key of hashKeys.slice(0, hashKeys.length - 200)) delete db.integrations.n8nEmailHashes[key];
-    }
     db.integrations.n8nEmail = {
         lastReceivedAt: nowIso(),
         lastSubject: String(meta.subject || "").slice(0, 200),
@@ -6063,10 +6059,14 @@ async function handleApi(req, res, pathname) {
         if (!payload.fileBase64) return sendJson(res, 400, {
             error: "fileBase64 required"
         });
-        let rows;
+        let rows, fileHash;
         try {
             const clean = String(payload.fileBase64).includes(",") ? String(payload.fileBase64).split(",").pop() : String(payload.fileBase64);
-            rows = parseXlsxRows(Buffer.from(clean, "base64"));
+            const file = Buffer.from(clean, "base64");
+            const { hash, duplicate } = importFileHistory.inspect(db, file);
+            if (duplicate) return sendJson(res, 200, importFileHistory.duplicateResult());
+            fileHash = hash;
+            rows = parseXlsxRows(file);
         } catch (err) {
             return sendJson(res, 422, {
                 error: "อ่านไฟล์ xlsx ไม่ได้: " + err.message
@@ -6096,6 +6096,7 @@ async function handleApi(req, res, pathname) {
             const history = recordImportHistory(db, result, payload.fileName || "Consol Planning.xlsx", "Manual");
             const fileReport = importWatch.after(db, "consol", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Consol Planning.xlsx" });
             const autoMerge = autoMergeAfterImport(db, actor.id);
+            importFileHistory.record(db, fileHash, nowIso());
             await sendImportAlerts(db, [ fileReport ]);
             const planReport = readConsolPlan(db, rows, payload.fileName || "Consol Planning.xlsx");
             await sendConsolPlanAlerts(db, [ planReport ]);
@@ -6127,6 +6128,7 @@ async function handleApi(req, res, pathname) {
             const history = recordImportHistory(db, result, payload.fileName || "Pickup Report.xlsx", "Manual");
             const fileReport = importWatch.after(db, "pickup", beforeImport, result.imported, { at: nowIso(), fileName: payload.fileName || "Pickup Report.xlsx" });
             const autoMerge = autoMergeAfterImport(db, actor.id);
+            importFileHistory.record(db, fileHash, nowIso());
             await sendImportAlerts(db, [ fileReport ]);
             await createAlert(db, `Pickup import: งานใหม่ ${result.newJobs} งาน อัปเดต ${result.changedJobs} งาน`, "info");
             writeDb(db);
@@ -6152,9 +6154,12 @@ async function handleApi(req, res, pathname) {
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Team_Transport" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์นำเข้าไฟล์ SCD" });
         payload.userId = actor.id;
+        const { hash, duplicate } = importFileHistory.inspect(db, String(payload.csvText || ""), { csv: true });
+        if (duplicate) return sendJson(res, 200, importFileHistory.duplicateResult());
         const result = isGlobalConsolFormat(payload.csvText) ? importGlobalConsolRows(db, payload.csvText) : importScdRows(db, payload.csvText);
         const history = recordImportHistory(db, result, payload.fileName, "Manual");
         const autoMerge = autoMergeAfterImport(db, actor.id);
+        importFileHistory.record(db, hash, nowIso());
         const criticalChanges = result.changes.filter(change => change.changes.some(item => item !== "NEW_JOB"));
         if (criticalChanges.length) {
             await createAlert(db, `SCD update: มี ${criticalChanges.length} งานที่ข้อมูลเปลี่ยน กรุณาตรวจเที่ยวบิน ปลายทาง และจำนวน`, "danger");
