@@ -214,8 +214,43 @@ function verifySession(db, session, userId, deviceToken) {
 
 function listRequests(db, actor) {
     if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์ดูคำขอเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
-    const codeOf = id => (db.users || []).find(user => user.id === id)?.code || '';
-    return (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending').map(item => ({ ...publicRequest(item), userCode: codeOf(item.userId) }));
+    const profiles = db.hr?.employeeProfiles || {};
+    const userOf = id => (db.users || []).find(user => user.id === id) || {};
+    // Same department source as the personnel directory, so the filter matches it.
+    const departmentOf = user => clean((profiles[user.id] || profiles[user.employeeId] || profiles[user.code] || {}).department || user.department || '', 120) || 'ไม่ระบุแผนก';
+    return (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending').map(item => {
+        const user = userOf(item.userId);
+        return { ...publicRequest(item), userCode: user.code || '', department: departmentOf(user) };
+    });
+}
+
+// Decide many requests in one save.  Each one is checked on its own: one that
+// cannot be approved (device already bound to someone else, already decided)
+// is reported back and does not stop the rest.  When the same person has more
+// than one pending request in the batch, only the newest is approved and the
+// older ones are closed, so the person ends up on their latest phone.
+function decideRequests(db, actor, requestIds, decision, note, at) {
+    if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์อนุมัติเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
+    if (!['Approved', 'Rejected'].includes(decision)) fail('ผลการอนุมัติไม่ถูกต้อง', 422, 'DECISION_INVALID');
+    const ids = [...new Set((Array.isArray(requestIds) ? requestIds : []).map(String))].slice(0, 500);
+    if (!ids.length) fail('ยังไม่ได้เลือกคำขอ', 422, 'NO_REQUESTS');
+    const pending = (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending');
+    const picked = ids.map(id => pending.find(item => item.id === id)).filter(Boolean);
+    const newestFor = new Map();
+    for (const item of picked) {
+        const current = newestFor.get(item.userId);
+        if (!current || String(item.requestedAt || '') > String(current.requestedAt || '')) newestFor.set(item.userId, item);
+    }
+    const done = [], failed = [];
+    for (const id of ids) {
+        const item = picked.find(entry => entry.id === id);
+        if (!item) { failed.push({ id, error: 'ไม่พบคำขอที่รออนุมัติ' }); continue; }
+        const older = decision === 'Approved' && newestFor.get(item.userId) !== item;
+        try {
+            done.push(decideRequest(db, actor, id, older ? 'Rejected' : decision, older ? 'มีคำขอใหม่กว่าจากคนเดียวกัน อนุมัติเครื่องล่าสุดแทน' : note, at));
+        } catch (error) { failed.push({ id, userName: item.userName, error: error.message, code: error.code }); }
+    }
+    return { done, failed };
 }
 
 function publicRequest(item) {
@@ -262,4 +297,4 @@ function audit(db, actorId, action, detail, at) {
     db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, actorId, action, detail, at });
 }
 
-module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listRequests, decideRequest, resetBinding, deviceHash };
+module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listRequests, decideRequest, decideRequests, resetBinding, deviceHash };

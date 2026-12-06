@@ -4158,6 +4158,11 @@ async function handleApi(req, res, pathname) {
         try { const request=attendanceDeviceAuth.decideRequest(db,sessionUser(db,req),payload.requestId,payload.decision,payload.note,nowIso());writeDb(db);return sendJson(res,200,{ok:true,request}); }
         catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
     }
+    if (req.method === "POST" && pathname === "/api/attendance/device-change/decide-many") {
+        const payload=await parseBody(req);
+        try { const result=attendanceDeviceAuth.decideRequests(db,sessionUser(db,req),payload.requestIds,payload.decision,payload.note,nowIso());if(result.done.length)writeDb(db);return sendJson(res,200,{ok:true,...result}); }
+        catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
+    }
     if (req.method === "POST" && pathname === "/api/attendance/device/reset") {
         const payload=await parseBody(req);
         try { const result=attendanceDeviceAuth.resetBinding(db,sessionUser(db,req),payload.userId,payload.reason,nowIso());writeDb(db);return sendJson(res,200,result); }

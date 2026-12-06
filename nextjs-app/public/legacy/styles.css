@@ -723,6 +723,7 @@ input.has-error,select.has-error,textarea.has-error{border-color:#E0A6A0!importa
 
 /* เปิดให้พนักงานเข้าใช้ (Admin) */
 .staff-access-panel{margin-top:14px;padding:14px;border:1px solid var(--line,#e2e8f0);border-radius:12px;display:grid;gap:10px}
+.device-change-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.device-change-tools select{margin-left:6px}
 .staff-access-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start}
 .staff-access-head h3{margin:0 0 4px;font-size:15px}
 .staff-access-head p{margin:0;color:var(--muted,#64748b);font-size:13px}
