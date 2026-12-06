@@ -1829,6 +1829,8 @@ function bindEvents() {
         }
     });
     const logoutMobile = async () => {
+        // ระบบจำการเข้าสู่ระบบไว้ 30 วัน ไม่ต้องออกหลังเลิกงาน กันกดโดนโดยไม่ตั้งใจ
+        if (!window.confirm("ออกจากระบบ?\n\nไม่ต้องออกหลังเลิกงาน ระบบจำไว้ให้แล้ว\nถ้าออก ต้องใส่รหัสใหม่เพื่อเข้าอีกครั้ง")) return;
         await stopAttendanceLocationTracking("logout", true);
         localStorage.removeItem(MOBILE_AUTH_KEY);
         localStorage.removeItem(MOBILE_SESSION_TOKEN_KEY);
