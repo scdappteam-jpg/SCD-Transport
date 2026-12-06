@@ -71,6 +71,7 @@ const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
 const staffAccess = require("./staff-access.cjs");
+const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
 const attendanceSelfie = require("./attendance-selfie.cjs");
@@ -4089,14 +4090,15 @@ async function handleApi(req, res, pathname) {
         const token = crypto.randomBytes(32).toString("base64url");
         // The checks above awaited the network/hash pool; add the session to the live state.
         db = readDb();
-        db.authSessions = (db.authSessions || []).filter(item => new Date(item.expiresAt).getTime() > Date.now()).slice(-200);
-        db.authSessions.push({ id: `SES-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, userId: user.id, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), createdAt: nowIso(), expiresAt: new Date(Date.now() + 12 * 60 * 60 * 1e3).toISOString() });
+        const ttlMs = sessionPolicy.sessionTtlMs(user);
+        db.authSessions = sessionPolicy.sessionsBeforeNewLogin(db.authSessions, user.id);
+        db.authSessions.push({ id: `SES-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, userId: user.id, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), createdAt: nowIso(), expiresAt: new Date(Date.now() + ttlMs).toISOString() });
         if (supabaseEnabled()) {
             dbCache = db;
             try { await scheduleAuthSessionPersist(db.authSessions); }
             catch (_) { return sendJson(res, 503, {error: "บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่", code: "SESSION_SAVE_FAILED"}); }
         } else writeDb(db);
-        return sendJson(res, 200, { ok: true, token, expiresInSeconds: 43200, user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
+        return sendJson(res, 200, { ok: true, token, expiresInSeconds: Math.round(ttlMs / 1e3), user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
     }
     if (req.method === "POST" && pathname === "/api/auth/device/login") {
         const payload = await parseBody(req);
@@ -4107,8 +4109,9 @@ async function handleApi(req, res, pathname) {
             db=readDb();
             const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;
             const token=crypto.randomBytes(32).toString('base64url');
-            db.authSessions=(db.authSessions||[]).filter(item=>new Date(item.expiresAt).getTime()>Date.now()).slice(-200);
-            db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+12*60*60*1e3).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso()});
+            const ttlMs=sessionPolicy.sessionTtlMs(user,true);
+            db.authSessions=sessionPolicy.sessionsBeforeNewLogin(db.authSessions,user.id);
+            db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+ttlMs).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso()});
             writeDb(db);
             if(supabaseEnabled()){
                 // A new device binding must reach the shared state before the
@@ -4116,7 +4119,7 @@ async function handleApi(req, res, pathname) {
                 try{await Promise.all([result.created?flushMutationPersistence():null,scheduleAuthSessionPersist(db.authSessions)]);}
                 catch(error){return sendJson(res,503,{error:'บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณากดลองอีกครั้ง',code:'DEVICE_SESSION_SAVE_FAILED'});}
             }
-            return sendJson(res,200,{ok:true,token,expiresInSeconds:43200,user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
+            return sendJson(res,200,{ok:true,token,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
         }catch(error){if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
