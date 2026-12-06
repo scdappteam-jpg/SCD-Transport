@@ -9725,6 +9725,11 @@ async function confirmPendingImport() {
             csvText: pending.csvText,
             fileName: pending.fileName
         });
+        if (data.duplicateFile) {
+            state.pendingImport = null;
+            toast(data.message);
+            return;
+        }
         showImportSummary(data, pending.fileName);
         toast(`Import สำเร็จ: ใหม่ ${data.newJobs} · ซ้ำ ${data.duplicateJobs} · เปลี่ยน ${data.changed}`);
     } else if (pending.type === "xlsx") {
@@ -9732,6 +9737,11 @@ async function confirmPendingImport() {
             fileBase64: pending.fileBase64,
             fileName: pending.fileName
         });
+        if (data.duplicateFile) {
+            state.pendingImport = null;
+            toast(data.message);
+            return;
+        }
         if (data.dashboard) state.dashboard = data.dashboard;
         const kindLabel = data.kind === "pickup" ? "Pickup Report" : "Consol Planning";
         showImportSummary({
