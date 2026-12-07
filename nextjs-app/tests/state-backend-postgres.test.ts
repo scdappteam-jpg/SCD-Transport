@@ -217,9 +217,9 @@ test('the server save and load path keeps chunks, sessions and versions intact o
 test('the RESTORE_SUPABASE seed shortcut cannot overwrite a PostgreSQL state database',async()=>{
   const start=src.indexOf('if ((req.method === "GET" || req.method === "POST") && pathname === "/api/admin/seed-bundle-db") {');
   const route=src.slice(start,src.indexOf('if (req.method === "GET" && pathname === "/api/warehouse/maps")',start));
-  const run=async({backend,supabase,seed,confirm}:{backend:string;supabase:boolean;seed:boolean;confirm:string})=>{
+  const run=async({backend,supabase,seed,confirm,role='Admin'}:{backend:string;supabase:boolean;seed:boolean;confirm:string;role?:string|null})=>{
     const writes:string[]=[];let status=0;
-    const context=vm.createContext({URL,PORT:3000,STATE_BACKEND:backend,STATE_BACKEND_LABEL:backend,process:{env:{SEED_BUNDLE_DB:seed?'true':''}},
+    const context=vm.createContext({URL,PORT:3000,db:{},sessionUser:()=>role?{id:'u',role}:null,STATE_BACKEND:backend,STATE_BACKEND_LABEL:backend,process:{env:{SEED_BUNDLE_DB:seed?'true':''}},
       supabaseEnabled:()=>supabase,sharedStateEnabled:()=>backend==='postgres'||supabase,
       req:{method:'POST',url:'/api/admin/seed-bundle-db'},res:{},pathname:'/api/admin/seed-bundle-db',parseBody:async()=>({confirm}),
       sendJson:(_r:unknown,code:number)=>{status=code;},readBundledDb:()=>({users:[]}),DB_FILE:'/nonexistent/db.json',fs:{existsSync:()=>false,copyFileSync:()=>writes.push('file')},path:{join:()=>'x'},ROOT:'/',
@@ -237,4 +237,16 @@ test('the RESTORE_SUPABASE seed shortcut cannot overwrite a PostgreSQL state dat
   assert.equal((await run({backend:'supabase',supabase:false,seed:false,confirm:'RESTORE_SUPABASE'})).status,403);
   // The explicit SEED_BUNDLE_DB=true + LOCAL path keeps its existing meaning.
   assert.equal((await run({backend:'postgres',supabase:false,seed:true,confirm:'LOCAL'})).status,200);
+  // Together with the Admin-only rule (#119): every role other than Admin is
+  // refused on every backend and seed setting, before anything is written.
+  for(const role of [null,'Driver','HR','Executive','People_Viewer'])
+    for(const backend of ['supabase','postgres'])
+      for(const seed of [false,true])
+        for(const confirm of ['RESTORE_SUPABASE','LOCAL']){
+          const r=await run({backend,supabase:true,seed,confirm,role});
+          assert.equal(r.status,403,`${role} ${backend} ${seed} ${confirm}`);assert.deepEqual(r.writes,[],`${role} ${backend} ${seed} ${confirm}`);
+        }
+  // Admin on PostgreSQL with seeding off is still refused (the #117 rule).
+  const admin=await run({backend:'postgres',supabase:true,seed:false,confirm:'RESTORE_SUPABASE',role:'Admin'});
+  assert.equal(admin.status,403);assert.deepEqual(admin.writes,[]);
 });
