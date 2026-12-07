@@ -7707,7 +7707,46 @@ function orderMatchesFilter(job, filter = state.orderFilter) {
     if (filter === "pending") return [ "st-gray", "st-amber" ].includes(statusClass(job.status)) || [ "Pending", "PickupStarted" ].includes(job.status);
     if (filter === "overdue") return Boolean(job.redFlag) || statusClass(job.status) === "st-red";
     if (filter === "stale") return orderIsStale(job);
+    if (ORDER_ALERTS[filter]) return ORDER_ALERTS[filter].match(job, Date.now());
     return true;
+}
+
+// The alert boxes above the job list. Each one has its own filter, so "ดูทั้งหมด"
+// shows exactly the jobs the box counts (before, all three opened "เกินกำหนด").
+const ORDER_ALERT_DONE = [ "XRayPassed", "ReadyForBilling", "BillingReviewed", "InvoiceDrafted", "InvoiceSent", "Billed" ];
+const ORDER_ALERTS = {
+    reXray: { tone: "danger", title: "ต้อง X-Ray ใหม่", hint: "นำสินค้ากลับไปสแกน X-Ray อีกครั้งก่อนส่งขึ้นเครื่อง",
+        match: job => Boolean(job.requiresRescan || job.status === "ReXRayRequired" || job.status === "XRayHold") },
+    flightSoon: { tone: "warning", title: "เครื่องออกภายใน 4 ชั่วโมง", hint: "ยังไม่ผ่าน X-Ray · เร่งงานที่ใกล้เวลาที่สุดก่อน",
+        match: (job, now) => {
+            const ft = job.flightTime ? new Date(job.flightTime).getTime() : 0;
+            const hours = ft ? (ft - now) / 36e5 : 99;
+            return Boolean(ft) && hours < 4 && hours > 0 && !ORDER_ALERT_DONE.includes(job.status);
+        } },
+    pendingEI: { tone: "notice", title: "รอ EI ยืนยัน", hint: "รอ EI ยืนยันเอกสารก่อนปล่อยสินค้า",
+        match: job => job.status === "PendingEI" || job.inboundDocStatus === "Missing" }
+};
+const ORDER_ALERT_PREVIEW = 6;
+
+function orderFlightClock(job) {
+    const at = job.flightTime ? new Date(job.flightTime) : null;
+    return at && !isNaN(at) ? at.toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "";
+}
+
+function orderAlertBox(key, jobs) {
+    const def = ORDER_ALERTS[key];
+    const sorted = jobs.slice().sort((a, b) => (new Date(a.flightTime).getTime() || Infinity) - (new Date(b.flightTime).getTime() || Infinity));
+    const chips = sorted.slice(0, ORDER_ALERT_PREVIEW).map(job => {
+        const clock = orderFlightClock(job);
+        return `<button type="button" class="order-alert-chip" data-quick-house="${safeHtml(job.houseNumber)}">${safeHtml(job.houseNumber)}${clock ? `<small>${clock}</small>` : ""}</button>`;
+    }).join("");
+    const more = jobs.length > ORDER_ALERT_PREVIEW ? `<span class="order-alert-more">และอีก ${jobs.length - ORDER_ALERT_PREVIEW} งาน</span>` : "";
+    const active = state.orderFilter === key;
+    return `<section class="order-alert ${def.tone}">
+    <div class="order-alert-head"><div><b>${def.title} · ${jobs.length} งาน</b><span>${def.hint}</span></div>
+    <button type="button" class="order-alert-all" onclick="state.orderFilter='${active ? "all" : key}';renderOrderCards()">${active ? "แสดงทุกงาน" : `ดูทั้ง ${jobs.length} งาน`}</button></div>
+    <div class="order-alert-chips">${chips}${more}</div>
+  </section>`;
 }
 
 var orderStaleDays = 7;
@@ -7739,14 +7778,6 @@ function renderOrderAlertSummary() {
     const staleJobs = jobs.filter(orderIsStale);
     if (staleEl) staleEl.textContent = staleJobs.length;
     const now = Date.now();
-    const reXrayJobs = jobs.filter(j => j.requiresRescan || j.status === "ReXRayRequired" || j.status === "XRayHold");
-    const urgentJobs = jobs.filter(j => {
-        const ft = j.flightTime ? new Date(j.flightTime).getTime() : 0;
-        const diffH = ft ? (ft - now) / 36e5 : 99;
-        const done = [ "XRayPassed", "ReadyForBilling", "BillingReviewed", "InvoiceDrafted", "InvoiceSent", "Billed" ];
-        return ft && diffH < 4 && diffH > 0 && !done.includes(j.status);
-    });
-    const pendingEI = jobs.filter(j => j.status === "PendingEI" || j.inboundDocStatus === "Missing");
     let html = "";
     if (state.orderFilter === "stale" && staleJobs.length) {
         var role = (currentWebUser() || {}).role || "";
@@ -7755,9 +7786,10 @@ function renderOrderAlertSummary() {
             '<span>ส่วนใหญ่มาจากไฟล์ที่ import เข้ามาแล้วไม่มีใครรับงานต่อ ปิดทิ้งเพื่อให้คิวงานจริงอ่านง่ายขึ้นได้</span></div>' +
             (canClose ? '<button type="button" onclick="closeStaleJobs()">ปิดงานค้างทั้งหมด</button>' : '') + '</div>';
     }
-    if (reXrayJobs.length) html += `<div style="background:#fef2f2;border:1.5px solid #fca5a5;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer" onclick="state.orderFilter='overdue';renderOrderCards()">\n    <span style="font-size:18px"></span>\n    <div><div style="font-weight:800;color:#dc2626;font-size:12px">Re-X-Ray Required — ${reXrayJobs.length} งาน</div>\n    <div style="font-size:11px;color:#ef4444">${reXrayJobs.map(j => j.houseNumber).join(", ")}</div></div>\n  </div>`;
-    if (urgentJobs.length) html += `<div style="background:#fffbeb;border:1.5px solid #fcd34d;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer" onclick="state.orderFilter='overdue';renderOrderCards()">\n    <span style="font-size:18px">⏰</span>\n    <div><div style="font-weight:800;color:#d97706;font-size:12px">บินภายใน 4 ชั่วโมง — ${urgentJobs.length} งาน</div>\n    <div style="font-size:11px;color:#b45309">${urgentJobs.map(j => j.houseNumber).join(", ")}</div></div>\n  </div>`;
-    if (pendingEI.length) html += `<div style="background:#fefce8;border:1.5px solid #fde047;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:10px;cursor:pointer" onclick="state.orderFilter='overdue';renderOrderCards()">\n    <span style="font-size:18px"></span>\n    <div><div style="font-weight:800;color:#a16207;font-size:12px">รอ Confirm EI — ${pendingEI.length} งาน</div>\n    <div style="font-size:11px;color:#a16207">${pendingEI.map(j => j.houseNumber).join(", ")}</div></div>\n  </div>`;
+    for (const key of Object.keys(ORDER_ALERTS)) {
+        const matched = jobs.filter(job => ORDER_ALERTS[key].match(job, now));
+        if (matched.length) html += orderAlertBox(key, matched);
+    }
     el.innerHTML = html;
     el.style.display = html ? "flex" : "none";
 }
