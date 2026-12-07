@@ -1712,6 +1712,19 @@ function createHrNotification(db, { recipientUserId, title, body, request, kind,
     });
 }
 
+// A phone that is the attendance device of more than one employee: sign-in is
+// allowed, and the person's first approvers and every Admin are told, once a
+// day per person.  The event itself is in the HR audit log every time.
+function notifySharedDevice(db, user, otherIds, at) {
+    const key = `DEVSHARE-${user.id}-${bangkokDate(at)}`;
+    if ((db.notifications || []).some(item => item.requestId === key)) return;
+    const label = item => `${item?.code || ""} ${item?.name || ""}`.trim();
+    const others = otherIds.map(id => label((db.users || []).find(item => item.id === id)) || id).join(", ");
+    const recipients = new Set([ ...hrSecurity.approvalRecipients(db, user.id), ...(db.users || []).filter(item => item.role === "Admin" && item.status !== "Inactive").map(item => item.id) ]);
+    recipients.delete(user.id);
+    for (const recipientUserId of recipients) createHrNotification(db, { recipientUserId, title: "พบการลงเวลาจากเครื่องเดียวกันหลายคน", body: `${label(user)} เข้าใช้ด้วยเครื่องเดียวกับ ${others}`, request: { id: key }, kind: "device-shared" });
+}
+
 function notifyHrApprover(db, request, kind) {
     hrSecurity.approvalRecipients(db, request.employeeId).forEach(recipientUserId => {
         createHrNotification(db, { recipientUserId, title: "มีคำขอ HR รออนุมัติ", body: `${(db.users || []).find(user => user.id === request.employeeId)?.name || request.employeeId} ส่งคำขอ${kind === "ot" ? "โอที" : kind === "attendance" ? "แก้ไขเวลาเข้างาน" : "ลา"}`, request, kind });
@@ -4098,6 +4111,7 @@ async function handleApi(req, res, pathname) {
             const pinMatched=candidate?.pinHash?await attendanceDeviceAuth.pinMatchesAsync(payload.pin,candidate.pinHash):false;
             db=readDb();
             const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;
+            if(result.sharedWith.length)notifySharedDevice(db,user,result.sharedWith,nowIso());
             const token=crypto.randomBytes(32).toString('base64url');
             const ttlMs=sessionPolicy.sessionTtlMs(user,true);
             db.authSessions=sessionPolicy.sessionsBeforeNewLogin(db.authSessions,user.id);
@@ -4142,19 +4156,9 @@ async function handleApi(req, res, pathname) {
         if(!actor)return sendJson(res,401,{error:"กรุณาเข้าสู่ระบบใหม่"});
         return sendJson(res,200,{user:{id:actor.id,code:actor.code,name:actor.name,role:actor.role,hrOnly:staffAccess.isLimited(db,actor),mustChangePassword:actor.mustChangePassword===true,mustChangePin:actor.mustChangePin===true}});
     }
-    if (req.method === "GET" && pathname === "/api/attendance/device-change/requests") {
-        try { return sendJson(res,200,{requests:attendanceDeviceAuth.listRequests(db,sessionUser(db,req))}); }
+    if (req.method === "GET" && pathname === "/api/attendance/device-events") {
+        try { return sendJson(res,200,attendanceDeviceAuth.listDeviceEvents(db,sessionUser(db,req))); }
         catch(error){return sendJson(res,Number(error.statusCode)||403,{error:error.message,code:error.code});}
-    }
-    if (req.method === "POST" && pathname === "/api/attendance/device-change/decide") {
-        const payload=await parseBody(req);
-        try { const request=attendanceDeviceAuth.decideRequest(db,sessionUser(db,req),payload.requestId,payload.decision,payload.note,nowIso());writeDb(db);return sendJson(res,200,{ok:true,request}); }
-        catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
-    }
-    if (req.method === "POST" && pathname === "/api/attendance/device-change/decide-many") {
-        const payload=await parseBody(req);
-        try { const result=attendanceDeviceAuth.decideRequests(db,sessionUser(db,req),payload.requestIds,payload.decision,payload.note,nowIso());if(result.done.length)writeDb(db);return sendJson(res,200,{ok:true,...result}); }
-        catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
     }
     if (req.method === "POST" && pathname === "/api/attendance/device/reset") {
         const payload=await parseBody(req);

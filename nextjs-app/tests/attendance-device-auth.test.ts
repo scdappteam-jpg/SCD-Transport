@@ -41,18 +41,43 @@ test('first valid PIN login binds one employee to one device without storing the
  assert.equal(result.user.id,'EMP-1');assert.equal(db.attendanceDeviceBindings.length,1);assert.equal(db.attendanceDeviceBindings[0].deviceHash,auth.deviceHash(tokenA));assert.equal(JSON.stringify(db).includes(tokenA),false);
 });
 
-test('a new device creates a pending supervisor request and approval replaces the old binding',()=>{
- const db=fixture();auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at});
- assert.throws(()=>auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenB,deviceLabel:'Phone B',at}),(error:any)=>error.code==='DEVICE_CHANGE_APPROVAL_REQUIRED');
- const request=db.attendanceDeviceChangeRequests[0];auth.decideRequest(db,{id:'LEAD',role:'WH3_TeamLeader'},request.id,'Approved','verified employee',at);
- const result=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenB,deviceLabel:'Phone B',at});
- assert.equal(result.binding.deviceHash,auth.deviceHash(tokenB));assert.equal(db.attendanceDeviceBindings.filter((x:any)=>x.status==='Active').length,1);
+test('a new phone for the same person needs no approval: the old one is replaced and the change is logged',()=>{
+ const db=fixture(),first=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at});
+ db.attendanceDeviceChangeRequests=[{id:'OLDREQ',userId:'EMP-1',status:'Pending',requestedAt:at}];
+ const later='2026-11-20T04:00:00.000Z',result=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenB,deviceLabel:'Phone B',at:later});
+ assert.equal(result.binding.deviceHash,auth.deviceHash(tokenB));assert.equal(result.created,true);
+ assert.deepEqual(result.changedFrom,{bindingId:first.binding.id,deviceLabel:'Phone A'});assert.deepEqual(result.sharedWith,[]);
+ const active=db.attendanceDeviceBindings.filter((x:any)=>x.status==='Active');assert.equal(active.length,1);
+ assert.equal(db.attendanceDeviceBindings.find((x:any)=>x.id===first.binding.id).status,'Replaced');
+ const log=db.hr.auditLogs.find((x:any)=>x.action==='AttendanceDeviceChanged');
+ assert.deepEqual({...log.detail},{employeeId:'EMP-1',bindingId:result.binding.id,deviceLabel:'Phone B',previousBindingId:first.binding.id,previousDeviceLabel:'Phone A'});
+ assert.equal(JSON.stringify(db.hr.auditLogs).includes(auth.deviceHash(tokenB)),false,'the log never holds the device fingerprint');
+ assert.equal(db.attendanceDeviceChangeRequests[0].status,'Superseded','requests from the old approval flow are closed');
+ // The old phone's attendance session stops matching; the new one works.
+ assert.throws(()=>auth.verifySession(db,{userId:'EMP-1',authenticationMethod:'PIN+DeviceBinding',deviceBindingId:first.binding.id},'EMP-1',tokenA),(error:any)=>error.code==='DEVICE_BINDING_MISMATCH');
+ assert.equal(auth.verifySession(db,{userId:'EMP-1',authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id},'EMP-1',tokenB).id,result.binding.id);
+ // Signing in again on the same phone is not a change.
+ assert.equal(auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenB,at:later}).created,false);
+ assert.equal(db.hr.auditLogs.filter((x:any)=>x.action==='AttendanceDeviceChanged').length,1);
 });
 
-test('one physical browser token cannot be active for two employees',()=>{
+test('one phone used by two employees is allowed, and every such sign-in is logged with the others named',()=>{
  const db=fixture();db.users.push({id:'EMP-2',code:'EMP002',name:'Employee Two',role:'Driver',status:'Active'});auth.setPin(db,db.users[1],'735190',at);
- auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Shared Phone',at});
- assert.throws(()=>auth.authenticate(db,{login:'EMP002',pin:'735190',deviceToken:tokenA,deviceLabel:'Shared Phone',at}),(error:any)=>error.code==='DEVICE_ALREADY_BOUND');
+ assert.deepEqual(auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Shared Phone',at}).sharedWith,[]);
+ const second=auth.authenticate(db,{login:'EMP002',pin:'735190',deviceToken:tokenA,deviceLabel:'Shared Phone',at});
+ assert.deepEqual(second.sharedWith,['EMP-1']);assert.equal(second.binding.userId,'EMP-2');
+ assert.deepEqual(auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,at}).sharedWith,['EMP-2']);
+ const shared=db.hr.auditLogs.filter((x:any)=>x.action==='AttendanceSharedDeviceUsed');
+ assert.equal(shared.length,2);assert.deepEqual(shared[0].detail.otherEmployeeIds,['EMP-1']);
+ // Device log for supervisors: the shared phone is listed with both people; not for drivers.
+ const view=auth.listDeviceEvents(db,{id:'LEAD',role:'WH3_TeamLeader'},{now:Date.parse(at)+1000});
+ assert.equal(view.sharedDevices.length,1);assert.deepEqual(view.sharedDevices[0].people.map((p:any)=>p.userCode).sort(),['EMP001','EMP002']);
+ const sharedEvents=view.events.filter((e:any)=>e.action==='AttendanceSharedDeviceUsed');assert.equal(sharedEvents.length,2);
+ assert.deepEqual(sharedEvents.map((e:any)=>`${e.userCode}>${e.others.map((o:any)=>o.userCode).join()}`).sort(),['EMP001>EMP002','EMP002>EMP001']);
+ assert.equal(JSON.stringify(view).includes(auth.deviceHash(tokenA)),false);
+ assert.throws(()=>auth.listDeviceEvents(db,{id:'EMP-1',role:'Driver'}),(error:any)=>error.code==='FORBIDDEN');
+ // Events older than 30 days drop out of the list.
+ assert.equal(auth.listDeviceEvents(db,{id:'A',role:'Admin'},{now:Date.parse(at)+31*864e5}).events.length,0);
 });
 
 test('attendance verification requires the same session, employee and device token',()=>{
