@@ -2,6 +2,7 @@ const invoiceDocument = require('./invoice-document.cjs');
 const billingClose = require('./billing-close.cjs');
 const stateHttp = require('./state-http.cjs');
 const stateCommit = require('./state-commit.cjs');
+const authImport = require('./auth-import.cjs');
 const personnelRead = require('./personnel-read.cjs');
 const supabaseServiceAuth = require('./supabase-service-auth.cjs');
 const meetingPolicy=require('./meeting-policy.cjs');
@@ -145,6 +146,12 @@ const RELATIONAL_MIRROR_ENABLED = String(process.env.RELATIONAL_MIRROR_ENABLED |
 // Local writes update dbCache immediately; this only controls how quickly a
 // different warm worker observes another worker's change.
 const SUPABASE_STATE_CHECK_INTERVAL_MS = Math.max(5000, Number(process.env.SUPABASE_STATE_CHECK_INTERVAL_MS || 15000));
+// Who checks passwords of accounts that Supabase Auth used to check:
+// "supabase" (default, unchanged) or "local" (bcrypt hashes exported from
+// Supabase, AUTH_IMPORT_FILE).  A wrong value or unreadable file stops the server.
+const AUTH_CONFIG = authImport.resolve(process.env);
+const localManagedAuth = AUTH_CONFIG.backend === "local" ? authImport.createLocalAuth({ imported: authImport.loadImport(AUTH_CONFIG.file) }) : null;
+if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash} need recovery.`);
 const SUPABASE_AUTH_TIMEOUT_MS = Math.max(3000, Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || 12000));
 
 // Production must fail closed.  The old SCD_SERVER_AUTH_REQUIRED=false flag
@@ -1560,6 +1567,7 @@ async function fetchSupabaseAuth(url, options = {}) {
 }
 
 async function authenticateWithSupabaseAuth(user, password) {
+    if (localManagedAuth) return localManagedAuth.authenticate(user, password);
     if (!user || !supabaseEnabled()) return { managed: false, valid: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id,login_email&limit=1`;
     let profileResponse;
@@ -1587,6 +1595,9 @@ async function authenticateWithSupabaseAuth(user, password) {
 }
 
 async function updateSupabaseAuthPassword(user, password) {
+    // Local sign-in: every caller also stores the new local hash with
+    // passwordChangedAt, which from then on replaces the imported hash.
+    if (localManagedAuth) return { managed: false };
     if (!user || !supabaseEnabled()) return { managed: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id&limit=1`;
     let profileResponse;
@@ -4074,6 +4085,7 @@ async function handleApi(req, res, pathname) {
         if (!user) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         const supabaseAuth = await authenticateWithSupabaseAuth(user, payload.password);
         if (supabaseAuth.managed && supabaseAuth.unavailable) return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
+        if (supabaseAuth.managed && supabaseAuth.recoveryRequired) return sendJson(res, 403, { error: "บัญชีนี้ต้องกู้คืนรหัสผ่าน กรุณาติดต่อ HR หรือ Admin เพื่อรีเซ็ต PIN", code: "ACCOUNT_RECOVERY_REQUIRED" });
         if (supabaseAuth.managed && !supabaseAuth.valid) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         if (!supabaseAuth.managed) {
             const passwordHash = passwordHashForUser(user);
