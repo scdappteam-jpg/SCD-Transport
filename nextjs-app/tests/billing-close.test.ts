@@ -22,14 +22,14 @@ test('Billed email route rejects before saving attachments calling provider or m
  const from=api.indexOf('    if (req.method === "POST" && pathname === "/api/billing/send-email")');
  const db={billing:[{id:INV,status:'Billed',billedDate:FIRST}],jobs:[{houseNumber:H,status:'Billed'}]};
  let effects=0;const before=JSON.stringify(db);
- const ctx=vm.createContext({db,billingClose,req:{method:'POST'},res:{},pathname:'/api/billing/send-email',parseBody:async()=>({invoiceId:INV,emailFiles:[{base64:'test'}]}),requireBillingActor:()=>({id:'SIT'}),sessionUser:()=>({}),supabaseEnabled:()=>false,sendJson:(_r:unknown,status:number,body:unknown)=>({status,body}),saveBase64Files:()=>{effects++;return[];},deliverInvoiceEmail:async()=>{effects++;return{};}});
+ const ctx=vm.createContext({db,billingClose,req:{method:'POST'},res:{},pathname:'/api/billing/send-email',parseBody:async()=>({invoiceId:INV,emailFiles:[{base64:'test'}]}),requireBillingActor:()=>({id:'SIT'}),sessionUser:()=>({}),sharedStateEnabled:()=>false,sendJson:(_r:unknown,status:number,body:unknown)=>({status,body}),saveBase64Files:()=>{effects++;return[];},deliverInvoiceEmail:async()=>{effects++;return{};}});
  const result=await vm.runInContext('(async()=>{'+api.slice(from,start)+'})()',ctx);
  assert.equal(result.status,409);assert.equal(effects,0);assert.equal(JSON.stringify(db),before);
 });
 function route(status='Draft',role='Billing',refresh=false){
  const db={billing:[{id:INV,houseNumber:H,status,billedDate:status==='Billed'?FIRST:undefined,amount:1000,dueDate:'2026-10-25'}],jobs:[{houseNumber:H,status:status==='Billed'?'Billed':'InvoiceDrafted',readyForBilling:status!=='Billed'}]};
  let writes=0,alerts=0,clock=0,loads=0;
- const ctx=vm.createContext({db,billingClose,req:{method:'POST'},res:{},pathname:'/api/billing/mark-billed',parseBody:async()=>({invoiceId:INV}),sessionUser:()=>({id:'SIT',role}),sendJson:(_r:unknown,status:number,body:unknown)=>({status,body}),supabaseEnabled:()=>refresh,loadDbFromSupabase:async()=>{loads++;db.billing[0].status='Billed';db.billing[0].billedDate=FIRST;},readDb:()=>db,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),nowIso:()=>{clock++;return '2026-10-25T10:00:00Z';},createAlert:async()=>{alerts++;},writeDb:()=>{writes++;},buildDashboard:()=>({})});
+ const ctx=vm.createContext({db,billingClose,req:{method:'POST'},res:{},pathname:'/api/billing/mark-billed',parseBody:async()=>({invoiceId:INV}),sessionUser:()=>({id:'SIT',role}),sendJson:(_r:unknown,status:number,body:unknown)=>({status,body}),sharedStateEnabled:()=>refresh,loadDbFromSupabase:async()=>{loads++;db.billing[0].status='Billed';db.billing[0].billedDate=FIRST;},readDb:()=>db,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),nowIso:()=>{clock++;return '2026-10-25T10:00:00Z';},createAlert:async()=>{alerts++;},writeDb:()=>{writes++;},buildDashboard:()=>({})});
  vm.runInContext(api.match(/^function requireBillingActor\([\s\S]*?^}/m)![0],ctx);
  return {db,run:()=>vm.runInContext('(async()=>{'+handler+'})()',ctx),stats:()=>({writes,alerts,clock,loads})};
 }
