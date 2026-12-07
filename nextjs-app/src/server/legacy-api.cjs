@@ -1593,6 +1593,41 @@ async function authenticateWithSupabaseAuth(user, password) {
     }
 }
 
+// Rollback: which accounts Supabase Auth checks.  Loaded at start (paged);
+// until it has loaded, every account changed in local mode counts as pending,
+// so PIN and session checks fail closed.  An Admin reset sets
+// passwordChangedAt after AUTH_ROLLBACK_UNTIL, which ends the pending state.
+let rollbackManagedIds = AUTH_CONFIG.rollback && !supabaseEnabled() ? new Set() : null;
+async function loadRollbackManagedIds() {
+    const ids = new Set(), page = 1000;
+    for (let offset = 0; ; offset += page) {
+        const response = await fetchSupabaseAuth(`${SUPABASE_URL}/rest/v1/user_profiles?select=legacy_user_id&auth_user_id=not.is.null&login_email=not.is.null&order=legacy_user_id&limit=${page}&offset=${offset}`, {
+            headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const rows = await response.json();
+        if (!Array.isArray(rows)) throw new Error("unexpected response");
+        for (const row of rows) if (row?.legacy_user_id) ids.add(String(row.legacy_user_id));
+        if (rows.length < page) return ids;
+    }
+}
+function scheduleRollbackManagedIds(delayMs) {
+    setTimeout(async () => {
+        try {
+            rollbackManagedIds = await loadRollbackManagedIds();
+            console.log(`[auth] Rollback: ${rollbackManagedIds.size} Supabase Auth accounts loaded; changed-in-local-mode accounts among them wait for an Admin reset.`);
+        } catch (error) {
+            console.warn(`[auth] Rollback: Supabase Auth account list not loaded (${error.message}); changed accounts stay blocked, retrying in 30s.`);
+            scheduleRollbackManagedIds(30000);
+        }
+    }, delayMs);
+}
+if (AUTH_CONFIG.rollback && supabaseEnabled()) scheduleRollbackManagedIds(0);
+function rollbackRecoveryPending(user) {
+    if (!authImport.changedDuringLocal(user, AUTH_CONFIG.rollback)) return false;
+    return rollbackManagedIds === null || rollbackManagedIds.has(String(user.id));
+}
+
 async function updateSupabaseAuthPassword(user, password) {
     // Local sign-in: every caller also stores the new local hash with
     // passwordChangedAt, which from then on replaces the imported hash.
@@ -1652,8 +1687,12 @@ function sessionUser(db, req) {
     if (!token) return null;
     const session = authTestMode.sessionFor(db, token);
     const user = session ? (db.users || []).find(item => item.id === session.userId) || null : null;
-    // Suspended at the auth import: open sessions stop working too.
-    return user && localManagedAuth?.isSuspended(user) ? null : user;
+    return user && accountBlocked(user) ? null : user;
+}
+// Every sign-in path and every open session stop for an account that is
+// suspended at the auth import, or waits for an Admin reset after a rollback.
+function accountBlocked(user) {
+    return Boolean(localManagedAuth?.isSuspended(user)) || rollbackRecoveryPending(user);
 }
 // SIT rehearsal evidence is allowed only on SIT houses assigned to that driver.
 function livePhotoSimulation(jobs, payload) {
@@ -1680,7 +1719,7 @@ function autoReleaseDockAfterUnload(db, bayId) {
     try { dockDisplay.ensureTickets(db); } catch (_) {}
     return released;
 }
-function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
+function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');const session=authTestMode.sessionFor(db,token);const user=session?(db.users||[]).find(item=>item.id===session.userId):null;return user&&accountBlocked(user)?null:session;}
 
 function formatBangkok(iso) {
     const d = new Date(iso);
@@ -4116,6 +4155,7 @@ async function handleApi(req, res, pathname) {
             // Check the PIN off the event loop, then work on the live state.
             const candidate=attendanceDeviceAuth.findUser(db,payload.login);
             if(candidate&&localManagedAuth?.isSuspended(candidate))return sendJson(res,403,{error:'บัญชีนี้ถูกระงับ กรุณาติดต่อ Admin',code:'ACCOUNT_SUSPENDED'});
+            if(candidate&&rollbackRecoveryPending(candidate))return sendJson(res,403,{error:'บัญชีนี้ต้องกู้คืนรหัสผ่าน กรุณาติดต่อ HR หรือ Admin เพื่อรีเซ็ต PIN',code:'ACCOUNT_RECOVERY_REQUIRED'});
             const pinMatched=candidate?.pinHash?await attendanceDeviceAuth.pinMatchesAsync(payload.pin,candidate.pinHash):false;
             db=readDb();
             const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;

@@ -27,7 +27,7 @@ const check = (name, ok, detail = '') => { results.push({name, ok}); console.log
 
 // 6-digit codes that pass the "not too easy" rule; never printed.
 const code = () => { for (;;) { const v = String(crypto.randomInt(100000, 1000000)); try { deviceAuth.validatePin(v, {code: ''}); return v; } catch {} } };
-const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code(), stay: code(), dropOld: code(), dropSupabase: code(), temp3: code(), banOld: code(), banPin: code(), banTemp: code(), pend: code(), pendTemp: code(), pendSupabase: code()};
+const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code(), stay: code(), dropOld: code(), dropSupabase: code(), temp3: code(), banOld: code(), banPin: code(), banTemp: code(), pend: code(), pendTemp: code(), pendSupabase: code(), localNew: code(), pendPin: code()};
 const goHash = p => bcrypt.hashSync(p, 10).replace(/^\$2b\$/, '$2a$'); // Supabase writes $2a$
 const exportedAt = new Date(Date.now() - 60e3).toISOString();
 const beforeExport = new Date(Date.now() - 864e5).toISOString();
@@ -104,7 +104,7 @@ const expect = (name, r, status, extra = () => true) => check(name, r.status ===
 
 // --- Stand-in for Supabase (rollback rehearsal only) -------------------------
 const fakeRows = new Map(); // app_state rows by id
-let tokenCalls = 0;
+let tokenCalls = 0, profileListCalls = 0;
 // PostgREST select: plain columns, JSON paths (data->a->b, data->>x) and aliases (name:path).
 const pick = (row, select) => Object.fromEntries((select || 'id,data,updated_at').split(',').map(col => {
     const [alias, expr] = col.includes(':') ? col.split(':') : [null, col];
@@ -116,6 +116,12 @@ const fake = http.createServer((req, res) => {
     let raw = ''; req.on('data', d => raw += d); req.on('end', () => {
         const url = new URL(req.url, 'http://x');
         const send = (status, body) => { res.writeHead(status, {'content-type': 'application/json'}); res.end(JSON.stringify(body)); };
+        if (url.pathname === '/rest/v1/user_profiles' && !url.searchParams.has('legacy_user_id')) {
+            profileListCalls++;
+            const ids = Object.keys(supabaseUsers).sort();
+            const offset = Number(url.searchParams.get('offset') || 0), limit = Number(url.searchParams.get('limit') || 1000);
+            return send(200, ids.slice(offset, offset + limit).map(id => ({legacy_user_id: id})));
+        }
         if (url.pathname === '/rest/v1/user_profiles') {
             const id = (url.searchParams.get('legacy_user_id') || '').replace(/^eq\./, '');
             const u = supabaseUsers[id];
@@ -231,6 +237,18 @@ try {
     expect('after restart: dropped account still refused', await login('TDROP', cred.dropOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     expect('after restart: lifted account still signs in', await login('TBAN', cred.banTemp), 200);
 
+    // Open before the rollback: a web session and a bound phone of an account
+    // that will need recovery, and a password change of a local-only account.
+    const pendWeb = await login('TPEND', cred.pendTemp);
+    expect('before rollback: TPEND web session open', pendWeb, 200);
+    const pendPhone = crypto.randomBytes(32).toString('hex');
+    const pendDev = await device('TPEND', cred.pendTemp, pendPhone);
+    expect('before rollback: TPEND phone bound with PIN', pendDev, 200, b => Boolean(b.token));
+    const localWeb = await login('TLOCAL', cred.local);
+    expect('before rollback: local-only account changes its password', await call('POST', '/api/auth/change-password', {password: cred.localNew}, localWeb.body.token), 200);
+    const localWeb2 = await login('TLOCAL', cred.localNew);
+    expect('before rollback: local-only account session with the new password', localWeb2, 200);
+
     // --- Rollback rehearsal: back to AUTH_BACKEND=supabase ---------------------
     // Writers stopped; the state written in local mode is copied back to the
     // shared store (here: the stand-in), then the app starts against Supabase.
@@ -261,7 +279,7 @@ try {
     const r = await start('rollback with the window', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt, AUTH_ROLLBACK_UNTIL: until});
     check('rollback server is up', r.up, r.up ? '' : r.last);
     // The runbook list matches what the server will refuse.
-    const listOut = execFileSync(process.execPath, [builder, 'rollback-list', writeJson('state-users.json', state.users), exportedAt, until], {encoding: 'utf8'});
+    const listOut = execFileSync(process.execPath, [builder, 'rollback-list', writeJson('state-users.json', state.users), writeJson('supabase-auth-ids-now.json', Object.keys(supabaseUsers)), exportedAt, until], {encoding: 'utf8'});
     check('rollback-list names exactly the accounts changed in local mode', /need(?:ing)? an Admin reset after rollback: 4/.test(listOut) && ['TBAN', 'TMIG', 'TNOHASH', 'TPEND'].every(id => listOut.includes(`  ${id}`)) && !listOut.includes('$'), listOut.split('\n')[0]);
     const callsBefore = tokenCalls, putsBefore = totalPuts();
     for (const [id, pw, label] of [['TMIG', cred.temp, 'password set in local mode'], ['TMIG', cred.migrated, 'pre-migration password'], ['TNOHASH', cred.temp2, 'PIN from local-mode recovery'], ['TPEND', cred.pendTemp, 'password reset in local mode'], ['TPEND', cred.pend, 'pre-migration password']]) {
@@ -272,6 +290,14 @@ try {
     expect('rollback: Supabase user edited after rollback, still recovery (updated_at not used)', await login('TMIG', cred.migrated), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     check('rollback: accounts changed in local mode never reach Supabase sign-in', tokenCalls === callsBefore);
     check('rollback: sign-in never writes passwords to Supabase (no sync to race an Admin)', totalPuts() === putsBefore);
+    // Mobile: the bound phone and the sessions copied back stop as well.
+    expect('rollback: web session opened before rollback no longer works', await me(pendWeb.body.token), 401);
+    expect('rollback: phone session opened before rollback no longer works', await me(pendDev.body.token), 401);
+    expect('rollback: bound phone with its PIN → account recovery', await device('TPEND', cred.pendTemp, pendPhone), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    check('rollback: Supabase Auth account list was loaded', profileListCalls >= 1);
+    // Local-only account changed in local mode: not a Supabase account, keeps working.
+    expect('rollback: local-only account session from local mode still works', await me(localWeb2.body.token), 200);
+    expect('rollback: local-only account signs in with the password set in local mode', await login('TLOCAL', cred.localNew), 200);
     const admin2 = await login('TADMIN', cred.admin);
     expect('rollback: Admin (local-only) signs in', admin2, 200);
     check('rollback server loaded the copied state from the stand-in', /Loaded shared data from Supabase/.test(serverLog));
@@ -281,6 +307,8 @@ try {
     const callsReset = tokenCalls;
     expect('rollback: after the reset, the new PIN signs in through Supabase Auth', await login('TPEND', cred.pendSupabase), 200, b => b.user?.mustChangePassword === true);
     check('rollback: that sign-in went to Supabase Auth', tokenCalls === callsReset + 1);
+    expect('rollback: after the reset, the bound phone signs in with the new PIN', await device('TPEND', cred.pendSupabase, pendPhone), 200);
+    expect('rollback: old sessions stay ended after the reset', await me(pendDev.body.token), 401);
     expect('rollback: after the reset, the local-mode password is refused', await login('TPEND', cred.pendTemp), 401);
     supabaseUsers.TPEND.bannedUntil = '2099-01-01T00:00:00Z';
     expect('rollback: ban in Supabase after the reset applies', await login('TPEND', cred.pendSupabase), 401);
@@ -292,7 +320,7 @@ try {
     check('rollback: unchanged accounts do use Supabase Auth', tokenCalls === tokensBeforeStay + 2);
     expect('rollback: dropped account signs in with its Supabase password again', await login('TDROP', cred.dropSupabase), 200);
     expect('rollback: dropped account, old local password still refused', await login('TDROP', cred.dropOld), 401);
-    expect('rollback: local-only account unchanged', await login('TLOCAL', cred.local), 200);
+    expect('rollback: local-only account, password from before local mode refused', await login('TLOCAL', cred.local), 401);
     expect('rollback: Admin resets an unchanged account', await call('POST', '/api/admin/users/reset-pin', {userId: 'TSTAY', pin: cred.temp3, reason: 'rollback rehearsal'}, admin2.body.token), 200);
     check('rollback: that reset reached Supabase Auth', supabaseUsers.TSTAY.password === cred.temp3);
     expect('rollback: reset account signs in with the temporary PIN', await login('TSTAY', cred.temp3), 200);

@@ -200,8 +200,16 @@ test('rollback: a password changed in local mode needs an Admin reset; no sync, 
   assert.match(src,/await updateSupabaseAuthPassword\(target, pin\);\n\s*const result = adminPinReset\.apply/);
   // The list for the rollback runbook: ids only.
   const {rollbackList}=require('../scripts/auth-import-build.cjs');
-  const users=[{id:'B',...at('2026-12-08T02:00:00.000Z')},{id:'A',...at('2026-12-08T03:00:00.000Z')},{id:'OLD',...at('2026-12-01T00:00:00.000Z')},{id:'AFTER',...at('2026-12-08T07:00:00.000Z')},{id:'NOHASH',passwordChangedAt:'2026-12-08T02:00:00.000Z'}];
-  assert.deepEqual(rollbackList(users,EXPORTED,'2026-12-08T06:00:00.000Z',Date.parse('2026-12-09T00:00:00.000Z')),['A','B']);
+  const users=[{id:'B',...at('2026-12-08T02:00:00.000Z')},{id:'A',...at('2026-12-08T03:00:00.000Z')},{id:'OLD',...at('2026-12-01T00:00:00.000Z')},{id:'AFTER',...at('2026-12-08T07:00:00.000Z')},{id:'NOHASH',passwordChangedAt:'2026-12-08T02:00:00.000Z'},{id:'LOCALONLY',...at('2026-12-08T02:00:00.000Z')}];
+  // Local-only accounts keep their local password, so they are not listed.
+  assert.deepEqual(rollbackList(users,['A','B','OLD','AFTER','NOHASH'],EXPORTED,'2026-12-08T06:00:00.000Z',Date.parse('2026-12-09T00:00:00.000Z')),['A','B']);
+  // PIN sign-in and open sessions follow the same rule as password sign-in.
+  assert.match(src,/function accountBlocked\(user\) \{\n\s*return Boolean\(localManagedAuth\?\.isSuspended\(user\)\) \|\| rollbackRecoveryPending\(user\);/);
+  assert.match(src,/return user && accountBlocked\(user\) \? null : user;/);
+  assert.match(src,/function requestAuthSession\(db,req\)\{[^\n]*accountBlocked\(user\)\?null:session;\}/);
+  assert.match(src,/if\(candidate&&rollbackRecoveryPending\(candidate\)\)return sendJson\(res,403,/);
+  // Until the Supabase account list has loaded, changed accounts are blocked (fail closed).
+  assert.match(src,/return rollbackManagedIds === null \|\| rollbackManagedIds\.has\(String\(user\.id\)\);/);
 });
 
 test('suspended at export stays suspended after an Admin PIN reset until lifted on purpose',async()=>{
