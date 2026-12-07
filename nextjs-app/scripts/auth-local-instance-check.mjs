@@ -2,8 +2,11 @@
 //   node scripts/auth-local-instance-check.mjs "$PWD"
 // Runs the production build on its own port with throw-away folders and
 // synthetic accounts whose credentials are generated here and never printed.
-// No Supabase, no production data.
-import {spawn} from 'node:child_process';
+// No real Supabase, no production data.  The last part rehearses a rollback to
+// AUTH_BACKEND=supabase against a small in-process stand-in for Supabase
+// (app_state, user_profiles, /auth/v1/token) on 127.0.0.1.
+import {spawn, execFileSync} from 'node:child_process';
+import http from 'node:http';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +17,7 @@ const APP = process.argv[2];
 const require = createRequire(path.join(APP, 'package.json'));
 const bcrypt = require('bcryptjs');
 const deviceAuth = require(path.join(APP, 'src/server/attendance-device-auth.cjs'));
-const PORT = 39418;
+const PORT = 39418, FAKE_PORT = 39419;
 const BASE = `http://127.0.0.1:${PORT}`;
 const T = fs.mkdtempSync(path.join(os.tmpdir(), 'scd-auth-instance-'));
 const DATA = path.join(T, 'data'), PUBLIC = path.join(T, 'storage'), IMPORT = path.join(T, 'auth-import.json');
@@ -24,16 +27,29 @@ const check = (name, ok, detail = '') => { results.push({name, ok}); console.log
 
 // 6-digit codes that pass the "not too easy" rule; never printed.
 const code = () => { for (;;) { const v = String(crypto.randomInt(100000, 1000000)); try { deviceAuth.validatePin(v, {code: ''}); return v; } catch {} } };
-const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code()};
+const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code(), stay: code(), dropOld: code(), dropSupabase: code(), temp3: code()};
 const goHash = p => bcrypt.hashSync(p, 10).replace(/^\$2b\$/, '$2a$'); // Supabase writes $2a$
 const exportedAt = new Date(Date.now() - 60e3).toISOString();
 const beforeExport = new Date(Date.now() - 864e5).toISOString();
 
-// Import file as the builder script writes it.
-fs.writeFileSync(IMPORT, JSON.stringify({format: 'scd-auth-import-v1', exportedAt, count: 2, accounts: [
-    {legacyUserId: 'TMIG', authUserId: crypto.randomUUID(), passwordHash: goHash(cred.migrated)},
-    {legacyUserId: 'TNOHASH', authUserId: crypto.randomUUID(), passwordHash: null},
-]}), {mode: 0o600});
+// Supabase Auth as it stood at the export.  TDROP is a Supabase Auth account
+// that the export lost (it is in the source list, not in the file).
+const supabaseUsers = {
+    TMIG: {password: cred.migrated}, TNOHASH: {password: null}, TSTAY: {password: cred.stay}, TDROP: {password: cred.dropSupabase},
+};
+for (const [id, u] of Object.entries(supabaseUsers)) Object.assign(u, {authUserId: crypto.randomUUID(), email: `${id.toLowerCase()}@test.invalid`});
+const appIds = ['TADMIN', 'TMIG', 'TNOHASH', 'TSTAY', 'TLOCAL', 'TDROP'];
+// The file is built from exports that both lost TDROP, so TDROP is in neither
+// list of the file ("removed entirely").  The fresh lists used by verify have it.
+const appIdsAtBuild = appIds.filter(id => id !== 'TDROP');
+const exportRows = ['TMIG', 'TNOHASH', 'TSTAY'].map(id => ({legacy_user_id: id, auth_user_id: supabaseUsers[id].authUserId,
+    encrypted_password: supabaseUsers[id].password ? goHash(supabaseUsers[id].password) : null, blocked: false}));
+const writeJson = (name, value) => { const f = path.join(T, name); fs.writeFileSync(f, JSON.stringify(value), {mode: 0o600}); return f; };
+// Import file built by the real builder from the two exports.
+const builder = path.join(APP, 'scripts/auth-import-build.cjs');
+execFileSync(process.execPath, [builder, 'build', writeJson('export.json', {exportedAt, managedCount: exportRows.length, rows: exportRows}),
+    writeJson('app-users-at-build.json', appIdsAtBuild), IMPORT], {stdio: 'pipe'});
+writeJson('app-users.json', appIds);
 
 const user = (id, role, extra = {}) => ({id, code: id, name: `Test ${id}`, role, status: 'Active', ...extra});
 fs.writeFileSync(path.join(DATA, 'db.json'), JSON.stringify({
@@ -43,22 +59,27 @@ fs.writeFileSync(path.join(DATA, 'db.json'), JSON.stringify({
         user('TMIG', 'Driver', {passwordHash: deviceAuth.pinHash(cred.migratedOld), passwordChangedAt: beforeExport, pinHash: deviceAuth.pinHash(cred.migratedPin)}),
         user('TNOHASH', 'Driver', {passwordHash: deviceAuth.pinHash(cred.noHashOld), passwordChangedAt: beforeExport}),
         user('TLOCAL', 'Driver', {passwordHash: deviceAuth.pinHash(cred.local), passwordChangedAt: beforeExport}),
+        user('TSTAY', 'Driver'),
+        // Supabase Auth account missing from the file, with an older local hash from before the export.
+        user('TDROP', 'Driver', {passwordHash: deviceAuth.pinHash(cred.dropOld), passwordChangedAt: beforeExport}),
     ],
     authSessions: [], jobs: [], attachments: [], attendanceDeviceBindings: [],
 }));
 
-let server;
+let server, serverLog = '';
 async function start(label, extraEnv = {}) {
     const env = {...process.env, NODE_ENV: 'production', PORT: String(PORT), DATA_DIR: DATA, STORAGE_DIR: PUBLIC,
         AUTH_BACKEND: 'local', AUTH_IMPORT_FILE: IMPORT, SUPABASE_URL: '', SUPABASE_SERVICE_ROLE_KEY: '', SUPABASE_SERVICE_KEY: '', SUPABASE_SECRET_KEY: '',
+        SUPABASE_API_KEY: '', SUPABASE_ANON_KEY: '', AUTH_ROLLBACK_SINCE: '', STATE_BACKEND: '', STORAGE_BACKEND: '', RELATIONAL_MIRROR_ENABLED: 'false',
         SCD_AUTH_PASSWORD_HASHES: '', SCD_IMPORT_TIMER: 'off', TELEGRAM_BOT_TOKEN: '', ...extraEnv};
     server = spawn('npx', ['next', 'start', '-p', String(PORT), '-H', '127.0.0.1'], {cwd: APP, env, stdio: ['ignore', 'pipe', 'pipe']});
-    let log = ''; server.stdout.on('data', d => log += d); server.stderr.on('data', d => log += d);
+    let log = ''; serverLog = ''; const add = d => { log += d; serverLog += d; }; server.stdout.on('data', add); server.stderr.on('data', add);
+    let last = '';
     for (let i = 0; i < 120; i++) {
-        try { const r = await fetch(`${BASE}/api/auth/users`); if (r.status < 500) { console.log(`-- server up (${label})`); return {up: true, log}; } } catch {}
+        try { const r = await fetch(`${BASE}/api/auth/users`); if (r.status < 500) { console.log(`-- server up (${label})`); return {up: true, log}; } last = `HTTP ${r.status} ${(await r.text()).slice(0, 160)}`; } catch (e) { last = e.cause?.code || e.message; }
         await new Promise(r => setTimeout(r, 500));
     }
-    return {up: false, log};
+    return {up: false, log, last};
 }
 async function stop() {
     if (!server) return;
@@ -75,14 +96,66 @@ const device = (id, pin, token) => call('POST', '/api/auth/device/login', {login
 const me = token => call('GET', '/api/auth/me', null, token);
 const expect = (name, r, status, extra = () => true) => check(name, r.status === status && extra(r.body), `status ${r.status}${r.body?.code ? ' ' + r.body.code : ''}`);
 
+// --- Stand-in for Supabase (rollback rehearsal only) -------------------------
+const fakeRows = new Map(); // app_state rows by id
+let tokenCalls = 0;
+// PostgREST select: plain columns, JSON paths (data->a->b, data->>x) and aliases (name:path).
+const pick = (row, select) => Object.fromEntries((select || 'id,data,updated_at').split(',').map(col => {
+    const [alias, expr] = col.includes(':') ? col.split(':') : [null, col];
+    const keys = expr.split(/->>?/);
+    const value = keys.reduce((v, k) => (v == null ? null : v[k]), row) ?? null;
+    return [alias || keys[keys.length - 1], value];
+}));
+const fake = http.createServer((req, res) => {
+    let raw = ''; req.on('data', d => raw += d); req.on('end', () => {
+        const url = new URL(req.url, 'http://x');
+        const send = (status, body) => { res.writeHead(status, {'content-type': 'application/json'}); res.end(JSON.stringify(body)); };
+        if (url.pathname === '/rest/v1/user_profiles') {
+            const id = (url.searchParams.get('legacy_user_id') || '').replace(/^eq\./, '');
+            const u = supabaseUsers[id];
+            return send(200, u ? [{auth_user_id: u.authUserId, login_email: u.email}] : []);
+        }
+        if (url.pathname === '/auth/v1/token') {
+            tokenCalls++;
+            const {email, password} = JSON.parse(raw || '{}');
+            const u = Object.values(supabaseUsers).find(x => x.email === email);
+            return u?.password && password === u.password ? send(200, {access_token: 'x'}) : send(400, {error: 'invalid_grant'});
+        }
+        if (url.pathname === '/rest/v1/app_state') {
+            const q = url.searchParams;
+            let rows = [...fakeRows.values()];
+            if (q.get('id')) rows = rows.filter(r => r.id === q.get('id').replace(/^eq\./, ''));
+            if (q.get('or')) { const ids = q.get('or').slice(1, -1).split(',').map(x => x.replace(/^id\.eq\./, '')); rows = rows.filter(r => ids.includes(r.id)); }
+            if (q.get('updated_at')) rows = rows.filter(r => r.updated_at === q.get('updated_at').replace(/^eq\./, ''));
+            if (req.method === 'GET') return send(200, rows.map(r => pick(r, q.get('select'))));
+            const body = JSON.parse(raw || 'null');
+            if (req.method === 'POST') { for (const r of [body].flat()) fakeRows.set(r.id, {...fakeRows.get(r.id), ...r}); return send(201, [body].flat()); }
+            if (req.method === 'PATCH') { for (const r of rows) Object.assign(r, body); return send(200, rows.map(r => pick(r, q.get('select')))); }
+        }
+        const admin = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
+        if (admin && req.method === 'PUT') {
+            const u = Object.values(supabaseUsers).find(x => x.authUserId === decodeURIComponent(admin[1]));
+            if (!u) return send(404, {});
+            u.password = JSON.parse(raw || '{}').password; return send(200, {id: u.authUserId});
+        }
+        return send(404, {message: 'not in stand-in'});
+    });
+});
+
 try {
+    // The file covers exactly the Supabase Auth source list; a fresh list with TDROP shows the gap.
+    const verifyRun = ids => { try { return {code: 0, out: execFileSync(process.execPath, [builder, 'verify', IMPORT, writeJson('ids.json', ids), path.join(T, 'app-users.json')], {encoding: 'utf8'})}; } catch (e) { return {code: e.status, out: String(e.stdout)}; } };
+    const full = verifyRun(['TMIG', 'TNOHASH', 'TSTAY', 'TDROP']);
+    check('verify before cutover: source list with the dropped account is a MISMATCH', full.code === 1 && /missing from the file: TDROP/.test(full.out) && !full.out.includes('$2'));
+    check('verify: an app account in neither list is reported', /App account in neither list: TDROP/.test(full.out));
+
     // A misconfigured import must stop the server.
     const bad = await start('missing import file', {AUTH_IMPORT_FILE: path.join(T, 'missing.json')});
     check('server refuses to start when AUTH_IMPORT_FILE is missing', !bad.up && /AUTH_IMPORT_FILE|ENOENT/.test(bad.log));
     await stop();
 
     const ok = await start('first start');
-    check('server starts and reports import counts without hashes', ok.up && /2 accounts, 1 need recovery/.test(ok.log) && !ok.log.includes('$2a$'));
+    check('server starts and reports import counts without hashes', ok.up && /3 accounts, 1 need recovery, 2 local-only/.test(ok.log) && !ok.log.includes('$2a$'));
 
     // --- Login with existing passwords ---------------------------------------
     const mig = await login('TMIG', cred.migrated);
@@ -92,6 +165,9 @@ try {
     expect('migrated account without hash: refused and sent to recovery', await login('TNOHASH', cred.noHashOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     expect('migrated account without hash: any password gets recovery, not a hash check', await login('TNOHASH', code()), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     expect('local (never Supabase) account still signs in', await login('TLOCAL', cred.local), 200);
+    expect('second migrated account signs in with its existing password', await login('TSTAY', cred.stay), 200);
+    expect('account dropped from the file: old local password refused, sent to recovery', await login('TDROP', cred.dropOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    expect('account dropped from the file: its Supabase password is refused too', await login('TDROP', cred.dropSupabase), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     const admin = await login('TADMIN', cred.admin);
     expect('Admin signs in', admin, 200);
     expect('session of migrated account works', await me(mig.body.token), 200, b => b.user?.id === 'TMIG');
@@ -132,10 +208,54 @@ try {
     expect('after restart: revoked session still refused', await me(before.body.token), 401);
     expect('after restart: recovered account still signs in', await login('TNOHASH', cred.temp2), 200);
     expect('after restart: local account unchanged', await login('TLOCAL', cred.local), 200);
+    expect('after restart: dropped account still refused', await login('TDROP', cred.dropOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+
+    // --- Rollback rehearsal: back to AUTH_BACKEND=supabase ---------------------
+    // Writers stopped; the state written in local mode is copied back to the
+    // shared store (here: the stand-in), then the app starts against Supabase.
+    await stop();
+    await new Promise(r => fake.listen(FAKE_PORT, '127.0.0.1', r));
+    const state = JSON.parse(fs.readFileSync(path.join(DATA, 'db.json'), 'utf8'));
+    const version = new Date().toISOString();
+    fakeRows.set('scd-transport', {id: 'scd-transport', data: state, updated_at: version});
+    fakeRows.set('scd-transport:auth-sessions', {id: 'scd-transport:auth-sessions', data: {sessions: state.authSessions || []}, updated_at: version});
+    const supabaseEnv = {AUTH_BACKEND: 'supabase', AUTH_IMPORT_FILE: '', SUPABASE_URL: `http://127.0.0.1:${FAKE_PORT}`, SUPABASE_SERVICE_ROLE_KEY: 'stand-in-key',
+        STORAGE_BACKEND: 'local', STORAGE_OBJECT_DIR: path.join(T, 'objects')};
+    fs.mkdirSync(path.join(T, 'objects'), {recursive: true});
+
+    // Without AUTH_ROLLBACK_SINCE: the hazard the procedure prevents.
+    await start('rollback without AUTH_ROLLBACK_SINCE', supabaseEnv);
+    expect('hazard shown: without the setting, the password set in local mode fails', await login('TMIG', cred.temp), 401);
+    expect('hazard shown: without the setting, the pre-migration password works again', await login('TMIG', cred.migrated), 200);
+    await stop();
+
+    // With AUTH_ROLLBACK_SINCE = exportedAt of the import file.
+    const r = await start('rollback with AUTH_ROLLBACK_SINCE', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt});
+    check('rollback server is up', r.up, r.up ? '' : r.last);
+    const callsBefore = tokenCalls;
+    expect('rollback: password set in local mode (Admin reset) still signs in', await login('TMIG', cred.temp), 200);
+    expect('rollback: pre-migration Supabase password refused for that account', await login('TMIG', cred.migrated), 401);
+    expect('rollback: recovered account keeps its local PIN', await login('TNOHASH', cred.temp2), 200);
+    check('rollback: accounts changed in local mode never reach Supabase Auth', tokenCalls === callsBefore);
+    expect('rollback: unchanged migrated account signs in through Supabase Auth', await login('TSTAY', cred.stay), 200);
+    expect('rollback: unchanged migrated account, wrong password refused', await login('TSTAY', code()), 401);
+    check('rollback: unchanged accounts do use Supabase Auth', tokenCalls === callsBefore + 2);
+    expect('rollback: dropped account signs in with its Supabase password again', await login('TDROP', cred.dropSupabase), 200);
+    expect('rollback: dropped account, old local password still refused', await login('TDROP', cred.dropOld), 401);
+    expect('rollback: local-only account unchanged', await login('TLOCAL', cred.local), 200);
+    const admin2 = await login('TADMIN', cred.admin);
+    expect('rollback: Admin still signs in', admin2, 200);
+    check('rollback server loaded the copied state from the stand-in', /Loaded shared data from Supabase/.test(serverLog));
+    // An Admin reset after the rollback also writes the Supabase Auth password.
+    expect('rollback: Admin resets an unchanged account', await call('POST', '/api/admin/users/reset-pin', {userId: 'TSTAY', pin: cred.temp3, reason: 'rollback rehearsal'}, admin2.body.token), 200);
+    check('rollback: the reset reached Supabase Auth', supabaseUsers.TSTAY.password === cred.temp3);
+    expect('rollback: reset account signs in with the temporary PIN', await login('TSTAY', cred.temp3), 200);
+    expect('rollback: old password refused after the reset', await login('TSTAY', cred.stay), 401);
 } catch (error) {
     check('script', false, error.message);
 } finally {
     await stop();
+    fake.close();
     fs.rmSync(T, {recursive: true, force: true});
     const failed = results.filter(r => !r.ok).length;
     console.log(`\n${results.length - failed}/${results.length} passed`);

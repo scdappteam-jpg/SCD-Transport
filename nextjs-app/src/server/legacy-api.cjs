@@ -167,7 +167,7 @@ const SUPABASE_STATE_CHECK_INTERVAL_MS = Math.max(5000, Number(process.env.SUPAB
 // Supabase, AUTH_IMPORT_FILE).  A wrong value or unreadable file stops the server.
 const AUTH_CONFIG = authImport.resolve(process.env);
 const localManagedAuth = AUTH_CONFIG.backend === "local" ? authImport.createLocalAuth({ imported: authImport.loadImport(AUTH_CONFIG.file) }) : null;
-if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash} need recovery.`);
+if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash} need recovery, ${localManagedAuth.summary.localAccounts} local-only.`);
 const SUPABASE_AUTH_TIMEOUT_MS = Math.max(3000, Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || 12000));
 
 // Production must fail closed.  The old SCD_SERVER_AUTH_REQUIRED=false flag
@@ -1563,6 +1563,8 @@ async function fetchSupabaseAuth(url, options = {}) {
 async function authenticateWithSupabaseAuth(user, password) {
     if (localManagedAuth) return localManagedAuth.authenticate(user, password);
     if (!user || !supabaseEnabled()) return { managed: false, valid: false };
+    // After a rollback from local sign-in: a credential set in local mode wins (see auth-import.cjs).
+    if (authImport.changedLocallySince(user, AUTH_CONFIG.rollbackSince)) return { managed: false, valid: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id,login_email&limit=1`;
     let profileResponse;
     try {

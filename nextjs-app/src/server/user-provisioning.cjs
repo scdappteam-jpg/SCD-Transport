@@ -11,6 +11,8 @@ function initializeCredential(user, pin, at) {
     user.mustChangePin=true;
     user.initialCredentialRequired=true;
     user.pinUpdatedAt=at;
+    // A credential set by this system: login reads this hash (see passwordHashForUser / auth-import).
+    user.passwordChangedAt=at;
 }
 // A SIT role account: created by the suite (isTestAccount) or added by hand
 // with a SIT### code and a "SIT ทดสอบ" name, e.g. a role added after the
