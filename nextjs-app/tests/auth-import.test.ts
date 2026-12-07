@@ -18,9 +18,9 @@ const EXPORTED='2026-12-08T01:00:00.000Z';
 const importDoc=(accounts:unknown[],extra={})=>JSON.stringify({format:authImport.FORMAT,exportedAt:EXPORTED,accounts,localAccounts:[],...extra});
 
 test('AUTH_BACKEND defaults to Supabase and needs an import file for local',()=>{
-  assert.deepEqual(authImport.resolve({}),{backend:'supabase',file:'',rollbackSince:null});
-  assert.deepEqual(authImport.resolve({STATE_BACKEND:'postgres',STORAGE_BACKEND:'local'}),{backend:'supabase',file:'',rollbackSince:null});
-  assert.deepEqual(authImport.resolve({AUTH_BACKEND:'local',AUTH_IMPORT_FILE:'/srv/x/auth-import.json'}),{backend:'local',file:'/srv/x/auth-import.json',rollbackSince:null});
+  assert.deepEqual(authImport.resolve({}),{backend:'supabase',file:'',rollback:null});
+  assert.deepEqual(authImport.resolve({STATE_BACKEND:'postgres',STORAGE_BACKEND:'local'}),{backend:'supabase',file:'',rollback:null});
+  assert.deepEqual(authImport.resolve({AUTH_BACKEND:'local',AUTH_IMPORT_FILE:'/srv/x/auth-import.json'}),{backend:'local',file:'/srv/x/auth-import.json',rollback:null});
   assert.throws(()=>authImport.resolve({AUTH_BACKEND:'local'}),/AUTH_IMPORT_FILE/);
   assert.throws(()=>authImport.resolve({AUTH_BACKEND:'local',AUTH_IMPORT_FILE:'auth.json'}),/absolute/);
   assert.throws(()=>authImport.resolve({AUTH_BACKEND:'ldap'}),/AUTH_BACKEND/);
@@ -172,32 +172,36 @@ test('an account that used Supabase Auth but is missing from the file entirely c
   assert.throws(()=>authImport.parseImport(importDoc([{legacyUserId:'A',passwordHash:null}],{localAccounts:['A']})),/both/);
 });
 
-test('rollback to Supabase: accounts whose credential was set in local mode are pending; unchanged ones use Supabase Auth',()=>{
-  assert.equal(authImport.resolve({AUTH_ROLLBACK_SINCE:EXPORTED}).rollbackSince,Date.parse(EXPORTED));
-  assert.throws(()=>authImport.resolve({AUTH_ROLLBACK_SINCE:'yesterday'}),/AUTH_ROLLBACK_SINCE/);
-  const since=Date.parse(EXPORTED);
-  assert.equal(authImport.changedLocallySince({passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T02:00:00.000Z'},since),true);
-  assert.equal(authImport.changedLocallySince({passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T00:00:00.000Z'},since),false);
-  assert.equal(authImport.changedLocallySince({passwordChangedAt:'2026-12-08T02:00:00.000Z'},since),false);
-  assert.equal(authImport.changedLocallySince({passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T02:00:00.000Z'},null),false);
-  // Only after the Supabase profile lookup, and through the pending check.
-  assert.match(src,/if \(!profile\?\.auth_user_id \|\| !profile\.login_email\) return \{ managed: false, valid: false \};\n(?:\s*\/\/[^\n]*\n)*\s*if \(authImport\.changedLocallySince\(user, AUTH_CONFIG\.rollbackSince\)\) \{\n\s*const pending = await rollbackPendingSignIn/);
+test('rollback window: both ends required, in order, and not in the future',()=>{
+  const until='2026-12-08T06:00:00.000Z',now=Date.parse('2026-12-09T00:00:00.000Z');
+  assert.deepEqual(authImport.rollbackWindow({AUTH_ROLLBACK_SINCE:EXPORTED,AUTH_ROLLBACK_UNTIL:until},now),{since:Date.parse(EXPORTED),until:Date.parse(until)});
+  assert.equal(authImport.rollbackWindow({},now),null);
+  assert.throws(()=>authImport.rollbackWindow({AUTH_ROLLBACK_SINCE:EXPORTED},now),/set together/);
+  assert.throws(()=>authImport.rollbackWindow({AUTH_ROLLBACK_SINCE:'yesterday',AUTH_ROLLBACK_UNTIL:until},now),/AUTH_ROLLBACK_SINCE/);
+  assert.throws(()=>authImport.rollbackWindow({AUTH_ROLLBACK_SINCE:until,AUTH_ROLLBACK_UNTIL:EXPORTED},now),/later than/);
+  assert.throws(()=>authImport.rollbackWindow({AUTH_ROLLBACK_SINCE:EXPORTED,AUTH_ROLLBACK_UNTIL:'2027-01-01T00:00:00Z'},now),/future/);
+  assert.throws(()=>authImport.resolve({AUTH_ROLLBACK_SINCE:EXPORTED}),/set together/);
 });
 
-test('rollback: a pending account uses its local hash only while Supabase has not suspended it or set a newer password',()=>{
-  const now=Date.parse('2026-12-09T00:00:00.000Z');
-  const user={passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T02:00:00.000Z'};
-  const supa=(extra={})=>({id:crypto.randomUUID(),updated_at:'2026-12-07T23:00:00.000000Z',banned_until:null,deleted_at:null,...extra});
-  assert.equal(authImport.rollbackDecision(user,supa(),now),'local');
-  // Suspended in Supabase after the rollback: refused, local hash never checked.
-  assert.equal(authImport.rollbackDecision(user,supa({banned_until:'2027-12-09T00:00:00Z'}),now),'suspended');
-  assert.equal(authImport.rollbackDecision(user,supa({deleted_at:'2026-12-08T05:00:00Z'}),now),'suspended');
-  assert.equal(authImport.rollbackDecision(user,null,now),'suspended');
-  // A ban that has run out no longer counts.
-  assert.equal(authImport.rollbackDecision(user,supa({banned_until:'2026-12-08T00:00:00Z'}),now),'local');
-  // Password set in Supabase after the local one (Admin change there, or our own sync): Supabase checks it.
-  assert.equal(authImport.rollbackDecision(user,supa({updated_at:'2026-12-08T03:00:00.000000Z'}),now),'supabase');
-  assert.equal(authImport.rollbackDecision(user,supa({updated_at:''}),now),'supabase');
+test('rollback: a password changed in local mode needs an Admin reset; no sync, no fallback to the pre-move password',()=>{
+  const window={since:Date.parse(EXPORTED),until:Date.parse('2026-12-08T06:00:00.000Z')};
+  const at=(t:string)=>({passwordHash:'scrypt$a$b',passwordChangedAt:t});
+  assert.equal(authImport.changedDuringLocal(at('2026-12-08T02:00:00.000Z'),window),true);
+  assert.equal(authImport.changedDuringLocal(at('2026-12-08T06:00:00.000Z'),window),true);
+  // Before the export: Supabase holds it.  After UNTIL: set in Supabase mode (reset wrote Supabase Auth first).
+  assert.equal(authImport.changedDuringLocal(at('2026-12-07T23:00:00.000Z'),window),false);
+  assert.equal(authImport.changedDuringLocal(at('2026-12-08T07:00:00.000Z'),window),false);
+  assert.equal(authImport.changedDuringLocal({passwordChangedAt:'2026-12-08T02:00:00.000Z'},window),false);
+  assert.equal(authImport.changedDuringLocal(at('2026-12-08T02:00:00.000Z'),null),false);
+  // The server sends these accounts to recovery after the Supabase profile lookup; the login-time sync is gone.
+  assert.match(src,/if \(!profile\?\.auth_user_id \|\| !profile\.login_email\) return \{ managed: false, valid: false \};\n(?:\s*\/\/[^\n]*\n)*\s*if \(authImport\.changedDuringLocal\(user, AUTH_CONFIG\.rollback\)\) return \{ managed: true, valid: false, recoveryRequired: true, reason: "CHANGED_DURING_LOCAL" \};/);
+  assert.doesNotMatch(src,/rollbackPendingSignIn|auth\/v1\/admin\/users\/\$\{encodeURIComponent\(authUserId\)\}`;\n/);
+  // Every Supabase-mode password write goes to Supabase Auth before the local save.
+  assert.match(src,/await updateSupabaseAuthPassword\(target, pin\);\n\s*const result = adminPinReset\.apply/);
+  // The list for the rollback runbook: ids only.
+  const {rollbackList}=require('../scripts/auth-import-build.cjs');
+  const users=[{id:'B',...at('2026-12-08T02:00:00.000Z')},{id:'A',...at('2026-12-08T03:00:00.000Z')},{id:'OLD',...at('2026-12-01T00:00:00.000Z')},{id:'AFTER',...at('2026-12-08T07:00:00.000Z')},{id:'NOHASH',passwordChangedAt:'2026-12-08T02:00:00.000Z'}];
+  assert.deepEqual(rollbackList(users,EXPORTED,'2026-12-08T06:00:00.000Z',Date.parse('2026-12-09T00:00:00.000Z')),['A','B']);
 });
 
 test('suspended at export stays suspended after an Admin PIN reset until lifted on purpose',async()=>{

@@ -35,20 +35,27 @@ const FORMAT = 'scd-auth-import-v2';
 const BCRYPT = /^\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Rollback from local to Supabase: Supabase still holds the passwords from
-// before the move, while changes and resets made in local mode exist only as
-// local hashes.  AUTH_ROLLBACK_SINCE (the exportedAt of the import that was
-// used) marks those accounts as waiting for sync.  For them only, and only
-// while Supabase holds nothing newer (see rollbackDecision), the local hash is
-// checked; a successful sign-in writes the password to Supabase Auth, and
-// from then on Supabase checks it again.  Supabase's ban/delete state is read
-// first every time.  Accounts not changed in local mode use Supabase as usual.
-function rollbackSince(env) {
-    const raw = String(env.AUTH_ROLLBACK_SINCE || '').trim();
-    if (!raw) return null;
-    const at = Date.parse(raw);
-    if (!Number.isFinite(at)) throw new Error('AUTH_ROLLBACK_SINCE must be an ISO date-time (the exportedAt of the auth import)');
-    return at;
+// Rollback from local to Supabase.  Supabase still holds the passwords from
+// before the move; a password changed or reset in local mode exists only as a
+// local hash.  Such an account must not fall back to its pre-move Supabase
+// password, and its local hash is not carried back either (no sync at
+// sign-in).  It goes to account recovery: an Admin PIN reset, which in
+// Supabase mode writes the new password to Supabase Auth before it is saved.
+//
+// The window is AUTH_ROLLBACK_SINCE (exportedAt of the import that was used)
+// to AUTH_ROLLBACK_UNTIL (when local-mode writers were stopped).  Credentials
+// set after AUTH_ROLLBACK_UNTIL were set in Supabase mode, so a reset after
+// the rollback ends recovery.  UNTIL may not lie in the future at start-up.
+function rollbackWindow(env, now = Date.now()) {
+    const sinceRaw = String(env.AUTH_ROLLBACK_SINCE || '').trim(), untilRaw = String(env.AUTH_ROLLBACK_UNTIL || '').trim();
+    if (!sinceRaw && !untilRaw) return null;
+    if (!sinceRaw || !untilRaw) throw new Error('AUTH_ROLLBACK_SINCE and AUTH_ROLLBACK_UNTIL must be set together');
+    const since = Date.parse(sinceRaw), until = Date.parse(untilRaw);
+    if (!Number.isFinite(since)) throw new Error('AUTH_ROLLBACK_SINCE must be an ISO date-time (the exportedAt of the auth import)');
+    if (!Number.isFinite(until)) throw new Error('AUTH_ROLLBACK_UNTIL must be an ISO date-time (when local-mode writers were stopped)');
+    if (until <= since) throw new Error('AUTH_ROLLBACK_UNTIL must be later than AUTH_ROLLBACK_SINCE');
+    if (until > now) throw new Error('AUTH_ROLLBACK_UNTIL must not be in the future');
+    return {since, until};
 }
 
 function changedLocallySince(user, since) {
@@ -56,29 +63,21 @@ function changedLocallySince(user, since) {
     return since !== null && Boolean(user?.passwordHash) && Number.isFinite(changed) && changed > since;
 }
 
-// Pending account during rollback; supabaseUser is GoTrue's admin user (or null).
-//  'suspended': no Supabase user, deleted, or banned now;
-//  'supabase':  Supabase holds a credential newer than the local one (changed
-//               there directly by an Admin, or already synced);
-//  'local':     still waiting for sync: check the local hash, then sync.
-function rollbackDecision(user, supabaseUser, now = Date.now()) {
-    if (!supabaseUser || supabaseUser.deleted_at) return 'suspended';
-    const banned = Date.parse(supabaseUser.banned_until || '');
-    if (Number.isFinite(banned) && banned > now) return 'suspended';
-    const remote = Date.parse(supabaseUser.updated_at || '');
-    const local = Date.parse(user?.passwordChangedAt || '');
-    if (!Number.isFinite(remote) || !Number.isFinite(local) || remote >= local) return 'supabase';
-    return 'local';
+// Credential set while local sign-in was in use: needs a reset in Supabase.
+function changedDuringLocal(user, window) {
+    if (!window) return false;
+    const changed = Date.parse(user?.passwordChangedAt || '');
+    return changedLocallySince(user, window.since) && changed <= window.until;
 }
 
 function resolve(env = process.env) {
     const raw = String(env.AUTH_BACKEND || '').trim().toLowerCase();
     const backend = raw || 'supabase';
     if (!['supabase', 'local'].includes(backend)) throw new Error(`AUTH_BACKEND must be "supabase" or "local" (got "${raw}")`);
-    if (backend === 'supabase') return {backend, file: '', rollbackSince: rollbackSince(env)};
+    if (backend === 'supabase') return {backend, file: '', rollback: rollbackWindow(env)};
     const file = String(env.AUTH_IMPORT_FILE || '').trim();
     if (!file || !path.isAbsolute(file)) throw new Error('AUTH_BACKEND=local needs an absolute AUTH_IMPORT_FILE');
-    return {backend, file, rollbackSince: null};
+    return {backend, file, rollback: null};
 }
 
 // Never include hash values in errors: they end up in logs.
@@ -175,4 +174,4 @@ function defaultCompare(password, hash) {
     return bcrypt.compare(password, hash);
 }
 
-module.exports = {FORMAT, resolve, parseImport, loadImport, createLocalAuth, changedLocallySince, rollbackDecision};
+module.exports = {FORMAT, resolve, parseImport, loadImport, createLocalAuth, changedLocallySince, changedDuringLocal, rollbackWindow};

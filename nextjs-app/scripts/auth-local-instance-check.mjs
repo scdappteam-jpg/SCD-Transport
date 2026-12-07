@@ -244,36 +244,48 @@ try {
         STORAGE_BACKEND: 'local', STORAGE_OBJECT_DIR: path.join(T, 'objects')};
     fs.mkdirSync(path.join(T, 'objects'), {recursive: true});
 
-    // Without AUTH_ROLLBACK_SINCE: the hazard the procedure prevents.
-    await start('rollback without AUTH_ROLLBACK_SINCE', supabaseEnv);
+    // Writers were stopped now: the end of local mode.
+    const until = new Date().toISOString();
+    const totalPuts = () => Object.values(supabaseUsers).reduce((n, u) => n + (u.puts || 0), 0);
+
+    // Without the rollback window: the hazard the procedure prevents.
+    await start('rollback without AUTH_ROLLBACK_SINCE/UNTIL', supabaseEnv);
     expect('hazard shown: without the setting, the password set in local mode fails', await login('TMIG', cred.temp), 401);
     expect('hazard shown: without the setting, the pre-migration password works again', await login('TMIG', cred.migrated), 200);
     await stop();
 
-    // With AUTH_ROLLBACK_SINCE = exportedAt of the import file.
-    const r = await start('rollback with AUTH_ROLLBACK_SINCE', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt});
+    const half = await start('only AUTH_ROLLBACK_SINCE set', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt});
+    check('server refuses to start with only one end of the rollback window', !half.up && /set together/.test(half.log));
+    await stop();
+
+    const r = await start('rollback with the window', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt, AUTH_ROLLBACK_UNTIL: until});
     check('rollback server is up', r.up, r.up ? '' : r.last);
-    const callsBefore = tokenCalls;
-    expect('rollback: pre-migration Supabase password refused for an account changed in local mode', await login('TMIG', cred.migrated), 401);
-    expect('rollback: password set in local mode (Admin reset) signs in while pending', await login('TMIG', cred.temp), 200);
-    expect('rollback: recovered account keeps its local PIN while pending', await login('TNOHASH', cred.temp2), 200);
-    check('rollback: pending accounts are not checked by Supabase password sign-in', tokenCalls === callsBefore);
-    check('rollback: successful sign-in synced the password to Supabase Auth', supabaseUsers.TMIG.password === cred.temp && supabaseUsers.TNOHASH.password === cred.temp2);
-    expect('rollback: after sync, Supabase Auth checks the account again', await login('TMIG', cred.temp), 200);
-    check('rollback: that sign-in went to Supabase Auth', tokenCalls === callsBefore + 1);
-    expect('rollback: after sync, pre-migration password still refused', await login('TMIG', cred.migrated), 401);
-    // Supabase is the authority again: a ban there applies even to a pending account.
-    expect('rollback: account suspended at export (lifted only in local mode) follows Supabase: suspended', await login('TBAN', cred.banTemp), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    // The runbook list matches what the server will refuse.
+    const listOut = execFileSync(process.execPath, [builder, 'rollback-list', writeJson('state-users.json', state.users), exportedAt, until], {encoding: 'utf8'});
+    check('rollback-list names exactly the accounts changed in local mode', /need(?:ing)? an Admin reset after rollback: 4/.test(listOut) && ['TBAN', 'TMIG', 'TNOHASH', 'TPEND'].every(id => listOut.includes(`  ${id}`)) && !listOut.includes('$'), listOut.split('\n')[0]);
+    const callsBefore = tokenCalls, putsBefore = totalPuts();
+    for (const [id, pw, label] of [['TMIG', cred.temp, 'password set in local mode'], ['TMIG', cred.migrated, 'pre-migration password'], ['TNOHASH', cred.temp2, 'PIN from local-mode recovery'], ['TPEND', cred.pendTemp, 'password reset in local mode'], ['TPEND', cred.pend, 'pre-migration password']]) {
+        expect(`rollback: ${id} ${label} → account recovery`, await login(id, pw), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    }
+    // An Admin edit of the Supabase user (e.g. metadata) moves updated_at; it changes nothing here.
+    supabaseUsers.TMIG.updatedAt = new Date().toISOString();
+    expect('rollback: Supabase user edited after rollback, still recovery (updated_at not used)', await login('TMIG', cred.migrated), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    check('rollback: accounts changed in local mode never reach Supabase sign-in', tokenCalls === callsBefore);
+    check('rollback: sign-in never writes passwords to Supabase (no sync to race an Admin)', totalPuts() === putsBefore);
+    const admin2 = await login('TADMIN', cred.admin);
+    expect('rollback: Admin (local-only) signs in', admin2, 200);
+    check('rollback server loaded the copied state from the stand-in', /Loaded shared data from Supabase/.test(serverLog));
+    // Recovery: Admin reset writes Supabase Auth, then the account uses Supabase again.
+    expect('rollback: Admin resets an account changed in local mode', await call('POST', '/api/admin/users/reset-pin', {userId: 'TPEND', pin: cred.pendSupabase, reason: 'rollback recovery'}, admin2.body.token), 200);
+    check('rollback: the reset reached Supabase Auth', supabaseUsers.TPEND.password === cred.pendSupabase);
+    const callsReset = tokenCalls;
+    expect('rollback: after the reset, the new PIN signs in through Supabase Auth', await login('TPEND', cred.pendSupabase), 200, b => b.user?.mustChangePassword === true);
+    check('rollback: that sign-in went to Supabase Auth', tokenCalls === callsReset + 1);
+    expect('rollback: after the reset, the local-mode password is refused', await login('TPEND', cred.pendTemp), 401);
     supabaseUsers.TPEND.bannedUntil = '2099-01-01T00:00:00Z';
-    const putsBefore = supabaseUsers.TPEND.puts || 0;
-    expect('rollback: pending account banned in Supabase after rollback is refused', await login('TPEND', cred.pendTemp), 403, b => b.code === 'ACCOUNT_SUSPENDED');
-    check('rollback: nothing written to Supabase for the banned account', (supabaseUsers.TPEND.puts || 0) === putsBefore);
+    expect('rollback: ban in Supabase after the reset applies', await login('TPEND', cred.pendSupabase), 401);
     supabaseUsers.TPEND.bannedUntil = null;
-    // An Admin sets the password directly in Supabase after rollback: Supabase wins over the local one.
-    Object.assign(supabaseUsers.TPEND, {password: cred.pendSupabase, updatedAt: new Date().toISOString()});
-    expect('rollback: password set directly in Supabase signs in', await login('TPEND', cred.pendSupabase), 200);
-    expect('rollback: local password of that account is refused', await login('TPEND', cred.pendTemp), 401);
-    check('rollback: local password was not synced over the Supabase one', supabaseUsers.TPEND.password === cred.pendSupabase);
+    // Accounts not changed in local mode: Supabase as before.
     const tokensBeforeStay = tokenCalls;
     expect('rollback: unchanged migrated account signs in through Supabase Auth', await login('TSTAY', cred.stay), 200);
     expect('rollback: unchanged migrated account, wrong password refused', await login('TSTAY', code()), 401);
@@ -281,12 +293,8 @@ try {
     expect('rollback: dropped account signs in with its Supabase password again', await login('TDROP', cred.dropSupabase), 200);
     expect('rollback: dropped account, old local password still refused', await login('TDROP', cred.dropOld), 401);
     expect('rollback: local-only account unchanged', await login('TLOCAL', cred.local), 200);
-    const admin2 = await login('TADMIN', cred.admin);
-    expect('rollback: Admin still signs in', admin2, 200);
-    check('rollback server loaded the copied state from the stand-in', /Loaded shared data from Supabase/.test(serverLog));
-    // An Admin reset after the rollback also writes the Supabase Auth password.
     expect('rollback: Admin resets an unchanged account', await call('POST', '/api/admin/users/reset-pin', {userId: 'TSTAY', pin: cred.temp3, reason: 'rollback rehearsal'}, admin2.body.token), 200);
-    check('rollback: the reset reached Supabase Auth', supabaseUsers.TSTAY.password === cred.temp3);
+    check('rollback: that reset reached Supabase Auth', supabaseUsers.TSTAY.password === cred.temp3);
     expect('rollback: reset account signs in with the temporary PIN', await login('TSTAY', cred.temp3), 200);
     expect('rollback: old password refused after the reset', await login('TSTAY', cred.stay), 401);
 } catch (error) {

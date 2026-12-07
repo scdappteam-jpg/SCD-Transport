@@ -167,6 +167,7 @@ const SUPABASE_STATE_CHECK_INTERVAL_MS = Math.max(5000, Number(process.env.SUPAB
 // Supabase, AUTH_IMPORT_FILE).  A wrong value or unreadable file stops the server.
 const AUTH_CONFIG = authImport.resolve(process.env);
 const localManagedAuth = AUTH_CONFIG.backend === "local" ? authImport.createLocalAuth({ imported: authImport.loadImport(AUTH_CONFIG.file) }) : null;
+if (AUTH_CONFIG.rollback) console.log(`[auth] Rollback from local sign-in: passwords set between ${new Date(AUTH_CONFIG.rollback.since).toISOString()} and ${new Date(AUTH_CONFIG.rollback.until).toISOString()} need an Admin reset.`);
 if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash - localManagedAuth.summary.suspended} need recovery, ${localManagedAuth.summary.suspended} suspended, ${localManagedAuth.summary.localAccounts} local-only.`);
 const SUPABASE_AUTH_TIMEOUT_MS = Math.max(3000, Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || 12000));
 
@@ -1576,13 +1577,10 @@ async function authenticateWithSupabaseAuth(user, password) {
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
     if (!profile?.auth_user_id || !profile.login_email) return { managed: false, valid: false };
-    // After a rollback from local sign-in (see auth-import.cjs): only an account
-    // whose password was set in local mode and not yet synced uses its local
-    // hash, and only if Supabase has not suspended it or set a newer password.
-    if (authImport.changedLocallySince(user, AUTH_CONFIG.rollbackSince)) {
-        const pending = await rollbackPendingSignIn(user, profile.auth_user_id, password);
-        if (pending) return pending;
-    }
+    // After a rollback from local sign-in (see auth-import.cjs): a password
+    // changed in local mode is neither checked locally nor replaced by the
+    // pre-move Supabase one.  The account waits for an Admin reset.
+    if (authImport.changedDuringLocal(user, AUTH_CONFIG.rollback)) return { managed: true, valid: false, recoveryRequired: true, reason: "CHANGED_DURING_LOCAL" };
     try {
         const response = await fetchSupabaseAuth(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
             method: "POST",
@@ -1593,35 +1591,6 @@ async function authenticateWithSupabaseAuth(user, password) {
     } catch (_) {
         return { managed: true, valid: false, unavailable: true };
     }
-}
-
-async function rollbackPendingSignIn(user, authUserId, password) {
-    const adminUrl = `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUserId)}`;
-    let supabaseUser = null;
-    try {
-        const response = await fetchSupabaseAuth(adminUrl, { headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY) });
-        if (response.ok) supabaseUser = await response.json().catch(() => null);
-        else if (response.status !== 404) return { managed: true, valid: false, unavailable: true };
-        if (response.ok && !supabaseUser) return { managed: true, valid: false, unavailable: true };
-    } catch (_) {
-        return { managed: true, valid: false, unavailable: true };
-    }
-    const decision = authImport.rollbackDecision(user, supabaseUser);
-    if (decision === "suspended") return { managed: true, valid: false, suspended: true };
-    if (decision === "supabase") return null;
-    if (!await serverPasswordMatchesAsync(password, user.passwordHash)) return { managed: true, valid: false };
-    // Sync: from now on Supabase holds this password (and a newer updated_at), so it checks it again.
-    try {
-        const response = await fetchSupabaseAuth(adminUrl, {
-            method: "PUT",
-            headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": "application/json" },
-            body: JSON.stringify({ password: String(password || "") })
-        });
-        if (!response.ok) console.warn(`[auth] Rollback sync to Supabase Auth failed for ${user.id}: HTTP ${response.status}; will retry at next sign-in.`);
-    } catch (_) {
-        console.warn(`[auth] Rollback sync to Supabase Auth failed for ${user.id}; will retry at next sign-in.`);
-    }
-    return { managed: true, valid: true };
 }
 
 async function updateSupabaseAuthPassword(user, password) {

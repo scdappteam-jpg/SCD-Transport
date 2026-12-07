@@ -40,6 +40,13 @@
 //
 //   node scripts/auth-import-build.cjs verify /path/auth-import.json supabase-auth-ids.json app-users.json
 //
+// Rollback to AUTH_BACKEND=supabase: list the accounts whose password was set
+// in local mode (they need an Admin reset, which writes Supabase Auth):
+//    \t \a \o app-users-full.json
+//    select data->'users' from app_state where id = 'scd-transport';
+//   node scripts/auth-import-build.cjs rollback-list app-users-full.json <AUTH_ROLLBACK_SINCE> <AUTH_ROLLBACK_UNTIL>
+// Prints ids only.
+//
 // Accounts whose Supabase user is missing, deleted or banned get no hash and
 // suspended: true; the app refuses them until an Admin lifts the suspension on
 // purpose.  Accounts with no usable bcrypt hash get no hash and go through
@@ -99,6 +106,13 @@ function verify(importDoc, sourceManagedIds, appUserIds) {
     return {ok: problems.length === 0, sourceManaged: source.size, fileManaged: fileManaged.size, localAccounts: parsed.localAccounts.size, problems};
 }
 
+// Accounts that need an Admin reset after a rollback (ids only, never hashes).
+function rollbackList(users, since, until, now = Date.now()) {
+    if (!Array.isArray(users)) throw new Error('Users must be a JSON array of user objects');
+    const window = authImport.rollbackWindow({AUTH_ROLLBACK_SINCE: since, AUTH_ROLLBACK_UNTIL: until}, now);
+    return users.filter(user => authImport.changedDuringLocal(user, window)).map(user => String(user.id)).sort();
+}
+
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 function main([command, ...args]) {
@@ -118,7 +132,13 @@ function main([command, ...args]) {
         for (const problem of result.problems.slice(0, 50)) console.log(`  ${problem}`);
         return result.ok ? 0 : 1;
     }
-    console.error('usage: auth-import-build.cjs build <supabase-auth-export.json> <app-users.json> <auth-import.json>\n       auth-import-build.cjs verify <auth-import.json> <supabase-auth-ids.json> [app-users.json]');
+    if (command === 'rollback-list' && args.length === 3) {
+        const ids = rollbackList(readJson(args[0]), args[1], args[2]);
+        console.log(`accounts needing an Admin reset after rollback: ${ids.length}`);
+        for (const id of ids) console.log(`  ${id}`);
+        return 0;
+    }
+    console.error('usage: auth-import-build.cjs build <supabase-auth-export.json> <app-users.json> <auth-import.json>\n       auth-import-build.cjs verify <auth-import.json> <supabase-auth-ids.json> [app-users.json]\n       auth-import-build.cjs rollback-list <app-users-full.json> <since> <until>');
     return 2;
 }
 
@@ -127,4 +147,4 @@ if (require.main === module) {
     catch (error) { console.error(error.message); process.exit(1); }
 }
 
-module.exports = {build, verify};
+module.exports = {build, verify, rollbackList};
