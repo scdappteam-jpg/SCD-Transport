@@ -9,14 +9,6 @@ const fixture=()=>({jobs:[structuredClone(seed),{houseNumber:'SIM-OTHER',driverI
 const live=f=>f&&f.captureSource===undefined?{...f,captureSource:'live-camera',capturedAt:new Date().toISOString()}:f; // in-app camera upload shape
 const image={base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL7WQAAAABJRU5ErkJggg==',mimeType:'image/png'};
 
-function signatureImage(blank=false){
- const zlib=require('node:zlib'),header=Buffer.alloc(13);header.writeUInt32BE(32,0);header.writeUInt32BE(16,4);header[8]=8;header[9]=6;
- const crc=data=>{let c=0xffffffff;for(const b of data){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;};
- const chunk=(name,data)=>{const type=Buffer.from(name),n=Buffer.alloc(4),c=Buffer.alloc(4);n.writeUInt32BE(data.length);c.writeUInt32BE(crc(Buffer.concat([type,data])));return Buffer.concat([n,type,data,c]);};
- const raw=Buffer.alloc((32*4+1)*16);if(!blank)for(let x=4;x<26;x++)raw[8*(32*4+1)+1+x*4+3]=255;
- return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),chunk('IHDR',header),chunk('IDAT',zlib.deflateSync(raw)),chunk('IEND',Buffer.alloc(0))]).toString('base64');
-}
-
 let minute=0;
 async function route(db,name,p={},who=actor){
  const pathname='/api/pickup/'+name,a=source.indexOf(`    if (req.method === "POST" && pathname === "${pathname}")`),b=source.indexOf('\n    if (req.method ===',a+12),io={writes:0,files:0};assert.ok(a>=0&&b>a);
@@ -30,7 +22,7 @@ async function route(db,name,p={},who=actor){
  return {...await vm.runInContext(`(async()=>{${source.slice(a,b)}})()`,c),io};
 }
 async function check(name,run){try{await run();cases.push({name,result:'PASS'});}catch(e){cases.push({name,result:'FAIL',detail:e.message});}}
-const valid=()=>({pickupCase:'GeneralManual',checklist:pickupFlow.checks,pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'WH3'}],productImages:[image],cargoImages:[image],doorClosedImages:[image],signatureBase64:signatureImage(),inspectorName:'SIM inspector',receiverName:'SIM receiver',pieceCount:'5',packageType:seed.packageType||'Carton'});
+const valid=()=>({pickupCase:'GeneralManual',checklist:pickupFlow.checks,pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'WH3'}],productImages:[image],cargoImages:[image],doorClosedImages:[image],inspectorName:'SIM inspector',receiverName:'SIM receiver',pieceCount:'5',packageType:seed.packageType||'Carton'});
 async function arrived(){const d=fixture();assert.equal((await route(d,'route-start')).status,200);assert.equal((await route(d,'checkin')).status,200);return d;}
 async function loaded(){const d=await arrived();assert.equal((await route(d,'load',valid())).status,200);return d;}
 async function completed(){const d=await loaded();assert.equal((await route(d,'complete',valid())).status,200);return d;}
@@ -68,7 +60,7 @@ module.exports=async()=>{
  await check('API ต้องไม่ยอมโหลดก่อนถึงจุดรับ',async()=>reject(await route(fixture(),'load',valid())));
  await check('API ต้องไม่ยอมจบรับก่อนโหลดขึ้นรถ',async()=>reject(await route(await arrived(),'complete',valid())));
  await check('API ต้องไม่ยอมจบรับเมื่อ checklist ไม่ครบสิบ',async()=>reject(await route(await loaded(),'complete',{...valid(),checklist:['SIM-only-one']})));
- await check('API ต้องไม่ยอมจบรับด้วยลายเซ็นว่าง',async()=>reject(await route(await loaded(),'complete',{...valid(),signatureBase64:''})));
+ await check('จบรับได้โดยไม่ต้องมีลายเซ็น แต่ต้องมีชื่อผู้ตรวจและผู้รับ',async()=>{assert.equal((await route(await loaded(),'complete',valid())).status,200);reject(await route(await loaded(),'complete',{...valid(),receiverName:''}));reject(await route(await loaded(),'complete',{...valid(),inspectorName:' '}));});
  for(const [key,label] of [['productImages','รูปสินค้า'],['cargoImages','ใบ Cargo ลงชื่อ'],['doorClosedImages','รูปประตูปิด']])await check('ไม่มี'+label+'ต้องปฏิเสธก่อนเขียนไฟล์หรือเปลี่ยนสถานะ',async()=>{const d=await loaded(),before=JSON.stringify(d),r=await route(d,'complete',{...valid(),[key]:[]});assert.equal(r.status,422);assert.equal(r.io.files,0);assert.equal(JSON.stringify(d),before);});
  await check('หลักฐานจำลองติด flag ใช้กับ House จริงไม่ได้',async()=>{const d=await loaded(),before=JSON.stringify(d);assert.equal((await route(d,'complete',{...valid(),simulation:true})).status,403);assert.equal(JSON.stringify(d),before);});
  await check('เส้นทางไป Terminal โดยข้าม WH3 ต้องถูกบล็อก',async()=>reject(await route(await loaded(),'complete',{...valid(),pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'TG'}]})));
@@ -101,12 +93,11 @@ module.exports=async()=>{
  const c=vm.createContext({state:{lang:'th'},NodeFilter:{FILTER_REJECT:2,FILTER_ACCEPT:1,FILTER_SKIP:3,SHOW_TEXT:4},i18nOriginalText:new WeakMap(),$:()=>null,$$:()=>[],document:{body:{},documentElement:{},createTreeWalker:(_root,_show,opts)=>{let done=false;return{nextNode(){if(done)return false;done=true;if(opts.acceptNode(node)!==1)return false;this.currentNode=node;return true;}};}}});
  vm.runInContext(mobile.match(/^function localizeText\([\s\S]*?^}/m)[0]+'\n'+mobile.match(/^function applyLanguage\([\s\S]*?^}/m)[0],c);c.applyLanguage();assert.equal(node.nodeValue,line);
  });
- await check('ลายเซ็น PNG โปร่งใสหรือขาวล้วนต้องถูกปฏิเสธ',()=>{assert.throws(()=>pickupFlow.signature(signatureImage(true)));pickupFlow.signature(signatureImage(false));});
  await check('Checklist ซ้ำสิบครั้งต้องไม่แทนสิบรายการจริง',async()=>reject(await route(await arrived(),'load',{...valid(),checklist:Array(10).fill('date')})));
  await check('พิกัด 0 เป็นค่าจริงที่ใช้ได้ แต่ค่าว่าง NaN และนอกโลกถูกบล็อก',async()=>{assert.equal((await route(fixture(),'route-start',{gpsLat:0,gpsLong:0})).status,200);for(const p of [{gpsLat:'',gpsLong:1},{gpsLat:91,gpsLong:100},{gpsLat:1,gpsLong:181}])reject(await route(fixture(),'route-start',p));});
  await check('รับ 4 จากแผน 5 ต้องเก็บยอดคนขับแยก ไม่เปลี่ยนจำนวนแผนหรือสร้างรับคลัง',async()=>{const d=await loaded(),p={...valid(),pieceCount:'4',pickupItems:[{houseNumber:house,carton:'4',pickupDestination:'WH3'}]};const noReason=await route(d,'complete',p);assert.equal(noReason.status,422);assert.match(noReason.body.error,/เหตุผล/);assert.ok(!d.jobs[0].completedAt);p.countMismatchReason='SIT ลูกค้าส่งไม่ครบ';assert.equal((await route(d,'complete',p)).status,200);assert.equal(d.jobs[0].pickupCountMismatch.reason,'SIT ลูกค้าส่งไม่ครบ');assert.equal(d.jobs[0].pickupCountMismatch.diff,-1);assert.equal(String(d.jobs[0].pieceCount),'5');assert.equal(String(d.jobs[0].pickupReceivedCount),'4');assert.ok(!d.jobs[0].inboundReceipt);});
 
- const result={scope:'SIMULATION ONLY on an isolated copy of House 4840807196; every GPS, photo, signature, checklist, inspector and event time here is synthetic. No network or production writes.',cases,summary:{pass:cases.filter(c=>c.result==='PASS').length,fail:cases.filter(c=>c.result==='FAIL').length,total:cases.length},snapshots};
+ const result={scope:'SIMULATION ONLY on an isolated copy of House 4840807196; every GPS, photo, checklist, inspector and event time here is synthetic. No network or production writes.',cases,summary:{pass:cases.filter(c=>c.result==='PASS').length,fail:cases.filter(c=>c.result==='FAIL').length,total:cases.length},snapshots};
  return result;
 };
 module.exports.route=route;module.exports.valid=valid;module.exports.fixture=fixture;module.exports.image=image;module.exports.completed=completed;

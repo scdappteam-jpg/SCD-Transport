@@ -250,8 +250,8 @@
           <label><input class="pickup-check" type="checkbox" value="driver"> 4. คนขับและทะเบียนรถ / Driver and plate</label>
           <label><input class="pickup-check" type="checkbox" value="house"> 5. House และจำนวนสินค้า / House and pieces</label>
           <label><input class="pickup-check" type="checkbox" value="package"> 6. ประเภทแพ็ค / Package type</label>
-          <label><input class="pickup-check" type="checkbox" value="inspector"> 7. ผู้ตรวจสอบพร้อมวันเวลา / Inspector sign date-time</label>
-          <label><input class="pickup-check" type="checkbox" value="receiver"> 8. ผู้รับของพร้อมวันเวลา / Receiver sign date-time</label>
+          <label><input class="pickup-check" type="checkbox" value="inspector"> 7. ชื่อผู้ตรวจสอบพร้อมวันเวลา / Inspector name date-time</label>
+          <label><input class="pickup-check" type="checkbox" value="receiver"> 8. ชื่อผู้รับของพร้อมวันเวลา / Receiver name date-time</label>
           <label><input class="pickup-check" type="checkbox" value="route-log"> 9. บันทึกสถานที่เริ่ม-สิ้นสุด / Route time log</label>
           <label><input class="pickup-check" type="checkbox" value="destination"> 10. ปลายทางแต่ละ House / Destination routing</label>
         </section>
@@ -281,16 +281,8 @@
         <small id="simulatePickupEvidenceHint" hidden>สร้างเฉพาะรูปหลักฐานจำลองสำหรับทดสอบ Full Loop ของ House SIT — ใช้กับงานจริงไม่ได้</small>
         </div>
         <div class="mwf-step" data-mstep="4" hidden>
-        <label>ลายเซ็นผู้ตรวจ / Inspector signature</label>
-        <canvas id="signaturePad" width="680" height="220"></canvas>
-        <label>ลายเซ็นเจ้าหน้าที่รับของ / Receiver signature</label>
-        <canvas id="receiverSignaturePad" width="680" height="220" style="width:100%;touch-action:none;border:1px solid #cbd5e1"></canvas>
-        <button id="clearReceiverSignature" type="button" class="soft">ล้างลายเซ็นผู้รับ</button>
         <button id="loadCargoBtn" type="button" class="load-button">โหลดสินค้าขึ้นรถ / Load Cargo</button>
-        <div class="button-row">
-          <button id="clearSignature" type="button" class="soft">ล้าง / Clear</button>
-          <button id="completePickupBtn" type="button">ยืนยันรับสินค้าแล้ว</button>
-        </div>
+        <button id="completePickupBtn" type="button">ยืนยันรับสินค้าแล้ว</button>
         <div id="driverReturnActions" class="guided-workflow-details" hidden>
           <div class="flow-notice soft-note"><strong id="pickupRoundTitle">กำลังตรวจความครบของรอบรถ</strong><span id="pickupRoundMessage">ต้องรับครบทุกจุดและทุก House ก่อนกลับ WH3</span></div>
           <button id="arriveAirportBtn" type="button" class="soft">📷 ถึงสนามบินแล้ว · ถ่ายรูป</button>
@@ -993,8 +985,8 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206"></script>
-  <script src="driver-wizard.js?v=20261205"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207"></script>
+  <script src="driver-wizard.js?v=20261207-nosign"></script>
   <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204"></script>
   </body>
 </html>

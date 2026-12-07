@@ -10912,48 +10912,6 @@ function readTextFile(input) {
     });
 }
 
-function setupSignaturePad() {
-    const canvas = $("#signaturePad");
-    const ctx = canvas.getContext("2d");
-    let drawing = false;
-    function point(event) {
-        const rect = canvas.getBoundingClientRect();
-        const touch = event.touches?.[0] || event;
-        return {
-            x: (touch.clientX - rect.left) * (canvas.width / rect.width),
-            y: (touch.clientY - rect.top) * (canvas.height / rect.height)
-        };
-    }
-    function start(event) {
-        drawing = true;
-        const p = point(event);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        event.preventDefault();
-    }
-    function move(event) {
-        if (!drawing) return;
-        const p = point(event);
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.strokeStyle = "#17201d";
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-        event.preventDefault();
-    }
-    canvas.addEventListener("mousedown", start);
-    canvas.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", () => drawing = false);
-    canvas.addEventListener("touchstart", start, {
-        passive: false
-    });
-    canvas.addEventListener("touchmove", move, {
-        passive: false
-    });
-    canvas.addEventListener("touchend", () => drawing = false);
-    $("#clearSignature").addEventListener("click", () => ctx.clearRect(0, 0, canvas.width, canvas.height));
-}
-
 async function runAction(button, task) {
     button.disabled = true;
     try {
@@ -12063,7 +12021,6 @@ function bindEvents() {
             ...gps,
             productImages: productImages,
             cargoImages: cargoImages,
-            signatureBase64: $("#signaturePad").toDataURL("image/png"),
             pickupCase: $("#driverPickupCase").value,
             stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),

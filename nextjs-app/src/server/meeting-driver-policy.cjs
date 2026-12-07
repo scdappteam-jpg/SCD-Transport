@@ -23,11 +23,9 @@ function pickupEvidence(p) {
         p[key].forEach(f=>{evidence(f,label);if(!String(f.mimeType).startsWith('image/'))fail(`${label}ต้องเป็นรูปภาพ`);});
     }
     if (!String(p.inspectorName||'').trim() || !String(p.receiverName||'').trim()) fail('ระบุชื่อผู้ตรวจและเจ้าหน้าที่รับของให้ครบ');
-    pickup.signature(p.signatureBase64);pickup.signature(p.receiverSignatureBase64);
-    if (p.signatureBase64===p.receiverSignatureBase64) fail('ต้องลงลายเซ็นผู้ตรวจและผู้รับแยกกัน');
     const required=pickup.checks;
     if (!Array.isArray(p.checklist) || required.some(k=>!p.checklist.includes(k))) fail('Checklist ต้องครบก่อนยืนยันโหลด');
-    return crypto.createHash('sha256').update(JSON.stringify({product:p.productImages,cargo:p.cargoImages,door:p.doorClosedImages,inspector:p.inspectorName,receiver:p.receiverName,signature:p.signatureBase64,receiverSignature:p.receiverSignatureBase64})).digest('hex');
+    return crypto.createHash('sha256').update(JSON.stringify({product:p.productImages,cargo:p.cargoImages,door:p.doorClosedImages,inspector:p.inspectorName,receiver:p.receiverName})).digest('hex');
 }
 function preflight(db,path,p,actor,at=new Date().toISOString()) {
     const selected=policy.jobs(db,p);
