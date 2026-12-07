@@ -1022,10 +1022,10 @@ function notifyTargetedAlerts(alerts) {
     fresh.slice(0, 4).forEach(alert => {
         const card = document.createElement("div");
         card.className = `role-alert ${alert.severity || "info"}`;
-        card.innerHTML = `<strong>${safeHtml(alert.title || "แจ้งเตือน")}</strong><p>${safeHtml(alert.message)}</p><div class="role-alert-actions">${alert.houseNumber ? `<button type="button" data-open-house="${safeHtml(alert.houseNumber)}">ดูงาน</button>` : ""}<button type="button" data-close-alert>ปิด</button></div>`;
+        card.innerHTML = `<strong>${safeHtml(alert.title || "แจ้งเตือน")}</strong><p>${safeHtml(alert.message)}</p><div class="role-alert-actions">${alert.houseCount > 1 ? `<button type="button" data-open-house="">ดูรายการงาน (${safeHtml(alert.houseCount)} House)</button>` : alert.houseNumber ? `<button type="button" data-open-house="${safeHtml(alert.houseNumber)}">ดูงาน</button>` : ""}<button type="button" data-close-alert>ปิด</button></div>`;
         card.addEventListener("click", event => {
             const open = event.target.closest("[data-open-house]");
-            if (open) { state.selectedHouse = open.dataset.openHouse; setView("orders"); renderAll(); card.remove(); }
+            if (open) { if (open.dataset.openHouse) state.selectedHouse = open.dataset.openHouse; setView("orders"); renderAll(); card.remove(); }
             if (event.target.closest("[data-close-alert]")) card.remove();
         });
         host.append(card);

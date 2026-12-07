@@ -73,6 +73,27 @@ test('alerts go to CS, Transport and Admin: grouped by Master, one per started j
   assert.deepEqual(w.alerts({newJobs:[],changed:[],missing:[],returned:[],partialFile:false}),[]);
 });
 
+test('import alerts say what to do, stay short and open the list when several Houses are involved',()=>{
+  const rows=(n:number,m:string)=>Array.from({length:n},(_,i)=>({houseNumber:m+'-'+i,mawbNumber:m,customerName:'C'}));
+  const missing=[...rows(1,'A'),...rows(26,'B'),...rows(7,'C'),...rows(3,'D'),...rows(2,'E')];
+  const waiting=rows(4,'F').map(r=>({...r,inProgress:false,changes:[{field:'weight',label:'น้ำหนัก',from:'1',to:'2'}]}));
+  const a=w.alerts({kind:'consol',fileName:'Consol_Planning___New.xlsx',newJobs:rows(1,'N'),changed:waiting,missing,returned:[],partialFile:false});
+  const byKind=(k:string)=>a.find((x:{kind:string})=>x.kind===k);
+  const miss=byKind('Import-MissingFromFile');
+  assert.equal(miss.title,'39 House ไม่อยู่ใน Consol Planning ล่าสุด');
+  assert.match(miss.message,/ต้องทำ: เช็กกับลูกค้า/);
+  assert.match(miss.message,/^อาจถูกยกเลิกหรือเลื่อน\n.*\nMaster B \(26 House\) · Master C \(7 House\) · Master D \(3 House\) · และอีก 2 Master$/s,'biggest Masters first, three at most');
+  assert.equal(miss.extra.houseCount,39);
+  const changed=byKind('Import-Changed');
+  assert.equal(changed.severity,'info','jobs not started were already updated: nothing to do');
+  assert.match(changed.message,/ไม่ต้องทำอะไร/);
+  assert.equal(byKind('Import-NewJobs').extra,undefined,'one House opens that job directly');
+  assert.doesNotMatch(JSON.stringify(a),/Consol_Planning___New/);
+  const web=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
+  assert.match(web,/alert\.houseCount > 1 \? `<button type="button" data-open-house="">ดูรายการงาน/);
+  assert.match(readFileSync(new URL('../public/legacy/system-ui.css',import.meta.url),'utf8'),/\.role-alert p\{[^}]*white-space:pre-line/);
+});
+
 test('importing over every job is refused while a SIT test is running',()=>{
   assert.throws(()=>w.blockReplaceAll(db([job(1,{driverId:'sit-role-driver'})])),/งานทดสอบ SIT/);
   assert.doesNotThrow(()=>w.blockReplaceAll(db([job(1,{driverId:'u_real'})])));
