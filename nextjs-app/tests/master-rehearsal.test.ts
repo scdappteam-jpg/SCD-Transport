@@ -59,7 +59,7 @@ test('reset is recoverable through the product without touching unrelated record
 test('isolated persistence does not dispatch other vehicles or normalize personnel and unrelated jobs',()=>{
  const source=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
  let automatic=0,saves=0;
- const context=vm.createContext({refreshFlightSla:()=>automatic++,dockAutoDispatch:{dispatch:()=>automatic++},ensureCoreUsers:()=>automatic++,ensureDbShape:()=>automatic++,supabaseEnabled:()=>true,scheduleSupabasePersist:()=>saves++,fs:{writeFileSync:()=>{},renameSync:()=>{}},DB_FILE:'test',dbCache:null,console});
+ const context=vm.createContext({refreshFlightSla:()=>automatic++,dockAutoDispatch:{dispatch:()=>automatic++},ensureCoreUsers:()=>automatic++,ensureDbShape:()=>automatic++,sharedStateEnabled:()=>true,scheduleSupabasePersist:()=>saves++,fs:{writeFileSync:()=>{},renameSync:()=>{}},DB_FILE:'test',dbCache:null,console});
  vm.runInContext(source.match(/^function writeDb\([\s\S]*?^}/m)![0],context);
  vm.runInContext('writeDb({jobs:[]},{isolatedWorkflow:true})',context);assert.equal(automatic,0);assert.equal(saves,1);
  vm.runInContext('writeDb({jobs:[]})',context);assert.equal(automatic,4);assert.equal(saves,2);
