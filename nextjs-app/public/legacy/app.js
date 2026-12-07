@@ -1282,6 +1282,7 @@ function setView(view) {
     if (view === "settings") {
         loadSettingsForm();
         loadIntegrationStatus();
+        loadTelegramSettings();
     }
     if (view === "mobile" && currentWebUser()?.role === "Billing") showRolePanel("Billing");
     renderLpWidget();
@@ -3861,12 +3862,102 @@ async function loadIntegrationStatus() {
         setStatus("#settingStorageName", "#settingStorageStatus", data.persistence?.storage || "Server storage", Boolean(data.persistence?.configured));
         setStatus("#settingN8nName", "#settingN8nStatus", data.n8n?.configured ? "Webhook configured" : "Webhook key missing", Boolean(data.n8n?.configured));
         setStatus("#settingLineName", "#settingLineStatus", data.line?.configured ? "Webhook configured" : "Webhook URL missing", Boolean(data.line?.configured));
+        setStatus("#settingTelegramName", "#settingTelegramStatus", data.telegram?.configured ? (data.telegram.enabled ? "ส่งเข้ากลุ่มแล้ว" : "ปิดการส่งอยู่") : "ยังไม่ได้ตั้งค่า", Boolean(data.telegram?.configured && data.telegram?.enabled));
         renderImportSchedule(data.importFeed?.schedule);
     } catch {
-        [ ["#settingDatabaseName", "#settingDatabaseStatus"], ["#settingStorageName", "#settingStorageStatus"], ["#settingN8nName", "#settingN8nStatus"], ["#settingLineName", "#settingLineStatus"] ].forEach(([nameId, statusId]) => {
+        [ ["#settingDatabaseName", "#settingDatabaseStatus"], ["#settingStorageName", "#settingStorageStatus"], ["#settingN8nName", "#settingN8nStatus"], ["#settingLineName", "#settingLineStatus"], ["#settingTelegramName", "#settingTelegramStatus"] ].forEach(([nameId, statusId]) => {
             setStatus(nameId, statusId, "ตรวจสอบสถานะไม่สำเร็จ", false);
         });
     }
+}
+
+/* ══════════ แจ้งเตือน Telegram (Admin) ══════════ */
+const TELEGRAM_RESULT_LABEL = { Sent: "ส่งแล้ว", NotConfigured: "ยังไม่ได้ตั้งค่า", Paused: "ปิดการส่งอยู่", Timeout: "หมดเวลา", Failed: "ส่งไม่สำเร็จ" };
+
+function renderTelegramSettings(settings) {
+    const pill = $("#telegramStatusPill"), summary = $("#telegramSummary");
+    const on = settings.configured && settings.enabled;
+    if (pill) { pill.textContent = on ? "เปิดใช้งาน" : settings.configured ? "ปิดอยู่" : "ยังไม่ได้ตั้งค่า"; pill.className = `pill ${on ? "completed" : "pending"}`; }
+    const parts = [];
+    if (settings.source === "admin") {
+        parts.push(`บอท ${settings.botUsername ? "@" + settings.botUsername : "-"} · กลุ่มหลัก ${settings.chatTitle || settings.chatId}`);
+        if (settings.whChatId) parts.push(`กลุ่มคลัง ${settings.whChatTitle || settings.whChatId}`);
+        const by = state.users?.find?.(u => u.id === settings.updatedBy);
+        if (settings.updatedAt) parts.push(`แก้ล่าสุด ${formatBangkok(settings.updatedAt)}${by ? " โดย " + by.name : ""}`);
+        if (settings.lastTest) parts.push(`ทดสอบล่าสุด ${formatBangkok(settings.lastTest.at)}: ${settings.lastTest.ok ? "ส่งได้" : "ส่งไม่สำเร็จ"}`);
+    } else if (settings.source === "server") {
+        parts.push(`ตอนนี้ใช้ค่าที่ตั้งไว้บนเซิร์ฟเวอร์ (กลุ่ม ${settings.chatId}) · บันทึกจากหน้านี้จะใช้แทนค่าบนเซิร์ฟเวอร์`);
+    } else {
+        parts.push("ยังไม่ได้ตั้งค่า ระบบยังไม่ส่งแจ้งเตือนเข้า Telegram");
+    }
+    if (summary) summary.textContent = parts.join(" · ");
+    const chat = $("#telegramChatId"), wh = $("#telegramWhChatId"), enabled = $("#telegramEnabled"), token = $("#telegramBotToken");
+    if (chat && document.activeElement !== chat) chat.value = settings.chatId || "";
+    if (wh && document.activeElement !== wh) wh.value = settings.whChatId || "";
+    if (enabled) enabled.checked = settings.configured ? settings.enabled : true;
+    if (token) { token.value = ""; token.placeholder = settings.source === "admin" ? "บันทึกไว้แล้ว · เว้นว่างเพื่อใช้ token เดิม" : "วาง token ที่ได้จาก @BotFather"; }
+    const clear = $("#telegramClearBtn");
+    if (clear) clear.hidden = settings.source !== "admin";
+}
+
+async function loadTelegramSettings() {
+    const card = $("#telegramSettingsCard");
+    if (!card) return;
+    card.hidden = currentWebUser()?.role !== "Admin";
+    if (card.hidden) return;
+    try {
+        const data = await api("/api/admin/telegram", null, "GET");
+        renderTelegramSettings(data.settings);
+    } catch (error) {
+        const summary = $("#telegramSummary");
+        if (summary) summary.textContent = error.message || "โหลดการตั้งค่า Telegram ไม่สำเร็จ";
+    }
+}
+
+async function saveTelegramSettings(event) {
+    event.preventDefault();
+    const button = $("#telegramSaveBtn");
+    if (button) { button.disabled = true; button.textContent = "กำลังตรวจกับ Telegram…"; }
+    try {
+        const data = await api("/api/admin/telegram", {
+            botToken: $("#telegramBotToken")?.value.trim() || "",
+            chatId: $("#telegramChatId")?.value.trim() || "",
+            whChatId: $("#telegramWhChatId")?.value.trim() || "",
+            enabled: $("#telegramEnabled")?.checked !== false
+        });
+        renderTelegramSettings(data.settings);
+        loadIntegrationStatus();
+        toast("บันทึกการตั้งค่า Telegram แล้ว กด “ส่งข้อความทดสอบ” เพื่อเช็กในกลุ่ม");
+    } catch (error) {
+        toast(error.message || "บันทึกไม่สำเร็จ");
+    } finally {
+        if (button) { button.disabled = false; button.textContent = "ตรวจกับ Telegram แล้วบันทึก"; }
+    }
+}
+
+async function testTelegramSettings(button) {
+    button.disabled = true;
+    try {
+        const data = await api("/api/admin/telegram/test", {});
+        renderTelegramSettings(data.settings);
+        const detail = Object.entries(data.results).map(([group, result]) => `${group === "warehouse" ? "กลุ่มคลัง" : "กลุ่มหลัก"}: ${TELEGRAM_RESULT_LABEL[result] || result}`).join(" · ");
+        toast(data.ok ? `ส่งข้อความทดสอบแล้ว ดูในกลุ่ม Telegram · ${detail}` : `ส่งไม่สำเร็จ · ${detail}`);
+    } catch (error) {
+        toast(error.message || "ส่งข้อความทดสอบไม่สำเร็จ");
+    } finally { button.disabled = false; }
+}
+
+async function clearTelegramSettings(button) {
+    if (!window.confirm("ลบการตั้งค่า Telegram ที่บันทึกจากหน้านี้?\n\nถ้าบนเซิร์ฟเวอร์ไม่มีค่าสำรอง ระบบจะหยุดส่งแจ้งเตือนเข้า Telegram")) return;
+    button.disabled = true;
+    try {
+        const data = await api("/api/admin/telegram/clear", {});
+        renderTelegramSettings(data.settings);
+        loadIntegrationStatus();
+        toast("ลบการตั้งค่า Telegram แล้ว");
+    } catch (error) {
+        toast(error.message || "ลบไม่สำเร็จ");
+    } finally { button.disabled = false; }
 }
 
 function escapeCell(value) {
@@ -11143,6 +11234,9 @@ function bindEvents() {
     $("#staffHrOnlyToggle")?.addEventListener("change", event => setStaffHrOnly(event.currentTarget));
     $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
     $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceEvents());
+    $("#telegramSettingsForm")?.addEventListener("submit", saveTelegramSettings);
+    $("#telegramTestBtn")?.addEventListener("click", event => testTelegramSettings(event.currentTarget));
+    $("#telegramClearBtn")?.addEventListener("click", event => clearTelegramSettings(event.currentTarget));
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());

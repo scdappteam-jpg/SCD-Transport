@@ -53,6 +53,7 @@ const pickupFlow = require("./pickup-flow.cjs");
 const pickupCountCheck = require("./pickup-count-check.cjs");
 const splitLegs = require("./split-legs.cjs");
 const srsAlerts = require("./srs-alerts.cjs");
+const telegramNotify = require("./telegram-notify.cjs");
 const importWatch = require("./import-watch.cjs");
 const importFileHistory = require("./import-file-history.cjs");
 const consolPlan = require("./consol-plan.cjs");
@@ -4198,6 +4199,26 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 200, { ok: true, mode });
         } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
+    if (pathname === "/api/admin/telegram" || pathname === "/api/admin/telegram/test" || pathname === "/api/admin/telegram/clear") {
+        // Telegram alert settings (Admin). The bot token is stored server-side and never sent back.
+        try {
+            const actor = sessionUser(db, req);
+            if (req.method === "GET" && pathname === "/api/admin/telegram") {
+                if (!actor) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบใหม่" });
+                if (actor.role !== "Admin") return sendJson(res, 403, { error: "เฉพาะ Admin เท่านั้นที่ตั้งค่า Telegram ได้", code: "FORBIDDEN" });
+                return sendJson(res, 200, { ok: true, settings: telegramNotify.status(db) });
+            }
+            if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+            const payload = await parseBody(req);
+            let result;
+            if (pathname === "/api/admin/telegram") result = { ok: true, settings: await telegramNotify.save(db, { actor, botToken: payload.botToken, chatId: payload.chatId, whChatId: payload.whChatId, enabled: payload.enabled, at: nowIso() }) };
+            else if (pathname === "/api/admin/telegram/clear") result = { ok: true, settings: telegramNotify.clear(db, { actor, at: nowIso() }) };
+            else result = await telegramNotify.sendTest(db, { actor, at: nowIso() });
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+            return sendJson(res, 200, result);
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
+    }
     if (req.method === "POST" && pathname === "/api/admin/users/issue-pins") {
         const payload = await parseBody(req);
         try {
@@ -5198,6 +5219,7 @@ async function handleApi(req, res, pathname) {
             line: {
                 configured: Boolean(process.env.LINE_WEBHOOK_URL)
             },
+            telegram: (({ configured, enabled }) => ({ configured, enabled }))(telegramNotify.status(db)),
             email: {
                 configured: Boolean(process.env.EMAIL_WEBHOOK_URL),
                 cc: process.env.BILLING_CC_EMAIL || ""
