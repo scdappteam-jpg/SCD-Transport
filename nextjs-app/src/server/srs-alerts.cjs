@@ -56,7 +56,7 @@ async function notify(db, createAlert, { message, severity = "warning", roles, h
     const alert = await createAlert(db, message, severity, { houseNumber });
     Object.assign(alert, { audience: roles, kind, title, ...(houseNumber ? { houseNumber } : {}), ...extra });
     await emailAlert(alert);
-    await telegram.send(alert);
+    await telegram.send(alert, telegram.effectiveEnv(db));
     return alert;
 }
 
