@@ -39,7 +39,7 @@ test('the admin web shows a device-change approval panel to the same roles the s
   const app = read('public/legacy/app.js');
   const server = read('src/server/attendance-device-auth.cjs');
   assert.match(html, /id="deviceChangePanel"[\s\S]*id="deviceChangeList"/);
-  assert.match(html, /app\.js\?v=[^"]*devicechange=20261206"/);
+  assert.match(html, /app\.js\?v=[^"]*devicechange=20261206[^"]*timesheet=20261207"/);
   const roles = (src: string, re: RegExp) => JSON.stringify([...(src.match(re)![1].matchAll(/['"]([A-Za-z_0-9]+)['"]/g))].map(m => m[1]).sort());
   assert.equal(roles(app, /DEVICE_CHANGE_APPROVER_ROLES = new Set\(\[([^\]]+)\]/), roles(server, /APPROVER_ROLES = new Set\(\[([^\]]+)\]/));
   assert.match(app, /api\("\/api\/attendance\/device-change\/requests", null, "GET"\)/);
