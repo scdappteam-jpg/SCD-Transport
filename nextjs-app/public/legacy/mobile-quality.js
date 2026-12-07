@@ -35,12 +35,41 @@
         const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval;
         const qaCurrent = Boolean(j.qaApproved && qa);
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
-            <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : ""} · ${esc(j.status || "")}</small>
-            <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว · rev ${esc(tag.revision)} · ${esc(tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
-            <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
+            <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : " · ยังไม่มี Master"} · ${esc(typeof jobStatusTh === "function" ? jobStatusTh(j.status) : j.status || "")}</small>
+            <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว · rev ${esc(tag.revision)} · ${esc(j.taggedByName || tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
+            <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(j.approvedByName || qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
+        renderPair();
         if (tag?.mode) byId("mqMode").value = tag.mode;
         if (tag?.stickerColor && !byId("mqColor").value) byId("mqColor").value = tag.stickerColor;
     }
+    // ---------- Pair scan (Master/Flight changed after QA) ----------
+    const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
+    function renderPair() {
+        const section = byId("mqPairSection");
+        if (!section) return;
+        const j = qualityJob;
+        section.hidden = !j || !PAIR_SCANNERS.includes(role()) || !(j.pairScanRequired || j.lastPairScan);
+        if (section.hidden) return;
+        const last = j.lastPairScan;
+        byId("mqPairInfo").innerHTML = j.pairScanRequired
+            ? `<b>ต้องสแกนคู่ก่อนปล่อยสินค้า</b><br>Master ล่าสุด ${esc(j.master || "-")} · Flight ${esc(j.flightNo || "-")}${last && !last.ok ? `<br>ครั้งล่าสุดไม่ตรง: บน ${esc(last.houseCode)} · ล่าง ${esc(last.masterCode)}` : ""}`
+            : `สแกนคู่ตรงแล้ว ${esc(time(last?.at))}`;
+        byId("mqPairBtn").disabled = !j.pairScanRequired;
+    }
+    async function submitPair() {
+        if (!qualityJob) throw new Error("ค้นหา House ก่อน");
+        const houseCode = byId("mqPairHouse").value.trim(), masterCode = byId("mqPairMaster").value.trim();
+        if (!houseCode || !masterCode) throw new Error("สแกนให้ครบทั้งบาร์โค้ดบน (House) และล่าง (Master)");
+        try {
+            await api("/api/qa/pair-scan", { houseNumber: qualityJob.houseNumber, houseCode, masterCode });
+        } finally {
+            await findQuality(qualityJob.houseNumber).catch(() => {});
+        }
+        byId("mqPairHouse").value = byId("mqPairMaster").value = "";
+        byId("mqPairMsg").textContent = "คู่บาร์โค้ดตรงกับแผนล่าสุด ปล่อยสินค้าได้";
+        toast(byId("mqPairMsg").textContent);
+    }
+
     async function findQuality(raw) {
         const house = houseOf(raw);
         if (!house) throw new Error("กรอกหรือสแกนเลข House ก่อน");
@@ -139,6 +168,9 @@
         byId("mqCameraBtn").addEventListener("click", () => scanWithCamera(code => { byId("mqHouse").value = code; byId("mqFindBtn").click(); }));
         act("mqTagBtn", () => submitQuality("tag"));
         act("mqQaBtn", () => submitQuality("scan"));
+        act("mqPairBtn", submitPair);
+        byId("mqPairHouseCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairHouse").value = code; }));
+        byId("mqPairMasterCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairMaster").value = code; }));
         act("mInspectBtn", saveInspection);
         act("mPieceLoadBtn", loadPieces);
         byId("mPieceUseBtn").addEventListener("click", () => { try { usePieceCounts(); } catch (e) { toast(e.message); } });

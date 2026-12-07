@@ -1234,6 +1234,17 @@ function applyDashboardFilterInputs(options = {}) {
     if (!options.silent) toast("อัปเดตตัวกรองแล้ว / Filters updated");
 }
 
+// The dashboard page is shared; only Admin/Executive should see it called
+// "Executive Dashboard".
+const DASHBOARD_TITLE_BY_ROLE = {
+    Billing: { breadcrumb: "ภาพรวม / Billing", title: "ภาพรวมงานวางบิล" },
+    CS: { breadcrumb: "ภาพรวม / CS", title: "ภาพรวมงาน CS" },
+    Team_Transport: { breadcrumb: "ภาพรวม / Transport", title: "ภาพรวมงานขนส่ง" },
+    WH3_TeamLeader: { breadcrumb: "ภาพรวม / WH3", title: "ภาพรวมงานคลัง WH3" },
+    WH_Staff: { breadcrumb: "ภาพรวม / WH3", title: "ภาพรวมงานคลัง WH3" },
+    Terminal: { breadcrumb: "ภาพรวม / Terminal", title: "ภาพรวมงาน Terminal" }
+};
+
 function setView(view) {
     if (!pageCopy[view]) return;
     // Do not rely on hidden navigation alone. Role-specific dashboard cards
@@ -1255,8 +1266,9 @@ function setView(view) {
     }
     $$("[data-view]").forEach(item => item.classList.toggle("active", item.dataset.view === view));
     $$(".page").forEach(page => page.classList.toggle("active", page.dataset.page === view));
-    $("#breadcrumb").textContent = pageCopy[view].breadcrumb;
-    $("#pageTitle").textContent = pageCopy[view].title;
+    const roleTitle = view === "dashboard" ? DASHBOARD_TITLE_BY_ROLE[currentWebUser()?.role || ""] : null;
+    $("#breadcrumb").textContent = roleTitle?.breadcrumb || pageCopy[view].breadcrumb;
+    $("#pageTitle").textContent = roleTitle?.title || pageCopy[view].title;
     applyLanguage();
     if (view === "operations-control") window.OperationsWorkspace?.open(currentWebUser()?.id);
     if (view === "warehouse") renderWarehouseMap();
@@ -1799,7 +1811,7 @@ function updateAdminStepSummaries() {
     set(1, [ value("adminHouse"), $("#adminCustomer")?.selectedOptions?.[0]?.textContent?.trim() ].filter(Boolean).join(" · "), "House และลูกค้า");
     set(2, [ rows.length > 1 ? `${rows.length} House` : "", value("adminPieceCount") ? `${value("adminPieceCount")} ชิ้น` : "" ].filter(Boolean).join(" · "), "จำนวนและรายการ House");
     set(3, [ value("adminDriverName"), value("adminVehiclePlate"), value("adminVehicleType") ].filter(Boolean).join(" · "), "วันรับ คนขับ ทะเบียน");
-    set(4, [ value("adminFlightNo"), value("adminFlightTime").replace("T", " ") ].filter(Boolean).join(" · "), "ตรวจแล้วเปิดใบงาน");
+    set(4, [ value("adminFlightNo"), value("adminMawb") ? "Master " + value("adminMawb") : "", value("adminFlightTime").replace("T", " ") ].filter(Boolean).join(" · "), "ตรวจแล้วเปิดใบงาน");
     for (let n = 1; n <= ADMIN_STEP_COUNT; n += 1) {
         const tab = $(`[data-admin-step-go="${n}"]`);
         if (tab) tab.classList.toggle("done", n < (state.adminStep || 1) && !adminStepProblem(n));
@@ -1845,6 +1857,7 @@ function adminCargoData() {
         vehiclePlate: $("#adminVehiclePlate").value,
         vehicleType: $("#adminVehicleType")?.value || "",
         flightNo: $("#adminFlightNo")?.value.trim() || "",
+        mawbNumber: $("#adminMawb")?.value.trim() || "",
         flightTime: $("#adminFlightTime")?.value || "",
         pieceCount: $("#adminPieceCount").value,
         packageType: $("#adminPackageType").value,
@@ -2207,6 +2220,7 @@ function fillAdminFormFromJob(job) {
     $("#adminDestination").value = job.destination || job.routeType || "WH3";
     $("#adminStickerColor").value = job.stickerColor || "";
     $("#adminFlightNo").value = job.flightNo || "";
+    if ($("#adminMawb")) $("#adminMawb").value = job.mawbNumber || "";
     window.setTimeout(renderAdminAirlineRule, 0);
     $("#adminFlightTime").value = toDateTimeInput(job.flightTime);
     $("#adminProductType").value = job.productType || "General";
@@ -2732,7 +2746,9 @@ function renderRoleHome() {
         box.innerHTML = "";
         return;
     }
-    const jobs = dashboardFilteredJobs();
+    // Billing works a backlog: ready-to-bill jobs count regardless of the
+    // dashboard date range (planned dates can be in the future).
+    const jobs = user.role === "Billing" ? operationalJobs() : dashboardFilteredJobs();
     const today = dateInputValue();
     const isToday = j => j.pickupDate === today || String(j.flightTime || "").slice(0, 10) === today;
     const C = fn => jobs.filter(fn).length;
@@ -2884,7 +2900,7 @@ function renderRoleHome() {
           <button type="button" role="menuitem" class="rh-danger" onclick="this.closest('details').open=false;adminResetAllJobs()"><b>ล้างงานทั้งหมด</b><small>ลบใบงานทุกใบเพื่อเริ่มใหม่</small></button>
         </div>
       </details>` : "");
-    box.innerHTML = `\n    <section class="role-home card">\n      <div class="rh-head">\n        <div>\n          <strong>สวัสดี ${safeHtml(user.name || "")}</strong>\n          <span>${safeHtml(ROLE_LABEL_TH[role] || role)} · สิ่งที่ต้องโฟกัสตอนนี้ · เฉพาะช่วงวันที่เลือก</span>\n        </div>\n        ${actionButtons ? `<div class="rh-actions">${actionButtons}</div>` : ""}\n      </div>\n      <div class="rh-cards">\n        ${cards.map(c => `\n          <button type="button" class="rh-card ${c.c}" onclick="setView('${c.v}')">\n            <strong>${c.n}</strong><span>${c.t}</span>\n          </button>`).join("")}\n      </div>\n      ${role === "Admin" || role === "Executive" || role === "WH3_TeamLeader" || role === "Team_Transport" ? `<div class="rh-staff-strip" id="rhStaffStrip"></div>` : ""}\n      ${riskJobs.length && (role === "Admin" || role === "Executive" || role === "Terminal") ? `\n        <div class="rh-risk">\n          <span class="rh-risk-title">ต้องจัดการด่วน</span>\n          ${riskJobs.map(j => `\n            <button type="button" class="rh-risk-item" onclick="setView('orders')">\n              <b>${safeHtml(j.houseNumber)}</b>\n              <span>${safeHtml(j.customerName || "-")}</span>\n              <em>${j.redFlag ? "เสี่ยงตกไฟลท์ &lt;4 ชม." : statusLabelTh(j.status)}</em>\n            </button>`).join("")}\n        </div>` : ""}\n    </section>`;
+    box.innerHTML = `\n    <section class="role-home card">\n      <div class="rh-head">\n        <div>\n          <strong>สวัสดี ${safeHtml(user.name || "")}</strong>\n          <span>${safeHtml(ROLE_LABEL_TH[role] || role)} · สิ่งที่ต้องโฟกัสตอนนี้ · ${role === "Billing" ? "นับทุกงานที่ค้างวางบิล ไม่จำกัดวันที่" : "เฉพาะช่วงวันที่เลือก"}</span>\n        </div>\n        ${actionButtons ? `<div class="rh-actions">${actionButtons}</div>` : ""}\n      </div>\n      <div class="rh-cards">\n        ${cards.map(c => `\n          <button type="button" class="rh-card ${c.c}" onclick="setView('${c.v}')">\n            <strong>${c.n}</strong><span>${c.t}</span>\n          </button>`).join("")}\n      </div>\n      ${role === "Admin" || role === "Executive" || role === "WH3_TeamLeader" || role === "Team_Transport" ? `<div class="rh-staff-strip" id="rhStaffStrip"></div>` : ""}\n      ${riskJobs.length && (role === "Admin" || role === "Executive" || role === "Terminal") ? `\n        <div class="rh-risk">\n          <span class="rh-risk-title">ต้องจัดการด่วน</span>\n          ${riskJobs.map(j => `\n            <button type="button" class="rh-risk-item" onclick="setView('orders')">\n              <b>${safeHtml(j.houseNumber)}</b>\n              <span>${safeHtml(j.customerName || "-")}</span>\n              <em>${j.redFlag ? "เสี่ยงตกไฟลท์ &lt;4 ชม." : statusLabelTh(j.status)}</em>\n            </button>`).join("")}\n        </div>` : ""}\n    </section>`;
     if (window.lucide?.createIcons) window.lucide.createIcons();
     loadRoleHomeAttendance();
 }
@@ -7478,6 +7494,7 @@ function adminPayloadFromCurrentForm() {
             destination: $("#adminDestination").value,
             stickerColor: $("#adminStickerColor").value.trim(),
             flightNo: $("#adminFlightNo").value.trim(),
+            mawbNumber: $("#adminMawb")?.value.trim() || "",
             flightTime: datetimeLocalToIso($("#adminFlightTime").value),
             productType: $("#adminProductType").value,
             routeType: $("#adminRouteType").value,
@@ -9503,8 +9520,7 @@ function buildBillingBatchGroups() {
 
 function renderBillingBatchBuilder() {
     if (!$("#billingBatchGroupList")) return;
-    if (!$("#batchDateFrom").value) $("#batchDateFrom").value = state.filters.dateFrom;
-    if (!$("#batchDateTo").value) $("#batchDateTo").value = state.filters.dateTo;
+    // Leave the batch dates empty (= all ready jobs) so future-dated work is not hidden.
     state.billingBatchGroups = buildBillingBatchGroups();
     if (!state.billingBatchGroups.some(group => group.id === state.selectedBillingBatchId)) state.selectedBillingBatchId = "";
     $("#billingBatchCount").textContent = `${state.billingBatchGroups.length} ${localizeText("กลุ่ม / groups")}`;
@@ -9648,8 +9664,8 @@ function renderBillingContext(preserveCustomerInputs = false) {
     const customer = billingCustomerForJob(job);
     if ($("#billingCustomerName") && !preserveCustomerInputs) {
         $("#billingCustomerName").value = customer.name || job?.customerName || "";
-        $("#billingCustomerEmail").value = customer.billingEmail || "";
-        $("#billingCustomerPhone").value = customer.phone || "";
+        $("#billingCustomerEmail").value = customer.billingEmail || customer.email || job?.customerEmail || "";
+        $("#billingCustomerPhone").value = customer.phone || job?.pickupPhone || job?.tel || "";
         $("#billingCustomerTaxId").value = customer.taxId || "";
         $("#billingCustomerCreditTerm").value = customer.creditTerm ?? "";
         $("#billingCustomerAddress").value = customer.address || "";
@@ -10463,22 +10479,8 @@ function renderPairScan(job) {
     box.innerHTML = `<div class="ship-doc-head"><h3>ต้องสแกนคู่บาร์โค้ด</h3><span class="ship-doc-pill doing">ห้ามปล่อยสินค้า</span></div>
       <small>Master หรือ Flight เปลี่ยนหลังตรวจ QA · Master ล่าสุด ${safeHtml(job.mawbNumber || job.masterNumber || "-")} · Flight ${safeHtml(job.flightNo || "-")}</small>
       ${lastFail && !lastFail.ok ? `<p class="ei-row-note">สแกนครั้งล่าสุดไม่ตรง: บน ${safeHtml(lastFail.houseCode)} · ล่าง ${safeHtml(lastFail.masterCode)}</p>` : ""}
-      ${canScan ? `<form class="pair-scan-form lithium-form" data-house="${safeHtml(job.houseNumber)}">
-        <label>บาร์โค้ดบน (House)<input name="houseCode" autocomplete="off" required></label>
-        <label>บาร์โค้ดล่าง (Master)<input name="masterCode" autocomplete="off" required></label>
-        <div class="ship-doc-actions"><button type="submit" class="primary-button">ตรวจคู่บาร์โค้ด</button></div>
-      </form>` : `<small>ให้ QA หรือ Check House สแกนที่หน้านี้</small>`}`;
+      <small>${canScan ? "เปิดแอปมือถือ แท็บ แท็ก/QA ค้นหา House นี้ แล้วสแกนบาร์โค้ดบน (House) และล่าง (Master)" : "ให้ QA หรือ Check House สแกนคู่บาร์โค้ดในแอปมือถือ แท็บ แท็ก/QA"}</small>`;
 }
-document.addEventListener("submit", event => {
-    const form = event.target.closest?.(".pair-scan-form");
-    if (!form) return;
-    event.preventDefault();
-    runAction(event.submitter, async () => {
-        await api("/api/qa/pair-scan", { houseNumber: form.dataset.house, houseCode: form.querySelector('input[name="houseCode"]').value.trim(), masterCode: form.querySelector('input[name="masterCode"]').value.trim() });
-        toast("คู่บาร์โค้ดตรงกับแผนล่าสุด ปล่อยสินค้าได้");
-        await refresh();
-    });
-});
 
 // Lithium release (SRS 4.3.2): document attached + Console Office scan.
 function renderLithiumCard(job) {
@@ -11841,7 +11843,7 @@ function bindEvents() {
         $("#" + id)?.addEventListener("input", renderAdminAirlineRule);
         $("#" + id)?.addEventListener("change", renderAdminAirlineRule);
     }
-    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
+    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminMawb", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
         $(`#${id}`).addEventListener("input", () => {
             if (id === "adminPickupDate") applyAdminPickupDateToRows();
             updateAdminBatchSummary();
@@ -13463,7 +13465,7 @@ function _renderCsHistoryTable(listEl) {
     const rows = _csApplyFilters(_csHistoryData, _csConfirmDate);
     const summary = document.getElementById("csQueueSummary");
     if (summary) summary.textContent = `ประวัติการยืนยัน ${rows.length}${rows.length !== _csHistoryData.length ? " / " + _csHistoryData.length : ""} รายการ (ล่าสุด 500)`;
-    listEl.innerHTML = !rows.length ? `<div class="empty-state" style="margin-top:40px"><p>ไม่พบประวัติการยืนยัน</p></div>` : `\n    <div class="cs-history-wrap">\n      <table class="cs-history-table">\n        <thead><tr>\n          <th>ยืนยันเมื่อ</th><th>Onhand / Master / House</th><th>บริษัท</th><th>Invoice</th><th>ผู้ยืนยัน</th><th>ผู้ติดต่อ</th><th>สถานะงาน</th>\n        </tr></thead>\n        <tbody>\n          ${rows.map(j => `\n            <tr>\n              <td>${safeHtml(j.timeLabel || "-")}</td>\n              <td>${jobReferenceFieldsHtml(j)}</td>\n              <td>${safeHtml(j.customerName || "-")}</td>\n              <td>${safeHtml(j.csInvoiceNo || "-")}</td>\n              <td>${safeHtml(j.csConfirmedBy || "-")}</td>\n              <td>${safeHtml(j.csContactName || "-")}</td>\n              <td><span class="pill ${statusClass(j.status)}" title="${safeHtml(j.status || "")}">${statusLabelTh(j.status)}</span></td>\n            </tr>`).join("")}\n        </tbody>\n      </table>\n    </div>`;
+    listEl.innerHTML = !rows.length ? `<div class="empty-state" style="margin-top:40px"><p>ไม่พบประวัติการยืนยัน</p></div>` : `\n    <div class="cs-history-wrap">\n      <table class="cs-history-table">\n        <thead><tr>\n          <th>ยืนยันเมื่อ</th><th>Onhand / Master / House</th><th>บริษัท</th><th>Invoice สินค้า (ของลูกค้า)</th><th>ผู้ยืนยัน</th><th>ผู้ติดต่อ</th><th>สถานะงาน</th>\n        </tr></thead>\n        <tbody>\n          ${rows.map(j => `\n            <tr>\n              <td>${safeHtml(j.timeLabel || "-")}</td>\n              <td>${jobReferenceFieldsHtml(j)}</td>\n              <td>${safeHtml(j.customerName || "-")}</td>\n              <td>${safeHtml(j.csInvoiceNo || "-")}</td>\n              <td>${safeHtml(j.csConfirmedBy || "-")}</td>\n              <td>${safeHtml(j.csContactName || "-")}</td>\n              <td><span class="pill ${statusClass(j.status)}" title="${safeHtml(j.status || "")}">${statusLabelTh(j.status)}</span></td>\n            </tr>`).join("")}\n        </tbody>\n      </table>\n    </div>`;
 }
 
 function onCsJobCheck() {

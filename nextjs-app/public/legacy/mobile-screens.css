@@ -278,3 +278,7 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mhr-absence{display:flex;flex-direction:column;gap:6px;border:1px solid #f3c4c4;background:#fff6f6}
 .mhr-absence b{color:#b42318}
 .mhr-absence span{font-size:13px;color:#475569}
+
+/* Failed action: warning mark instead of the success tick. */
+.mobile-action-icon.is-error { color: #fff; background: #b42318; }
+.role-wait-note { display: block; margin: 4px 0 8px; color: #5b6472; font-size: 14px; line-height: 1.5; }

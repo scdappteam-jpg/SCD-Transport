@@ -24,7 +24,7 @@
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
-    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence">
+    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207">
   </head>
   <body class="mobile-locked">
     <header class="mobile-header">
@@ -480,33 +480,33 @@
         <button id="changeOutboundHouseBtn" type="button" class="soft outbound-workflow-detail" hidden>สแกน House งานอื่น</button>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
-          <h3>1. Location & Find Goods</h3>
+          <h3>1. หาตำแหน่งและยืนยันสินค้า / Location & Find Goods</h3>
           <div class="step-tracker" data-step-key="outbound_locate" data-step-name="Location & Find Goods"></div>
           <div id="outboundLocationInfo" class="soft-note"></div>
-          <label>Scan ป้ายสินค้า / Scan House label</label>
+          <label for="outboundFoundScan">สแกนป้าย House ที่ตัวสินค้า / Scan House label</label>
           <input id="outboundFoundScan" autocomplete="off" placeholder="ยิงบาร์โค้ด House ที่ตัวสินค้า">
           <button id="locateGoodsBtn" type="button">เจอสินค้าแล้ว / Confirm found</button>
         </section>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
-          <h3>2. Picking & EI Approval</h3>
+          <h3>2. เบิกสินค้าและ EI อนุมัติ / Picking & EI Approval</h3>
           <div class="step-tracker" data-step-key="outbound_picking" data-step-name="Picking & EI Approval"></div>
-          <label>Outbound documents</label>
+          <label for="outboundDocs">รูปเอกสารขาออก / Outbound documents</label>
           <input id="outboundDocs" type="file" accept="image/*,application/pdf" capture="environment" multiple="multiple">
-          <label>Cargo Transfer / Permit note</label>
-          <textarea id="cargoTransferNote" rows="3" placeholder="Cargo Transfer, Permit, Lithium document"></textarea>
+          <label for="cargoTransferNote">หมายเหตุ Cargo Transfer และ Permit / Cargo Transfer & Permit note</label>
+          <textarea id="cargoTransferNote" rows="3" placeholder="เช่น Cargo Transfer, Permit, เอกสาร Lithium"></textarea>
           <div class="button-row two">
-            <button id="pickingBtn" type="button">เบิกสินค้า / Pick</button>
-            <button id="eiApproveBtn" type="button" class="soft">EI Approve</button>
+            <button id="pickingBtn" type="button">ยืนยันเบิกสินค้า / Pick</button>
+            <button id="eiApproveBtn" type="button" class="soft">EI อนุมัติ / EI Approve</button>
           </div>
-          <label>รูปเอกสาร EI เซ็น / EI signed proof</label>
+          <label for="eiProofImage">รูปเอกสารที่ EI เซ็น / EI signed proof</label>
           <input id="eiProofImage" type="file" accept="image/*,application/pdf" capture="environment">
         </section>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
-          <h3>3. AOT Queue & Delivery</h3>
+          <h3>3. จองคิว AOT และนำส่ง / AOT Queue & Delivery</h3>
           <div class="step-tracker" data-step-key="outbound_delivery" data-step-name="AOT Queue & Delivery"></div>
-          <label>ปลายทาง Terminal / Terminal Destination</label>
+          <label for="terminalDestination">ปลายทาง Terminal / Terminal Destination</label>
           <select id="terminalDestination">
             <option value="TG">TG (Thai Airways Terminal)</option>
             <option value="TGINT">TG Inter (TG International Terminal)</option>
@@ -519,54 +519,52 @@
           <input id="aotVehicleType" autocomplete="off" placeholder="ชนิดรถ">
           <div class="terminal-profile-note" id="terminalProfileNote"></div>
           <div class="wh3-dispatch-card">
-            <strong>WH3 original document checklist</strong>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="outbound_weighing_slip"> Outbound weighing slip issued by WH3</label>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="security_original"> Security original</label>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="airline_specific"> Airline document matches airline / destination branch</label>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="permit"> Permit checked before leaving WH3</label>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="manifest_review"> Manifest / House count checked before loading</label>
-            <label class="tgint-only-check"><input class="wh3-dispatch-check" type="checkbox" value="tginter_document_tracking"> TG Inter document tracking confirmed</label>
-            <label><input class="wh3-dispatch-check" type="checkbox" value="lithium_document"> Lithium / special cargo document (if required)</label>
-            <label class="bfs-only-check"><input class="wh3-dispatch-check" type="checkbox" value="bfs_grouping_checked"> BFS grouping checked for same product / multiple vehicles</label>
-            <textarea id="wh3DispatchNote" rows="2" placeholder="Document note / Line or email reference"></textarea>
+            <strong>เช็กเอกสารตัวจริงก่อนออก WH3 / WH3 original document checklist</strong>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="outbound_weighing_slip"> ใบชั่งน้ำหนักขาออกที่ WH3 ออกให้ / Outbound weighing slip issued by WH3</label>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="security_original"> ใบ Security ตัวจริง / Security original</label>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="airline_specific"> เอกสาร Airline ตรงกับสายการบินและสาขาปลายทาง / Airline document matches airline & destination</label>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="permit"> ตรวจ Permit ก่อนออกจาก WH3 / Permit checked before leaving WH3</label>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="manifest_review"> ตรวจ Manifest และจำนวน House ก่อนโหลด / Manifest & House count checked</label>
+            <label class="tgint-only-check"><input class="wh3-dispatch-check" type="checkbox" value="tginter_document_tracking"> ยืนยันการติดตามเอกสาร TG Inter / TG Inter document tracking confirmed</label>
+            <label><input class="wh3-dispatch-check" type="checkbox" value="lithium_document"> เอกสาร Lithium หรือสินค้าพิเศษ (ถ้ามี) / Lithium or special cargo document</label>
+            <label class="bfs-only-check"><input class="wh3-dispatch-check" type="checkbox" value="bfs_grouping_checked"> ตรวจการรวมกลุ่ม BFS (สินค้าเดียวกัน หลายคัน) / BFS grouping checked</label>
+            <textarea id="wh3DispatchNote" rows="2" placeholder="หมายเหตุเอกสาร หรืออ้างอิง Line/อีเมล"></textarea>
             <input id="wh3DispatchEvidence" type="file" accept="image/*,application/pdf" capture="environment" multiple="multiple">
-            <button id="wh3DispatchCheckBtn" type="button" class="soft">Confirm WH3 documents</button>
+            <button id="wh3DispatchCheckBtn" type="button" class="soft">ยืนยันเอกสาร WH3 ครบ / Confirm WH3 documents</button>
           </div>
           <a id="mobileAotQueueLink" class="aot-queue-open" target="_blank" rel="noopener" hidden>เปิดระบบจองคิว AOT (EZ Queue) ↗</a>
           <div class="button-row two">
             <button id="aotBookingBtn" type="button">จองคิวรถ / Book</button>
             <button id="aotApproveBtn" type="button" class="soft">อนุมัติคิว / Approve</button>
           </div>
-          <label>รูปก่อนปิดท้ายรถ / Pre-load photo</label>
+          <label for="preLoadPhoto">รูปก่อนปิดท้ายรถ / Pre-load photo</label>
           <input id="preLoadPhoto" type="file" accept="image/*" capture="environment">
           <button id="wh3LoadStartBtn" type="button" class="soft">เริ่มโหลดที่ WH3</button>
-          <button id="loadBayBtn" type="button">โหลดเสร็จ / ออก WH3</button>
+          <button id="loadBayBtn" type="button">โหลดเสร็จ ออกจาก WH3 / Loaded, leave WH3</button>
           <button id="terminalQueueReceivedBtn" type="button" class="soft">ได้รับคิว Terminal แล้ว</button>
           <small>กดเริ่มโหลดและออก WH3 ตามเวลาจริงเพื่อวัด KPI; รับคิวจริงแยกจากจอง/อนุมัติ AOT</small>
-          <button id="terminalArrivalBtn" type="button" class="soft">ส่งถึง Terminal / Arrived</button>
+          <button id="terminalArrivalBtn" type="button" class="soft">ถึง Terminal แล้ว / Arrived</button>
         </section>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
-          <h3>4. Terminal Check, Weight & X-Ray</h3>
+          <h3>4. ตรวจเอกสาร Terminal ชั่ง/วัด และ X-Ray / Terminal Check, Weight & X-Ray</h3>
           <div class="step-tracker" data-step-key="outbound_terminal" data-step-name="Terminal Check, Weight & X-Ray"></div>
-          <p class="step-note" style="font-weight:600">Checklist เอกสาร Check House (Module 3 Step 8)</p>
+          <p class="step-note" style="font-weight:600">เช็กเอกสาร Check House / Check House documents</p>
           <label><input class="terminal-doc-check" type="checkbox" value="permit"> Permit / ใบกำกับ</label>
           <label><input class="terminal-doc-check" type="checkbox" value="cargo_transfer"> Cargo Transfer Form</label>
           <label><input class="terminal-doc-check" type="checkbox" value="weigh_slip"> ใบขอชั่งน้ำหนัก</label>
           <label><input class="terminal-doc-check" type="checkbox" value="airline"> ใบ Airline</label>
           <label><input class="terminal-doc-check" type="checkbox" value="security"> ใบ Security</label>
-          <label><input class="terminal-doc-check" type="checkbox" value="lithium_doc"> เอกสาร Lithium (ถ้ามี / if applicable)</label>
+          <label><input class="terminal-doc-check" type="checkbox" value="lithium_doc"> เอกสาร Lithium (ถ้ามี) / Lithium document (if any)</label>
           <label id="lithiumDocLabel">อัปโหลดเอกสาร Terminal / Permit / Lithium</label>
           <input id="lithiumDoc" type="file" accept="image/*,application/pdf" capture="environment">
           <button id="validateDocBtn" type="button">ตรวจเอกสาร Terminal</button>
-          <div class="button-row two terminal-workflow-actions">
-            <button id="terminalUnloadStartBtn" type="button" class="soft">เริ่มลงสินค้า / เริ่มชั่ง</button>
-            <button id="terminalUnloadDoneBtn" type="button" class="soft">ลงสินค้าเสร็จ / บันทึกผลชั่ง</button>
-          </div>
-          <label>Weight / Dimension</label>
-          <input id="terminalWeight" inputmode="decimal" placeholder="น้ำหนัก เช่น 25.5 kg">
-          <input id="terminalDimension" autocomplete="off" placeholder="Dimension เช่น 120 x 120 x 80">
-          <button id="weightDimensionBtn" type="button" class="primary-command">บันทึกน้ำหนักและขนาด</button>
+          <button id="terminalUnloadStartBtn" type="button" class="soft">เริ่มลงสินค้าและเริ่มชั่ง / Start unloading</button>
+          <label for="terminalWeight">น้ำหนัก (kg) / Weight (kg)</label>
+          <input id="terminalWeight" inputmode="decimal" placeholder="เช่น 25.5">
+          <label for="terminalDimension">ขนาด กว้าง x ยาว x สูง (cm) / Dimension (cm)</label>
+          <input id="terminalDimension" autocomplete="off" placeholder="เช่น 120 x 120 x 80">
+          <button id="weightDimensionBtn" type="button" class="primary-command">ลงสินค้าเสร็จ บันทึกน้ำหนักและขนาด / Save weight & dimension</button>
           <div class="mobile-substep-title"><strong>ผลการตรวจ X-Ray</strong><span>เลือกผลหลังบันทึกน้ำหนักและขนาด</span></div>
           <div class="button-row">
             <button id="xrayPassedBtn" type="button">X-Ray ผ่าน</button>
@@ -576,7 +574,7 @@
         </section>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
-          <h3>5. Loading Detail & Close</h3>
+          <h3>5. Loading Detail และปิดงาน / Loading Detail & Close</h3>
           <div class="step-tracker" data-step-key="outbound_close" data-step-name="Loading Detail & Close"></div>
           <p class="step-note">จัดทำ Loading Detail <strong>2 ใบ</strong> · ถ่ายรูป Pallet/Tray/Lot ก่อนอัปโหลด</p>
           <label>Tray / Pallet / Lot Number</label>
@@ -588,7 +586,8 @@
           <label>Loading Detail ใบที่ 2 (ส่งลูกค้า / EI)</label>
           <input id="loadingImage2" type="file" accept="image/*,application/pdf" capture="environment">
           <button id="packingBtn" type="button" class="soft">Packing / Consolidation</button>
-          <button id="loadingBtn" type="button">Close Complete · โหลดเสร็จ</button>
+          <p id="closeBlockNote" class="soft-note warning" role="status" hidden></p>
+          <button id="loadingBtn" type="button">ปิดงาน โหลดเสร็จ / Close Complete</button>
         </section>
 
         <section class="inbound-step return-process outbound-workflow-detail" hidden>
@@ -684,6 +683,23 @@
             <button id="mqQaBtn" type="button">QA สแกนตรวจ</button>
           </div>
           <p id="mqMsg" class="m-msg" role="status"></p>
+        </section>
+        <section class="inbound-step" id="mqPairSection" hidden>
+          <h3>3. สแกนคู่บาร์โค้ด House + Master</h3>
+          <p class="step-note">ใช้เมื่อ Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนให้ตรงก่อนปล่อยสินค้า</p>
+          <div id="mqPairInfo" class="soft-note" role="status"></div>
+          <label for="mqPairHouse">บาร์โค้ดบน (House)</label>
+          <div class="button-row two">
+            <input id="mqPairHouse" autocomplete="off" placeholder="ยิงหรือพิมพ์เลข House">
+            <button id="mqPairHouseCam" type="button" class="soft">สแกนด้วยกล้อง</button>
+          </div>
+          <label for="mqPairMaster">บาร์โค้ดล่าง (Master)</label>
+          <div class="button-row two">
+            <input id="mqPairMaster" autocomplete="off" placeholder="ยิงหรือพิมพ์เลข Master">
+            <button id="mqPairMasterCam" type="button" class="soft">สแกนด้วยกล้อง</button>
+          </div>
+          <button id="mqPairBtn" type="button" class="primary-command">ตรวจคู่บาร์โค้ด</button>
+          <p id="mqPairMsg" class="m-msg" role="status"></p>
         </section>
       </section>
 
@@ -985,9 +1001,9 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207"></script>
   <script src="driver-wizard.js?v=20261207-nosign"></script>
-  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204"></script>
+  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207"></script>
   </body>
 </html>
 
