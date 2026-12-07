@@ -133,3 +133,53 @@ test('alerts use the saved settings; the API and page are wired for Admin only',
   assert.match(app,/card\.hidden = currentWebUser\(\)\?\.role !== "Admin"/);
   assert.match(app,/token\.value = ""/);
 });
+
+test('every alert kind sent by the server belongs to an alert group',()=>{
+  const sources=['legacy-api.cjs','srs-alerts.cjs','import-watch.cjs','consol-plan.cjs'].map(f=>readFileSync(new URL('../src/server/'+f,import.meta.url),'utf8')).join('\n');
+  const kinds=[...new Set([...sources.matchAll(/kind: ?["']((?:EI|WH|XRay|PairScan|Permit|TruckLink|Customs|Import|ConsolPlan)-[A-Za-z0-9]+)["']/g)].map(m=>m[1]))];
+  assert.equal(kinds.length,21,`found ${kinds.length} kinds`);
+  for(const kind of kinds) assert.notEqual(telegram.categoryOf(kind),'',`${kind} has no group`);
+  assert.equal(telegram.categoryOf(''),'');
+});
+
+test('a switched-off group is not sent; other groups and test messages still are',async()=>{
+  const db:any={};const tg=fakeTelegram();
+  await telegram.save(db,{actor:admin,botToken:TOKEN,chatId:'-5544590298',at:AT},tg.impl);
+  let settings=telegram.saveCategories(db,{actor:admin,enabled:{import:false,consol:false},at:AT});
+  assert.deepEqual(settings.categories.filter((c:any)=>!c.enabled).map((c:any)=>c.key),['import','consol']);
+  tg.calls.length=0;
+  const env=telegram.effectiveEnv(db,{});
+  assert.equal(await telegram.send({kind:'Import-NewJobs',message:'x'},env,tg.impl),'MutedCategory');
+  assert.equal(await telegram.send({kind:'ConsolPlan-Loaded',message:'x'},env,tg.impl),'MutedCategory');
+  assert.equal(tg.calls.length,0);
+  assert.equal(await telegram.send({kind:'WH-Hold',message:'x'},env,tg.impl),'Sent');
+  assert.equal((await telegram.sendTest(db,{actor:admin,at:AT},{},tg.impl)).ok,true);
+  // Only the named group changes; the other stays off.
+  settings=telegram.saveCategories(db,{actor:admin,enabled:{import:true},at:AT});
+  assert.deepEqual(db.integrations.telegramAlerts.muted,['consol']);
+  assert.equal(db.hr.auditLogs.at(-1).action,'TelegramAlertGroupsChanged');
+  assert.deepEqual(db.hr.auditLogs.at(-1).detail,{from:['import','consol'],to:['consol']});
+});
+
+test('switches also work when the token comes from the server env, and survive clearing saved settings',async()=>{
+  const db:any={};const tg=fakeTelegram();
+  const env={TELEGRAM_BOT_TOKEN:TOKEN,TELEGRAM_CHAT_ID:'-5544590298'};
+  telegram.saveCategories(db,{actor:admin,enabled:{transport:false},at:AT},env);
+  assert.equal(await telegram.send({kind:'EI-Step1',message:'x'},telegram.effectiveEnv(db,env),tg.impl),'MutedCategory');
+  assert.equal(telegram.status(db,env).categories.find((c:any)=>c.key==='transport').enabled,false);
+  await telegram.save(db,{actor:admin,botToken:TOKEN,chatId:'-5544590298',at:AT},tg.impl);
+  telegram.clear(db,{actor:admin,at:AT},env);
+  assert.equal(await telegram.send({kind:'EI-Step1',message:'x'},telegram.effectiveEnv(db,env),tg.impl),'MutedCategory');
+});
+
+test('group switches: Admin only, known groups, true/false values',()=>{
+  const db:any={};
+  assert.throws(()=>telegram.saveCategories(db,{actor:hr,enabled:{import:false},at:AT}),(e:any)=>e.statusCode===403);
+  assert.throws(()=>telegram.saveCategories(db,{actor:admin,enabled:{payroll:false},at:AT}),(e:any)=>e.code==='TELEGRAM_CATEGORY_UNKNOWN');
+  assert.throws(()=>telegram.saveCategories(db,{actor:admin,enabled:{import:'off'},at:AT}),(e:any)=>e.code==='TELEGRAM_CATEGORY_VALUE');
+  assert.throws(()=>telegram.saveCategories(db,{actor:admin,enabled:null,at:AT}),(e:any)=>e.code==='TELEGRAM_CATEGORIES_REQUIRED');
+  assert.equal(db.integrations,undefined);
+  assert.match(api,/pathname === "\/api\/admin\/telegram\/categories"/);
+  assert.match(html,/id="telegramGroupList"/);
+  assert.match(app,/\/api\/admin\/telegram\/categories/);
+});

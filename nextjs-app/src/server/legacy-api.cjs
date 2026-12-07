@@ -4199,7 +4199,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 200, { ok: true, mode });
         } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
-    if (pathname === "/api/admin/telegram" || pathname === "/api/admin/telegram/test" || pathname === "/api/admin/telegram/clear") {
+    if (pathname === "/api/admin/telegram" || pathname === "/api/admin/telegram/test" || pathname === "/api/admin/telegram/clear" || pathname === "/api/admin/telegram/categories") {
         // Telegram alert settings (Admin). The bot token is stored server-side and never sent back.
         try {
             const actor = sessionUser(db, req);
@@ -4213,6 +4213,7 @@ async function handleApi(req, res, pathname) {
             let result;
             if (pathname === "/api/admin/telegram") result = { ok: true, settings: await telegramNotify.save(db, { actor, botToken: payload.botToken, chatId: payload.chatId, whChatId: payload.whChatId, enabled: payload.enabled, at: nowIso() }) };
             else if (pathname === "/api/admin/telegram/clear") result = { ok: true, settings: telegramNotify.clear(db, { actor, at: nowIso() }) };
+            else if (pathname === "/api/admin/telegram/categories") result = { ok: true, settings: telegramNotify.saveCategories(db, { actor, enabled: payload.enabled, at: nowIso() }) };
             else result = await telegramNotify.sendTest(db, { actor, at: nowIso() });
             writeDb(db);
             if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }

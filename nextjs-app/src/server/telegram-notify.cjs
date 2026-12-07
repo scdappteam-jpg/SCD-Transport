@@ -23,10 +23,29 @@ function text(alert) {
     return `${head}\n${alert.telegramText || alert.message}`.slice(0, 4000);
 }
 
+// Alert groups an Admin can switch on or off for Telegram. Alerts of another
+// kind (and test messages, which have no kind) are always sent.
+const CATEGORIES = [
+    { key: "transport", label: "รถและการขนส่ง", kinds: ["EI-Step1", "EI-Airport", "EI-Step2", "TruckLink-Arrived", "EI-Terminal"] },
+    { key: "documents", label: "เอกสารและ Shipping / EI", kinds: ["EI-DocsComplete", "Permit-Rejected", "Customs-Return"] },
+    { key: "warehouse", label: "คลังสินค้า", kinds: ["WH-PickList", "WH-Hold", "XRay-Rescan", "PairScan-Mismatch"] },
+    { key: "import", label: "ไฟล์แผนงานจากอีเมล", prefix: "Import-" },
+    { key: "consol", label: "แผน Consol", prefix: "ConsolPlan-" }
+];
+
+function categoryOf(kind) {
+    const value = String(kind || "");
+    if (!value) return "";
+    const found = CATEGORIES.find(c => (c.kinds || []).includes(value) || (c.prefix && value.startsWith(c.prefix)));
+    return found ? found.key : "";
+}
+
 async function send(alert, env = process.env, fetchImpl = fetch) {
     const token = env.TELEGRAM_BOT_TOKEN;
     const ids = chatIds(alert, env);
     if (env.TELEGRAM_PAUSED === "1") { alert.telegramStatus = "Paused"; return alert.telegramStatus; }
+    const category = categoryOf(alert.kind);
+    if (category && String(env.TELEGRAM_MUTED_CATEGORIES || "").split(",").includes(category)) { alert.telegramStatus = "MutedCategory"; return alert.telegramStatus; }
     if (!token || !ids.length) { alert.telegramStatus = "NotConfigured"; return alert.telegramStatus; }
     if (alert.simulation) { alert.telegramStatus = "SuppressedSimulation"; return alert.telegramStatus; }
     const results = [];
@@ -63,10 +82,22 @@ function saved(db) {
 }
 
 // Environment for send(): saved Admin settings win over the server env.
+function mutedCategories(db) {
+    const keys = new Set(CATEGORIES.map(c => c.key));
+    return (Array.isArray(db?.integrations?.telegramAlerts?.muted) ? db.integrations.telegramAlerts.muted : []).filter(key => keys.has(key));
+}
+
 function effectiveEnv(db, env = process.env) {
     const value = saved(db);
-    if (!value) return env;
-    return { ...env, TELEGRAM_BOT_TOKEN: value.botToken, TELEGRAM_CHAT_ID: value.chatId, TELEGRAM_WH_CHAT_ID: value.whChatId || "", TELEGRAM_PAUSED: value.enabled === false ? "1" : "" };
+    const muted = mutedCategories(db);
+    const base = muted.length ? { ...env, TELEGRAM_MUTED_CATEGORIES: muted.join(",") } : env;
+    if (!value) return base;
+    return { ...base, TELEGRAM_BOT_TOKEN: value.botToken, TELEGRAM_CHAT_ID: value.chatId, TELEGRAM_WH_CHAT_ID: value.whChatId || "", TELEGRAM_PAUSED: value.enabled === false ? "1" : "" };
+}
+
+function categoryStatus(db) {
+    const muted = new Set(mutedCategories(db));
+    return CATEGORIES.map(c => ({ key: c.key, label: c.label, enabled: !muted.has(c.key) }));
 }
 
 function requireAdmin(actor) {
@@ -81,10 +112,11 @@ function status(db, env = process.env) {
         source: "admin", configured: true, enabled: value.enabled !== false,
         botUsername: value.botUsername || "", chatId: value.chatId, chatTitle: value.chatTitle || "",
         whChatId: value.whChatId || "", whChatTitle: value.whChatTitle || "",
-        updatedAt: value.updatedAt || "", updatedBy: value.updatedBy || "", lastTest: value.lastTest || null
+        updatedAt: value.updatedAt || "", updatedBy: value.updatedBy || "", lastTest: value.lastTest || null,
+        categories: categoryStatus(db)
     };
     const fromEnv = Boolean(env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_CHAT_ID);
-    return { source: fromEnv ? "server" : "none", configured: fromEnv, enabled: fromEnv, botUsername: "", chatId: fromEnv ? String(env.TELEGRAM_CHAT_ID) : "", chatTitle: "", whChatId: fromEnv ? String(env.TELEGRAM_WH_CHAT_ID || "") : "", whChatTitle: "", updatedAt: "", updatedBy: "", lastTest: null };
+    return { source: fromEnv ? "server" : "none", configured: fromEnv, enabled: fromEnv, botUsername: "", chatId: fromEnv ? String(env.TELEGRAM_CHAT_ID) : "", chatTitle: "", whChatId: fromEnv ? String(env.TELEGRAM_WH_CHAT_ID || "") : "", whChatTitle: "", updatedAt: "", updatedBy: "", lastTest: null, categories: categoryStatus(db) };
 }
 
 async function telegramCall(token, method, params, fetchImpl) {
@@ -153,6 +185,24 @@ function clear(db, { actor, at }, env = process.env) {
     return status(db, env);
 }
 
+// Turns alert groups on or off. Kept apart from the token, so it also works
+// when the token comes from the server env.
+function saveCategories(db, { actor, enabled, at }, env = process.env) {
+    requireAdmin(actor);
+    if (!enabled || typeof enabled !== "object" || Array.isArray(enabled)) fail("ระบุกลุ่มแจ้งเตือนที่จะเปิดหรือปิด", 422, "TELEGRAM_CATEGORIES_REQUIRED");
+    const keys = CATEGORIES.map(c => c.key);
+    for (const [key, value] of Object.entries(enabled)) {
+        if (!keys.includes(key)) fail(`ไม่รู้จักกลุ่มแจ้งเตือน ${key}`, 422, "TELEGRAM_CATEGORY_UNKNOWN");
+        if (typeof value !== "boolean") fail("ค่าเปิด/ปิดต้องเป็น true หรือ false", 422, "TELEGRAM_CATEGORY_VALUE");
+    }
+    const before = mutedCategories(db);
+    const muted = keys.filter(key => key in enabled ? enabled[key] === false : before.includes(key));
+    db.integrations ||= {};
+    db.integrations.telegramAlerts = { muted, updatedAt: at, updatedBy: actor.id };
+    if (muted.join(",") !== before.join(",")) audit(db, actor, "TelegramAlertGroupsChanged", { from: before, to: muted }, at);
+    return status(db, env);
+}
+
 // Sends one test message to each configured group.
 async function sendTest(db, { actor, at }, env = process.env, fetchImpl = fetch) {
     requireAdmin(actor);
@@ -168,4 +218,4 @@ async function sendTest(db, { actor, at }, env = process.env, fetchImpl = fetch)
     return { ok, results, settings: status(db, env) };
 }
 
-module.exports = { chatIds, text, send, effectiveEnv, status, save, clear, sendTest };
+module.exports = { CATEGORIES, categoryOf, chatIds, text, send, effectiveEnv, status, save, saveCategories, clear, sendTest };
