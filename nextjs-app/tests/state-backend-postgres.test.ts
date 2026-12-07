@@ -45,7 +45,7 @@ test('without STATE_BACKEND the server keeps every state call on Supabase',async
     assert.deepEqual(calls,[expected]);
   }
   // Attachments and Supabase Auth sign-in are not part of this switch.
-  assert.match(src,/async function streamSupabaseAttachment\(res, pathname\) \{\n    if \(!supabaseEnabled\(\)\) return false;/);
+  assert.match(src,/async function streamSupabaseAttachment\(res, pathname\) \{\n    if \(!objectStore\.enabled\) return false;/);
   assert.match(src,/if \(!user \|\| !supabaseEnabled\(\)\) return \{ managed: false, valid: false \};/);
 });
 
