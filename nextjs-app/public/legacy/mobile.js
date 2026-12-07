@@ -1139,15 +1139,6 @@ function checkedPickupItems() {
     return $$(".pickup-check:checked").map(input => input.value);
 }
 
-function hasPickupSignature() {
-    const canvas = $("#signaturePad");
-    if (!canvas) return false;
-    const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
-    let ink = 0;
-    for (let i=0;i<pixels.length;i+=4) if(pixels[i+3]>16 && Math.min(pixels[i],pixels[i+1],pixels[i+2])<240 && ++ink>=8) return true;
-    return false;
-}
-
 function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     syncPickupItemsText();
     const missing = [];
@@ -1155,7 +1146,6 @@ function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     if ($$(".pickup-check").length && checkedPickupItems().length < 10) missing.push("ติ๊กตรวจสินค้า 10 รายการให้ครบ");
     if (isSpecialOrWd() && !$("#driverStickerColor").value.trim()) missing.push("กรอกสี Sticker สำหรับงานพิเศษ/WD");
     if (!$("#driverPickupItems").value.trim()) missing.push("เพิ่ม House/Destination อย่างน้อย 1 งาน");
-    if (requireLoaded && !hasPickupSignature()) missing.push("กรุณาลงลายเซ็นจริงก่อนยืนยันรับสินค้า");
     if (requireLoaded && !state.cargoLoaded) missing.push("กดโหลดสินค้าขึ้นรถก่อนจบงาน");
     const hasSimulatedEvidence = state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible();
     if (requireLoaded && !hasSimulatedEvidence && !$("#productImages")?.files?.length) missing.push("แนบรูปสินค้าก่อนจบงาน");
@@ -1385,10 +1375,6 @@ function resetPickupEvidenceForSelection(selectionKey) {
     [ "productImages", "cargoImages", "doorClosedImages", "driverInspectorName", "driverReceiverName" ].forEach(id => {
         const input = document.getElementById(id);
         if (input) input.value = "";
-    });
-    [ "signaturePad", "receiverSignaturePad" ].forEach(id => {
-        const canvas = document.getElementById(id);
-        if (canvas) canvas.getContext("2d").clearRect(0, 0, canvas.width, canvas.height);
     });
 }
 
@@ -1625,48 +1611,6 @@ async function filesToCompressedBase64(input) {
         }));
     }
     return results;
-}
-
-function setupSignaturePad(canvasId="signaturePad",clearId="clearSignature") {
-    const canvas = document.getElementById(canvasId);
-    const ctx = canvas.getContext("2d");
-    let drawing = false;
-    function point(event) {
-        const rect = canvas.getBoundingClientRect();
-        const touch = event.touches?.[0] || event;
-        return {
-            x: (touch.clientX - rect.left) * (canvas.width / rect.width),
-            y: (touch.clientY - rect.top) * (canvas.height / rect.height)
-        };
-    }
-    function start(event) {
-        drawing = true;
-        const p = point(event);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        event.preventDefault();
-    }
-    function move(event) {
-        if (!drawing) return;
-        const p = point(event);
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.strokeStyle = "#152033";
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-        event.preventDefault();
-    }
-    canvas.addEventListener("mousedown", start);
-    canvas.addEventListener("mousemove", move);
-    window.addEventListener("mouseup", () => drawing = false);
-    canvas.addEventListener("touchstart", start, {
-        passive: false
-    });
-    canvas.addEventListener("touchmove", move, {
-        passive: false
-    });
-    canvas.addEventListener("touchend", () => drawing = false);
-    document.getElementById(clearId).addEventListener("click", () => {ctx.clearRect(0, 0, canvas.width, canvas.height);updatePickupSafetyButtons();});
 }
 
 async function runAction(button, task) {
@@ -2024,14 +1968,12 @@ function bindEvents() {
             productImages: await filesToCompressedBase64($("#productImages")),
             cargoImages: await filesToCompressedBase64($("#cargoImages")),
             doorClosedImages: await filesToCompressedBase64($("#doorClosedImages")),
-            signatureBase64: $("#signaturePad").toDataURL("image/png"),
-            receiverSignatureBase64: $("#receiverSignaturePad").toDataURL("image/png"),
             ...gps
         });
         state.cargoLoaded = true;
         $("#loadCargoBtn").classList.add("loaded");
         $("#loadCargoBtn").textContent = "โหลดขึ้นรถแล้ว / Cargo loaded";
-        showMobileActionModal("โหลดสินค้าขึ้นรถแล้ว", `บันทึกปลายทาง ${computedEndPlace()} แล้ว เก็บ Checklist รูปและลายเซ็นครบแล้ว กดจบรับจุดนี้ แล้วตรวจว่ารับครบทุกจุดในรอบรถก่อนกลับ WH3`);
+        showMobileActionModal("โหลดสินค้าขึ้นรถแล้ว", `บันทึกปลายทาง ${computedEndPlace()} แล้ว เก็บ Checklist และรูปครบแล้ว กดจบรับจุดนี้ แล้วตรวจว่ารับครบทุกจุดในรอบรถก่อนกลับ WH3`);
         toast("โหลดสินค้าขึ้นรถแล้ว / Cargo loaded");
     }));
     $("#simulatePickupEvidenceBtn")?.addEventListener("click", () => {
@@ -2060,8 +2002,6 @@ function bindEvents() {
             productImages: productImages,
             cargoImages: cargoImages,
             doorClosedImages: doorClosedImages,
-            signatureBase64: $("#signaturePad").toDataURL("image/png"),
-            receiverSignatureBase64: $("#receiverSignaturePad").toDataURL("image/png"),
             pickupCase: $("#driverPickupCase").value,
             stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),
@@ -2512,8 +2452,6 @@ if ("serviceWorker" in navigator) {
     }
 }
 
-setupSignaturePad();
-setupSignaturePad("receiverSignaturePad","clearReceiverSignature");
 document.addEventListener("change",updatePickupSafetyButtons);
 document.addEventListener("input",updatePickupSafetyButtons);
 document.addEventListener("pointerup",()=>setTimeout(updatePickupSafetyButtons,0));
@@ -3323,7 +3261,7 @@ function showConfirmSheet(title, desc, onOk, onCancel) {
             });
         }, true);
     };
-    gate("completePickupBtn", "ยืนยันรับสินค้าแล้ว?", "ระบบจะบันทึกเวลา รูปถ่าย และลายเซ็น เมื่อรับครบเฉพาะจุดนี้ ให้ทำจุดรับที่เหลือต่อ รถกลับ WH3 ได้หลังรับครบทั้งรอบ");
+    gate("completePickupBtn", "ยืนยันรับสินค้าแล้ว?", "ระบบจะบันทึกเวลา รูปถ่าย และชื่อผู้ตรวจ/ผู้รับ เมื่อรับครบเฉพาะจุดนี้ ให้ทำจุดรับที่เหลือต่อ รถกลับ WH3 ได้หลังรับครบทั้งรอบ");
     gate("loadCargoBtn", "ยืนยันโหลดสินค้าขึ้นรถ?", "ตรวจสินค้าครบตาม checklist และแปะ Sticker (ถ้าเป็นงานพิเศษ) แล้วใช่ไหม");
     gate("arriveWh3Btn", "ยืนยันถึง WH3 แล้ว?", "House ทั้งหมดในรอบจะเปลี่ยนเป็นรอใบตรวจปล่อย");
 })();
@@ -5004,8 +4942,7 @@ function updatePickupSafetyButtons() {
     const selected=jobsFromSelection(),allowed=new Set(state.meetingSafety?.sitHouseNumbers||[]);
     const enabled=state.meetingSafety?.enabled || selected.length>0&&selected.every(j=>/^SIT[-A-Z0-9]/i.test(j.houseNumber||'')&&allowed.has(j.houseNumber));
     if (!enabled || currentUser()?.role!=="Driver") return;
-    const ink=id=>{const c=document.getElementById(id);if(!c)return false;const pixels=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>16&&Math.min(pixels[i],pixels[i+1],pixels[i+2])<240&&++n>=8)return true;return false;};
-    const ready=checkedPickupItems().length===10 && ["productImages","cargoImages","doorClosedImages"].every(id=>document.getElementById(id)?.files?.length) && document.getElementById("driverInspectorName")?.value.trim() && document.getElementById("driverReceiverName")?.value.trim() && ink("signaturePad") && ink("receiverSignaturePad");
+    const ready=checkedPickupItems().length===10 && ["productImages","cargoImages","doorClosedImages"].every(id=>document.getElementById(id)?.files?.length) && document.getElementById("driverInspectorName")?.value.trim() && document.getElementById("driverReceiverName")?.value.trim();
     const load=document.getElementById("loadCargoBtn"),complete=document.getElementById("completePickupBtn");
     if(load&&!load.scdBusy)load.disabled=Boolean(state.cargoLoaded)||!ready;
     if(complete&&!complete.scdBusy)complete.disabled=!state.cargoLoaded||!ready;
