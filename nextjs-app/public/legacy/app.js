@@ -8899,14 +8899,18 @@ function hrInRange(dateStr) {
     return true;
 }
 
-function hrReportRows() {
-    hrSeedRequests();
-    var emps = hrEmployees().filter(function (e) {
+function hrReportEmployees() {
+    return hrEmployees().filter(function (e) {
         if (!hrCanManageCore() && e.id !== currentWebUser()?.id && !(state.hrEmployeeProfiles || {})[e.id]) return false;
         if (hrReportFilter.dept && hrDeptOf(e) !== hrReportFilter.dept) return false;
         if (hrReportFilter.employees.length && !hrReportFilter.employees.includes(e.id)) return false;
         return true;
     });
+}
+
+function hrReportRows() {
+    hrSeedRequests();
+    var emps = hrReportEmployees();
     var wantLeave = hrReportFilter.type === "all" || hrReportFilter.type === "leave";
     var wantOt = hrReportFilter.type === "all" || hrReportFilter.type === "ot";
     return emps.map(function (e) {
@@ -8944,6 +8948,60 @@ function hrLeaveDaysInReport(request) {
     return entries.filter(function (entry) { return hrInRange(entry.day); }).reduce(function (sum, entry) { return sum + entry.amount; }, 0);
 }
 
+function hrBkkTime(iso) {
+    var t = Date.parse(iso || "");
+    if (!Number.isFinite(t)) return "";
+    var d = new Date(t + 7 * 3600000);
+    return String(d.getUTCHours()).padStart(2, "0") + ":" + String(d.getUTCMinutes()).padStart(2, "0");
+}
+
+function hrTimesheetRows() {
+    var emps = {};
+    hrReportEmployees().forEach(function (e) { emps[e.id] = e; });
+    return (state.attendanceAll || []).filter(function (a) {
+        return !a.isSimulation && emps[a.userId] && hrInRange(a.date);
+    }).map(function (a) {
+        var e = emps[a.userId];
+        var start = Date.parse(a.checkInTime || ""), end = Date.parse(a.checkOutTime || "");
+        var hours = Number.isFinite(start) && Number.isFinite(end) && end >= start ? Math.round((end - start) / 36000) / 100 : null;
+        var note = !Number.isFinite(start) ? "ไม่มีเวลาเข้า" : !Number.isFinite(end) ? "ยังไม่ลงเวลาออก"
+            : hours !== null && hours < 0.1 ? "เข้า-ออกทันที (ตรวจสอบ)" : hours !== null && hours > 16 ? "เกิน 16 ชม. (ตรวจสอบ)" : "";
+        return {
+            date: String(a.date || "").slice(0, 10), code: e.code || "", name: e.name || a.userName || "", dept: hrDeptOf(e),
+            location: a.checkInLocationName || "", checkIn: hrBkkTime(a.checkInTime), checkOut: hrBkkTime(a.checkOutTime),
+            hours: hours, note: note
+        };
+    }).sort(function (x, y) { return x.date.localeCompare(y.date) || x.code.localeCompare(y.code) || x.checkIn.localeCompare(y.checkIn); });
+}
+
+var HR_TIMESHEET_HEAD = ["วันที่", "รหัส", "พนักงาน", "แผนก", "จุดลงเวลา", "เวลาเข้า", "เวลาออก", "ชม.ทำงาน", "หมายเหตุ"];
+
+function hrTimesheetCells(r) {
+    return [r.date, r.code, r.name, r.dept, r.location, r.checkIn, r.checkOut, r.hours === null ? "" : r.hours.toFixed(2), r.note];
+}
+
+function hrTimesheetSection(sheet) {
+    var people = new Set(sheet.map(function (r) { return r.code || r.name; })).size;
+    var done = sheet.filter(function (r) { return r.hours !== null; });
+    var counted = done.filter(function (r) { return r.hours >= 0.1; });
+    var total = counted.reduce(function (s, r) { return s + r.hours; }, 0);
+    var open = sheet.length - done.length;
+    var kpi = '<div class="hr-rep-kpi">' +
+        '<div><span>ครั้งที่ลงเวลา</span><b>' + sheet.length + '</b><em>' + people + ' คน</em></div>' +
+        '<div><span>ลงเวลาออกครบ</span><b>' + done.length + '</b><em>ยังไม่ลงเวลาออก ' + open + '</em></div>' +
+        '<div><span>ชั่วโมงทำงานรวม</span><b>' + (Math.round(total * 10) / 10) + '</b><em>เฉพาะรายการที่ออกครบ</em></div>' +
+        '<div><span>เฉลี่ยต่อครั้ง</span><b>' + (counted.length ? (total / counted.length).toFixed(2) : "-") + '</b><em>ไม่นับรายการเข้า-ออกทันที</em></div>' +
+      '</div>';
+    if (!sheet.length) return kpi + '<div class="empty-state compact"><p>ไม่พบการลงเวลาในช่วงที่เลือก</p></div>';
+    return kpi + '<div class="hr-rep-tblwrap"><table class="hr-rep-tbl" style="white-space:nowrap"><thead><tr>' +
+        HR_TIMESHEET_HEAD.map(function (h) { return '<th>' + safeHtml(h) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+        sheet.map(function (r) {
+            return '<tr>' + hrTimesheetCells(r).map(function (c, i) {
+                return '<td>' + (i === 8 && c ? '<b>' + safeHtml(c) + '</b>' : safeHtml(c)) + '</td>';
+            }).join("") + '</tr>';
+        }).join("") + '</tbody></table></div>';
+}
+
 async function renderHrReport() {
     var box = document.getElementById("hrReportBox");
     if (!box) return;
@@ -8962,7 +9020,9 @@ async function renderHrReport() {
         box.innerHTML = '<div class="empty-state">' + safeHtml(error.message || "โหลดรายงานไม่สำเร็จ") + '</div>';
         return;
     } finally { if (requestId === state.hrReportRequestId) state.hrReportLoading = false; }
-    var rows = hrReportRows();
+    var timesheet = hrReportFilter.type === "timesheet";
+    var sheet = timesheet ? hrTimesheetRows() : [];
+    var rows = timesheet ? [] : hrReportRows();
     var tot = rows.reduce(function (a, r) {
         a.sick += r.sick; a.personal += r.personal; a.vacation += r.vacation;
         a.ot += r.otHours; a.pay += r.otPay; return a;
@@ -8984,7 +9044,8 @@ async function renderHrReport() {
         '<label>ประเภท<select id="hrRepType" onchange="hrReportApply()">' +
           '<option value="all"' + (hrReportFilter.type === "all" ? " selected" : "") + '>ลา + โอที</option>' +
           '<option value="leave"' + (hrReportFilter.type === "leave" ? " selected" : "") + '>เฉพาะการลา</option>' +
-          '<option value="ot"' + (hrReportFilter.type === "ot" ? " selected" : "") + '>เฉพาะโอที</option></select></label>' +
+          '<option value="ot"' + (hrReportFilter.type === "ot" ? " selected" : "") + '>เฉพาะโอที</option>' +
+          '<option value="timesheet"' + (hrReportFilter.type === "timesheet" ? " selected" : "") + '>ตารางลงเวลารายวัน (เข้า-ออก)</option></select></label>' +
         '<label class="wide">พนักงาน (เลือกได้หลายคน)<select id="hrRepEmp" onchange="hrReportAddEmp()">' + empOpts + '</select></label>' +
       '</div>' +
       '<div class="hr-rep-chips">' + (hrReportFilter.employees.length
@@ -8997,7 +9058,7 @@ async function renderHrReport() {
           return '<span class="' + (hrReportFilter.preset === p[0] ? "on" : "") + '" onclick="hrSetPreset(\'' + p[0] + '\')">' + p[1] + '</span>';
         }).join("") +
         '<span class="rt" onclick="hrReportClear()">ล้างตัวกรอง</span></div>' +
-      '<div class="hr-rep-kpi">' +
+      (timesheet ? hrTimesheetSection(sheet) : '<div class="hr-rep-kpi">' +
         '<div><span>พนักงานในรายงาน</span><b>' + rows.length + '</b></div>' +
         '<div><span>วันลารวม</span><b>' + (tot.sick + tot.personal + tot.vacation) + '</b><em>ป่วย ' + tot.sick + ' · กิจ ' + tot.personal + ' · พักร้อน ' + tot.vacation + '</em></div>' +
         '<div><span>ชั่วโมงโอทีรวม</span><b>' + Math.round(tot.ot * 10) / 10 + '</b></div>' +
@@ -9010,7 +9071,7 @@ async function renderHrReport() {
             '<td>' + r.sick + '</td><td>' + r.personal + '</td><td>' + r.vacation + '</td>' +
             '<td>' + r.otHours + '</td><td><b>' + (r.otPay === null ? "ยังไม่คำนวณ" : r.otPay.toLocaleString("th-TH")) + '</b></td></tr>';
         }).join("") + '</tbody></table></div>'
-        : '<div class="empty-state compact"><p>ไม่พบข้อมูลตามเงื่อนไขที่เลือก</p></div>') +
+        : '<div class="empty-state compact"><p>ไม่พบข้อมูลตามเงื่อนไขที่เลือก</p></div>')) +
       '<div class="hr-rep-export"><div><b>ส่งออกรายงาน</b><span>ไฟล์จะมีช่วงวันที่และตัวกรองกำกับหัวรายงานเสมอ</span></div>' +
         '<div class="rt"><button type="button" onclick="hrExportReport(\'xls\')">Excel</button>' +
         '<button type="button" onclick="hrExportReport(\'csv\')">CSV</button>' +
@@ -9021,17 +9082,18 @@ function hrReportTitle() {
     var parts = ["รายงาน HR", hrReportFilter.from + " ถึง " + hrReportFilter.to];
     if (hrReportFilter.dept) parts.push("แผนก: " + hrReportFilter.dept);
     if (hrReportFilter.employees.length) parts.push("พนักงาน: " + hrReportFilter.employees.map(hrEmployeeName).join(", "));
-    parts.push(hrReportFilter.type === "leave" ? "เฉพาะการลา" : hrReportFilter.type === "ot" ? "เฉพาะโอที" : "ลา + โอที");
+    parts.push(hrReportFilter.type === "timesheet" ? "ตารางลงเวลารายวัน" : hrReportFilter.type === "leave" ? "เฉพาะการลา" : hrReportFilter.type === "ot" ? "เฉพาะโอที" : "ลา + โอที");
     return parts.join(" | ");
 }
 
 function hrExportReport(kind) {
     if (state.hrReportLoading || state.hrReportReadyRange !== hrReportFilter.from + "/" + hrReportFilter.to) return toast("กรุณารอรายงานโหลดสำเร็จก่อนส่งออก");
-    var rows = hrReportRows();
+    var timesheet = hrReportFilter.type === "timesheet";
+    var rows = timesheet ? hrTimesheetRows() : hrReportRows();
     if (!rows.length) return toast("ไม่มีข้อมูลให้ส่งออก");
-    var head = ["พนักงาน", "แผนก", "วันเข้างาน", "ลาป่วย", "ลากิจ", "พักร้อน", "ชม.โอที", "ค่า OT ร่าง"];
-    var body = rows.map(function (r) { return [r.name, r.dept, r.workDays, r.sick, r.personal, r.vacation, r.otHours, r.otPay === null ? "ยังไม่คำนวณ" : r.otPay]; });
-    var stamp = (hrReportFilter.from || "") + "_" + (hrReportFilter.to || "");
+    var head = timesheet ? HR_TIMESHEET_HEAD : ["พนักงาน", "แผนก", "วันเข้างาน", "ลาป่วย", "ลากิจ", "พักร้อน", "ชม.โอที", "ค่า OT ร่าง"];
+    var body = timesheet ? rows.map(hrTimesheetCells) : rows.map(function (r) { return [r.name, r.dept, r.workDays, r.sick, r.personal, r.vacation, r.otHours, r.otPay === null ? "ยังไม่คำนวณ" : r.otPay]; });
+    var stamp = (timesheet ? "Timesheet-" : "") + (hrReportFilter.from || "") + "_" + (hrReportFilter.to || "");
 
     if (kind === "pdf") {
         var w = window.open("", "_blank");
@@ -9051,7 +9113,7 @@ function hrExportReport(kind) {
     }
 
     if (kind === "xls") {
-        var tbl = '<table border="1"><tr><td colspan="8">' + hrReportTitle() + '</td></tr><tr>' +
+        var tbl = '<table border="1"><tr><td colspan="' + head.length + '">' + hrReportTitle() + '</td></tr><tr>' +
           head.map(function (h) { return "<th>" + safeHtml(h) + "</th>"; }).join("") + "</tr>" +
           body.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + safeHtml(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>";
         var blobX = new Blob(["﻿<html><head><meta charset='utf-8'></head><body>" + tbl + "</body></html>"], { type: "application/vnd.ms-excel" });

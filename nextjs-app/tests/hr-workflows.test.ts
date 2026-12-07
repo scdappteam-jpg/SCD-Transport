@@ -159,7 +159,7 @@ test('partial HR responses preserve profiles and payroll in browser state', () =
 
 test('report clips leave to range, counts unique days and keeps zero actual OT as zero', () => {
     const source = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
-    const functions = source.slice(source.indexOf('function hrReportRows()'), source.indexOf('async function renderHrReport()'));
+    const functions = source.slice(source.indexOf('function hrReportEmployees()'), source.indexOf('async function renderHrReport()'));
     const filter = { from: '2026-11-01', to: '2026-11-30', dept: '', employees: [], type: 'all' };
     const context = vm.createContext({
         hrReportFilter: filter, hrSeedRequests: () => {}, hrEmployees: () => [{ id: 'e', name: 'Employee' }],
@@ -199,4 +199,41 @@ test('company setup renders readiness, policy controls and safe draft amounts', 
     context.hrCanManageCore = () => false;
     vm.runInContext('renderHrOperationsSetup()', context);
     assert.equal(removed, true);
+});
+
+test('daily timesheet lists check-in/out in Bangkok time, hours, and flags open or instant records', () => {
+    const source = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
+    const functions = source.slice(source.indexOf('function hrReportEmployees()'), source.indexOf('function hrTimesheetSection('));
+    const filter = { from: '2026-12-05', to: '2026-12-06', dept: '', employees: [] as string[], type: 'timesheet' };
+    const context = vm.createContext({
+        hrReportFilter: filter, hrSeedRequests: () => {},
+        hrEmployees: () => [{ id: 'a', code: 'SCD002', name: 'A' }, { id: 'b', code: 'SCD001', name: 'B' }, { id: 'c', code: 'SCD003', name: 'C' }],
+        hrCanManageCore: () => true, currentWebUser: () => ({ id: 'admin' }), hrDeptOf: () => 'WH3',
+        hrInRange: (day: string) => day >= filter.from && day <= filter.to,
+        state: { attendanceAll: [
+            { userId: 'a', date: '2026-12-05', checkInTime: '2026-12-05T02:00:00Z', checkOutTime: '2026-12-05T14:30:00Z', checkInLocationName: 'WH3' },
+            { userId: 'b', date: '2026-12-05', checkInTime: '2026-12-05T03:15:00Z', checkOutTime: null },
+            { userId: 'b', date: '2026-12-06', checkInTime: '2026-12-06T01:00:00Z', checkOutTime: '2026-12-06T01:00:30Z' },
+            { userId: 'a', date: '2026-12-04', checkInTime: '2026-12-04T02:00:00Z', checkOutTime: '2026-12-04T10:00:00Z' },
+            { userId: 'a', date: '2026-12-06', checkInTime: '2026-12-06T02:00:00Z', checkOutTime: '2026-12-06T03:00:00Z', isSimulation: true },
+            { userId: 'gone', date: '2026-12-05', checkInTime: '2026-12-05T02:00:00Z', checkOutTime: '2026-12-05T03:00:00Z' }
+        ] }
+    });
+    vm.runInContext(functions, context);
+    const rows = vm.runInContext('hrTimesheetRows()', context);
+    assert.deepEqual(rows.map((r: any) => [r.date, r.code]), [['2026-12-05', 'SCD001'], ['2026-12-05', 'SCD002'], ['2026-12-06', 'SCD001']]);
+    assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(hrTimesheetCells(hrTimesheetRows()[1]))', context)),
+        ['2026-12-05', 'SCD002', 'A', 'WH3', 'WH3', '09:00', '21:30', '12.50', '']);
+    assert.equal(rows[0].checkIn, '10:15'); assert.equal(rows[0].hours, null); assert.equal(rows[0].note, 'ยังไม่ลงเวลาออก');
+    assert.match(rows[2].note, /เข้า-ออกทันที/);
+    filter.employees = ['b'];
+    assert.equal(vm.runInContext('hrTimesheetRows()', context).length, 2);
+});
+
+test('HR report offers the timesheet type and exports it with its own columns', () => {
+    const source = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
+    assert.match(source, /<option value="timesheet"/);
+    const exporter = source.slice(source.indexOf('function hrExportReport('), source.indexOf('function hrDownload('));
+    assert.match(exporter, /timesheet \? hrTimesheetRows\(\) : hrReportRows\(\)/);
+    assert.match(exporter, /colspan="' \+ head\.length/);
 });
