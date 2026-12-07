@@ -540,6 +540,23 @@ body.sidebar-collapsed .app-shell{background:var(--r-navy)!important}
   .svc-strong{text-align:left}
 }
 
+/* ════════ ORDER ALERTS — กล่องเตือนเหนือรายการใบงาน ════════ */
+.order-alert{padding:12px 14px;border:1px solid #F0D9A8;border-radius:11px;background:#FFFAF0}
+.order-alert.danger{border-color:#F5C2C0;background:#FEF4F3}
+.order-alert.notice{border-color:#E7DFA0;background:#FFFDF0}
+.order-alert-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.order-alert-head b{display:block;font-size:13.5px;font-weight:600;color:#8A4B05}
+.order-alert.danger .order-alert-head b{color:#A3261E}
+.order-alert.notice .order-alert-head b{color:#6E5B00}
+.order-alert-head span{display:block;font-size:12.5px;color:#6B5536;margin-top:2px;line-height:1.55}
+.order-alert-all{flex:0 0 auto;min-height:36px;padding:0 14px;border:1px solid #D9A441;border-radius:9px;background:#fff;color:#8A4B05;font:500 13px Kanit,sans-serif;cursor:pointer}
+.order-alert.danger .order-alert-all{border-color:#E39A95;color:#A3261E}
+.order-alert.notice .order-alert-all{border-color:#CDBE5A;color:#6E5B00}
+.order-alert-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
+.order-alert-chip{display:inline-flex;align-items:baseline;gap:6px;min-height:32px;padding:0 10px;border:1px solid #E8E1D2;border-radius:8px;background:#fff;color:#172033;font:500 13px Kanit,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.order-alert-chip small{font-size:12px;color:#8A6230}
+.order-alert-more{font-size:12.5px;color:#6B5536;padding:0 4px}
+
 /* ════════ STALE · QUEUE — แถบงานค้างในหน้าใบงาน ════════ */
 .stale-banner{display:flex;align-items:center;gap:12px;justify-content:space-between;
   padding:12px 14px;margin-bottom:8px;border:1px solid #F0D9A8;border-radius:11px;background:#FFFaF0}
