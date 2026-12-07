@@ -2,6 +2,7 @@ const invoiceDocument = require('./invoice-document.cjs');
 const billingClose = require('./billing-close.cjs');
 const stateHttp = require('./state-http.cjs');
 const stateCommit = require('./state-commit.cjs');
+const stateBackend = require('./state-backend.cjs');
 const personnelRead = require('./personnel-read.cjs');
 const supabaseServiceAuth = require('./supabase-service-auth.cjs');
 const meetingPolicy=require('./meeting-policy.cjs');
@@ -134,6 +135,15 @@ const SUPABASE_STATE_TABLE = process.env.SUPABASE_STATE_TABLE || "app_state";
 const durableAttachments = attachmentStorageService.createStorage({url: SUPABASE_URL, key: SUPABASE_KEY});
 
 const SUPABASE_STATE_ID = process.env.SUPABASE_STATE_ID || "scd-transport";
+
+// Where the shared state document lives: "supabase" (default, unchanged) or
+// "postgres" (DATABASE_URL).  Attachments and password sign-in still use
+// Supabase until they move separately.  A wrong value stops the server.
+const STATE_BACKEND = stateBackend.resolve(process.env);
+const postgresStateRequest = STATE_BACKEND === "postgres"
+    ? stateBackend.createPostgresRequest({ query: (text, values) => stateBackend.createPoolOnce(process.env.DATABASE_URL).query(text, values), table: SUPABASE_STATE_TABLE })
+    : null;
+const STATE_BACKEND_LABEL = STATE_BACKEND === "postgres" ? "PostgreSQL" : "Supabase";
 
 // app_state is the production source of truth.  The relational mirror is an
 // optional migration/reporting bridge and can generate a large amount of
@@ -634,6 +644,14 @@ function supabaseEnabled() {
     return Boolean(SUPABASE_URL && SUPABASE_KEY);
 }
 
+function sharedStateEnabled() {
+    return STATE_BACKEND === "postgres" || supabaseEnabled();
+}
+
+function stateRequest(method, query, body, options) {
+    return postgresStateRequest ? postgresStateRequest(method, query, body, options) : supabaseRequest(method, query, body, options);
+}
+
 function sanitizedClone(db) {
     return sharedStateMemory.sanitizedClone(db);
 }
@@ -674,7 +692,7 @@ let authSessionDirty = false;
 let authSessionRunning = null;
 
 function scheduleAuthSessionPersist(sessions) {
-    if (!supabaseEnabled()) return Promise.resolve();
+    if (!sharedStateEnabled()) return Promise.resolve();
     authSessionLatest = Array.isArray(sessions) ? sessions : [];
     authSessionDirty = true;
     if (!authSessionRunning) authSessionRunning = authSessionPersistPromise.catch(() => {}).then(drainAuthSessionPersist);
@@ -687,7 +705,7 @@ async function drainAuthSessionPersist() {
         while (authSessionDirty) {
             authSessionDirty = false;
             const snapshot = sanitizedClone(authSessionLatest);
-            await supabaseRequest("POST", "", { id: authSessionStateId(), data: { sessions: snapshot }, updated_at: nowIso() });
+            await stateRequest("POST", "", { id: authSessionStateId(), data: { sessions: snapshot }, updated_at: nowIso() });
         }
     } finally {
         authSessionRunning = null;
@@ -695,7 +713,7 @@ async function drainAuthSessionPersist() {
 }
 
 async function loadAuthSessions(db) {
-    const rows = await supabaseRequest("GET", `?id=eq.${encodeURIComponent(authSessionStateId())}&select=data`, null);
+    const rows = await stateRequest("GET", `?id=eq.${encodeURIComponent(authSessionStateId())}&select=data`, null);
     if (Array.isArray(rows) && Array.isArray(rows[0]?.data?.sessions)) db.authSessions = rows[0].data.sessions;
 }
 
@@ -719,7 +737,7 @@ async function loadChunkedState(main) {
     const loadKind = async (kind, count) => {
         if (!count) return [];
         const loaded = await sharedStateMemory.loadStateChunks({kind, count, idFor: (k, i) => manifest.keys?.[k]?.[i] || stateChunkId(k, i), hash: chunkHash,
-            fetchRows: ids => supabaseRequest("GET", `?or=(${ids.map(id => `id.eq.${encodeURIComponent(id)}`).join(",")})&select=id,data`, null)
+            fetchRows: ids => stateRequest("GET", `?or=(${ids.map(id => `id.eq.${encodeURIComponent(id)}`).join(",")})&select=id,data`, null)
         });
         persistedChunkHashes[kind] = loaded.hashes;
         return loaded.items;
@@ -737,9 +755,9 @@ function loadDbFromSupabase() {
 }
 
 async function loadDbFromSupabaseNow() {
-    if (!supabaseEnabled()) return;
+    if (!sharedStateEnabled()) return;
     try {
-        const rows = await supabaseRequest("GET", `?id=eq.${encodeURIComponent(SUPABASE_STATE_ID)}&select=data,updated_at`, null);
+        const rows = await stateRequest("GET", `?id=eq.${encodeURIComponent(SUPABASE_STATE_ID)}&select=data,updated_at`, null);
         if (Array.isArray(rows) && rows[0]?.data) {
             const loaded = await loadChunkedState(rows[0].data);
             await loadAuthSessions(loaded);
@@ -751,7 +769,7 @@ async function loadDbFromSupabaseNow() {
                 scheduleSupabasePersist(dbCache);
                 scheduleAuthSessionPersist(dbCache.authSessions || []);
             }
-            console.log(`[db] Loaded shared data from Supabase (${SUPABASE_STATE_TABLE}/${SUPABASE_STATE_ID}).`);
+            console.log(`[db] Loaded shared data from ${STATE_BACKEND_LABEL} (${SUPABASE_STATE_TABLE}/${SUPABASE_STATE_ID}).`);
             return;
         }
         if (String(process.env.SCD_ALLOW_SHARED_STATE_SEED || "false").toLowerCase() !== "true") {
@@ -761,9 +779,9 @@ async function loadDbFromSupabaseNow() {
         await persistDbToSupabase(seed);
         dbCache = seed;
         relationalMirror.schedule(dbCache);
-        console.log(`[db] Seeded Supabase shared data from bundled/runtime db.json.`);
+        console.log(`[db] Seeded ${STATE_BACKEND_LABEL} shared data from bundled/runtime db.json.`);
     } catch (err) {
-        console.error(`[db] Supabase load failed; keeping last verified shared snapshot: ${err.message}`);
+        console.error(`[db] ${STATE_BACKEND_LABEL} load failed; keeping last verified shared snapshot: ${err.message}`);
     }
 }
 
@@ -771,7 +789,7 @@ async function loadDbFromSupabaseNow() {
 // their in-memory snapshots cheap to validate on dashboard bootstrap, while
 // retaining the full chunked reload only for a newer shared-state version.
 async function refreshDbIfSharedStateChanged(force = false, onlyIfChanged = false) {
-    if (!supabaseEnabled()) return;
+    if (!sharedStateEnabled()) return;
     // Our own upload is still running: the version differs only because of
     // it.  Reloading now would drop writes queued behind it.
     if (persistRunning) return;
@@ -779,7 +797,7 @@ async function refreshDbIfSharedStateChanged(force = false, onlyIfChanged = fals
     if (!force && now - lastSharedStateCheckAt < SUPABASE_STATE_CHECK_INTERVAL_MS) return;
     lastSharedStateCheckAt = now;
     try {
-        const rows = await supabaseRequest("GET", `?id=eq.${encodeURIComponent(SUPABASE_STATE_ID)}&select=updated_at`, null);
+        const rows = await stateRequest("GET", `?id=eq.${encodeURIComponent(SUPABASE_STATE_ID)}&select=updated_at`, null);
         const sharedUpdatedAt = String(rows?.[0]?.updated_at || "");
         if ((force && !onlyIfChanged) || (sharedUpdatedAt && sharedUpdatedAt !== dbCacheUpdatedAt)) await loadDbFromSupabase();
     } catch (err) {
@@ -795,12 +813,12 @@ async function refreshDbIfSharedStateChanged(force = false, onlyIfChanged = fals
 // more. If the write still is not stored, the caller gets an error.
 async function persistConfirmed(apply) {
     for (let attempt = 0; attempt < 2; attempt++) {
-        if (attempt && supabaseEnabled()) await refreshDbIfSharedStateChanged(true);
+        if (attempt && sharedStateEnabled()) await refreshDbIfSharedStateChanged(true);
         const current = readDb();
         const result = apply(current);
         if (!result || result.preview) return result;
         writeDb(current);
-        if (!supabaseEnabled()) return result;
+        if (!sharedStateEnabled()) return result;
         await dbPersistPromise.catch(() => {});
         if (lastStateWriteError?.code === "STATE_WRITE_CONFLICT") { lastStateWriteError = null; continue; }
         if (supabaseHealth.pendingWrites) throw Object.assign(new Error("ยังบันทึกลงฐานข้อมูลกลางไม่สำเร็จ ระบบจะลองใหม่อัตโนมัติ กรุณาเปิดหน้านี้ตรวจอีกครั้งใน 2 นาที"), { statusCode: 503 });
@@ -810,7 +828,7 @@ async function persistConfirmed(apply) {
 }
 
 async function persistDbToSupabase(db, expectedVersion = dbCacheUpdatedAt, commitId) {
-    if (!supabaseEnabled()) return;
+    if (!sharedStateEnabled()) return;
     const { main, jobChunks, alertChunks } = compactStateDocument(db);
     const previousKeys = db.stateChunks?.keys || {};
     main.stateChunks.keys = {jobs: [], alerts: []};
@@ -819,7 +837,7 @@ async function persistDbToSupabase(db, expectedVersion = dbCacheUpdatedAt, commi
         const keys = chunks.map((items, index) => stateCommit.contentChunkId(SUPABASE_STATE_ID, kind, index, items));
         main.stateChunks.keys[kind] = keys;
         const changed = chunks.map((items, index) => ({ items, index })).filter(({ index }) => keys[index] !== previousKeys[kind]?.[index]);
-        await Promise.all(changed.map(({ items, index }) => supabaseRequest("POST", "", {
+        await Promise.all(changed.map(({ items, index }) => stateRequest("POST", "", {
             id: keys[index],
             data: { items },
             updated_at: (new Date).toISOString()
@@ -830,10 +848,10 @@ async function persistDbToSupabase(db, expectedVersion = dbCacheUpdatedAt, commi
     if (!expectedVersion && String(process.env.SCD_ALLOW_SHARED_STATE_SEED || 'false').toLowerCase() === 'true') {
         // Explicit bootstrap must not upsert over a row another worker created.
         const version = nowIso();
-        await supabaseRequest('POST', '', {id: SUPABASE_STATE_ID, data: main, updated_at: version}, {returnRepresentation: true});
+        await stateRequest('POST', '', {id: SUPABASE_STATE_ID, data: main, updated_at: version}, {returnRepresentation: true});
         dbCacheUpdatedAt = version;
     } else {
-        dbCacheUpdatedAt = await stateCommit.commitMain({request: supabaseRequest, id: SUPABASE_STATE_ID, main, expectedVersion, commitId});
+        dbCacheUpdatedAt = await stateCommit.commitMain({request: stateRequest, id: SUPABASE_STATE_ID, main, expectedVersion, commitId});
     }
     db.stateChunks = main.stateChunks;
     if (dbCache) dbCache.stateChunks = main.stateChunks;
@@ -918,7 +936,7 @@ let persistDirty = false;
 let persistRunning = null;
 
 function scheduleSupabasePersist(db) {
-    if (!supabaseEnabled()) return;
+    if (!sharedStateEnabled()) return;
     lastStateWriteError = null;
     persistLatestDb = db;
     persistDirty = true;
@@ -1018,7 +1036,7 @@ function readDbFromFile() {
 }
 
 function readDb() {
-    if (supabaseEnabled() && dbCache) {
+    if (sharedStateEnabled() && dbCache) {
         ensureCoreUsers(dbCache);
         ensureDbShape(dbCache);
         return dbCache;
@@ -1052,7 +1070,7 @@ function readDb() {
 
 function writeDb(db, { isolatedWorkflow = false } = {}) {
     if (!isolatedWorkflow) { refreshFlightSla(db); dockAutoDispatch.dispatch(db); }
-    if (supabaseEnabled()) {
+    if (sharedStateEnabled()) {
         if (!isolatedWorkflow) { ensureCoreUsers(db); ensureDbShape(db); }
         dbCache = db;
         scheduleSupabasePersist(db);
@@ -3919,12 +3937,12 @@ async function handleApi(req, res, pathname) {
     // A Render request can be served by a warm worker whose in-memory cache
     // predates a write made by another worker.  A few mutations below refresh
     // this reference before retrying a lookup from the shared source of truth.
-    if(supabaseEnabled()&&!dbCache){
+    if(sharedStateEnabled()&&!dbCache){
         await loadDbFromSupabase();
         if(!dbCache)return sendJson(res,503,{error:'ฐานข้อมูลบุคลากรใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่ ข้อมูลเดิมยังไม่ถูกเปลี่ยนแปลง',code:'SHARED_STATE_UNAVAILABLE'});
     }
     let db = readDb();
-    if (supabaseEnabled() && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    if (sharedStateEnabled() && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         // Sign-in does not need to wait for other people's saves to finish
         // uploading; the version check below skips while our upload runs.
         if (!SIGN_IN_PATHS.has(pathname)) await flushSharedStatePersistence();
@@ -4058,7 +4076,7 @@ async function handleApi(req, res, pathname) {
         const payload = await parseBody(req);
         try {
             const result = authTestMode.handle(db, String(req.headers.authorization || "").replace(/^Bearer\s+/i, ""), payload);
-            if (supabaseEnabled()) { dbCache = db; scheduleAuthSessionPersist(db.authSessions); }
+            if (sharedStateEnabled()) { dbCache = db; scheduleAuthSessionPersist(db.authSessions); }
             else writeDb(db);
             return sendJson(res, 200, result);
         } catch (error) { return sendJson(res, error.statusCode || 400, {error: error.message}); }
@@ -4089,7 +4107,7 @@ async function handleApi(req, res, pathname) {
         const ttlMs = sessionPolicy.sessionTtlMs(user);
         db.authSessions = sessionPolicy.sessionsBeforeNewLogin(db.authSessions, user.id);
         db.authSessions.push({ id: `SES-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, userId: user.id, tokenHash: crypto.createHash("sha256").update(token).digest("hex"), createdAt: nowIso(), expiresAt: new Date(Date.now() + ttlMs).toISOString() });
-        if (supabaseEnabled()) {
+        if (sharedStateEnabled()) {
             dbCache = db;
             try { await scheduleAuthSessionPersist(db.authSessions); }
             catch (_) { return sendJson(res, 503, {error: "บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่", code: "SESSION_SAVE_FAILED"}); }
@@ -4109,7 +4127,7 @@ async function handleApi(req, res, pathname) {
             db.authSessions=sessionPolicy.sessionsBeforeNewLogin(db.authSessions,user.id);
             db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+ttlMs).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso()});
             writeDb(db);
-            if(supabaseEnabled()){
+            if(sharedStateEnabled()){
                 // A new device binding must reach the shared state before the
                 // phone is told it worked; a known device only needs its session.
                 try{await Promise.all([result.created?flushMutationPersistence():null,scheduleAuthSessionPersist(db.authSessions)]);}
@@ -4176,7 +4194,7 @@ async function handleApi(req, res, pathname) {
             await updateSupabaseAuthPassword(target, pin);
             const result = adminPinReset.apply(db, { actor, target, pin, reason: payload.reason, at: nowIso() });
             writeDb(db);
-            if (supabaseEnabled()) {
+            if (sharedStateEnabled()) {
                 dbCache = db;
                 await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
             }
@@ -4196,7 +4214,7 @@ async function handleApi(req, res, pathname) {
         try {
             const mode = staffAccess.setMode(db, { actor: sessionUser(db, req), hrOnly: payload.hrOnly, at: nowIso() });
             writeDb(db);
-            if (supabaseEnabled()) { dbCache = db; await dbPersistPromise; }
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
             return sendJson(res, 200, { ok: true, mode });
         } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
@@ -4209,7 +4227,7 @@ async function handleApi(req, res, pathname) {
             for (const item of items) await updateSupabaseAuthPassword(item.user, item.pin);
             const result = staffAccess.applyIssue(db, { actor, items, at: nowIso() });
             writeDb(db);
-            if (supabaseEnabled()) {
+            if (sharedStateEnabled()) {
                 dbCache = db;
                 await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
             }
@@ -4676,8 +4694,8 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/admin/db-health") {
         return sendJson(res, 200, {
             ok: true,
-            sharedDatabase: supabaseEnabled() ? {
-                provider: "supabase",
+            sharedDatabase: sharedStateEnabled() ? {
+                provider: STATE_BACKEND,
                 table: SUPABASE_STATE_TABLE,
                 id: SUPABASE_STATE_ID,
                 loaded: Boolean(dbCache)
@@ -4711,8 +4729,8 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             seedBundleEnabled: String(process.env.SEED_BUNDLE_DB || "").toLowerCase() === "true",
-            sharedDatabase: supabaseEnabled() ? {
-                provider: "supabase",
+            sharedDatabase: sharedStateEnabled() ? {
+                provider: STATE_BACKEND,
                 table: SUPABASE_STATE_TABLE,
                 id: SUPABASE_STATE_ID,
                 loaded: Boolean(dbCache),
@@ -5054,7 +5072,7 @@ async function handleApi(req, res, pathname) {
         const confirmed = url.searchParams.get("confirm") === "LOCAL" || payload.confirm === "LOCAL";
         const restoreSupabase = url.searchParams.get("confirm") === "RESTORE_SUPABASE" || payload.confirm === "RESTORE_SUPABASE";
         const seedEnabled = String(process.env.SEED_BUNDLE_DB || "").toLowerCase() === "true";
-        if ((!seedEnabled || !confirmed) && !(supabaseEnabled() && restoreSupabase)) {
+        if ((!seedEnabled || !confirmed) && !(sharedStateEnabled() && restoreSupabase)) {
             return sendJson(res, 403, {
                 ok: false,
                 error: "Set SEED_BUNDLE_DB=true and call with confirm=LOCAL, or call confirm=RESTORE_SUPABASE when Supabase is enabled."
@@ -5067,7 +5085,7 @@ async function handleApi(req, res, pathname) {
         });
         const backupFile = DB_FILE + ".before-manual-seed";
         if (fs.existsSync(DB_FILE)) fs.copyFileSync(DB_FILE, backupFile);
-        if (supabaseEnabled()) {
+        if (sharedStateEnabled()) {
             ensureCoreUsers(bundled);
             ensureDbShape(bundled);
             dbCache = bundled;
@@ -5079,7 +5097,7 @@ async function handleApi(req, res, pathname) {
         const seeded = readDb();
         return sendJson(res, 200, {
             ok: true,
-            message: supabaseEnabled() ? "Bundled local data copied to Supabase shared database." : "Bundled local data copied to runtime database.",
+            message: sharedStateEnabled() ? `Bundled local data copied to ${STATE_BACKEND_LABEL} shared database.` : "Bundled local data copied to runtime database.",
             backupFile: backupFile,
             runtime: summarizeDb(seeded),
             dashboard: buildDashboard(seeded)
@@ -5175,9 +5193,9 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/integrations/status") {
         return sendJson(res, 200, {
             persistence: {
-                database: supabaseEnabled() ? "Supabase shared state" : "Server local state",
+                database: sharedStateEnabled() ? `${STATE_BACKEND_LABEL} shared state` : "Server local state",
                 storage: supabaseEnabled() ? "Supabase Storage" : "Server local storage",
-                configured: supabaseEnabled()
+                configured: sharedStateEnabled()
             },
             importFeed: {
                 directory: IMPORT_FEED_DIR,
@@ -8020,7 +8038,7 @@ async function handleApi(req, res, pathname) {
         let bill = db.billing.find(item => item.id === payload.invoiceId);
         // Recover from a stale Render worker.  The invoice may already have
         // been created by a concurrent request and committed to Supabase.
-        if (!bill && supabaseEnabled()) {
+        if (!bill && sharedStateEnabled()) {
             await loadDbFromSupabase();
             db = readDb();
             bill = db.billing.find(item => item.id === payload.invoiceId);
@@ -8068,7 +8086,7 @@ async function handleApi(req, res, pathname) {
         // Refresh even when a warm worker has an older Draft for this invoice.
         const closedBill = db.billing.find(item => item.id === payload.invoiceId && item.status === "Billed");
         if (closedBill) return sendJson(res, 200, { ok: true, bill: closedBill, dashboard: buildDashboard(db) });
-        if (supabaseEnabled()) {
+        if (sharedStateEnabled()) {
             await loadDbFromSupabase();
             db = readDb();
         }
@@ -8076,7 +8094,7 @@ async function handleApi(req, res, pathname) {
         // Same stale-worker recovery as email delivery: never reject a
         // committed invoice just because this request landed on another
         // warm process.
-        if (!bill && supabaseEnabled()) {
+        if (!bill && sharedStateEnabled()) {
             await loadDbFromSupabase();
             db = readDb();
             bill = db.billing.find(item => item.id === payload.invoiceId);
@@ -10813,8 +10831,8 @@ async function startServer() {
     await loadDbFromSupabase();
     server.listen(PORT, HOST, () => {
         console.log(`S.C.D.TRANSPORT server running → ${serverProto}://localhost:${PORT} (host ${HOST})`);
-        if (supabaseEnabled()) {
-            console.log(`[db] Shared data enabled via Supabase table ${SUPABASE_STATE_TABLE}/${SUPABASE_STATE_ID}`);
+        if (sharedStateEnabled()) {
+            console.log(`[db] Shared data enabled via ${STATE_BACKEND_LABEL} table ${SUPABASE_STATE_TABLE}/${SUPABASE_STATE_ID}`);
         }
     });
 }
@@ -10857,7 +10875,7 @@ if (process.env.SCD_IMPORT_TIMER !== "off" && process.env.NODE_ENV !== "test" &&
 }
 
 const independentPersonnelReader = personnelRead.createPersonnelReader({
-    shared: supabaseEnabled, request: supabaseRequest, stateId: SUPABASE_STATE_ID,
+    shared: sharedStateEnabled, request: stateRequest, stateId: SUPABASE_STATE_ID,
     readLocal: readDbFromFile, actorFor: sessionUser, directory: peopleViewer.directory,
     loginUsers, exportZip: exportPeopleDirectoryZip, sendJson,
 });

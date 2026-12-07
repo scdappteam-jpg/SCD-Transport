@@ -15,7 +15,7 @@ function persistContext(commit: (expected: string) => Promise<string>) {
   const uploads: {expected: string; users: number}[] = [];
   const ctx: Record<string, unknown> = {
     crypto: {randomUUID: () => Math.random().toString(36)},
-    supabaseEnabled: () => true,
+    sharedStateEnabled: () => true,
     sanitizedClone: (db: {users: unknown[]}) => ({users: [...db.users]}),
     snapshotVersions: new WeakMap(),
     dbPersistPromise: Promise.resolve(),
@@ -67,9 +67,9 @@ test('a save on a cache that was reloaded underneath it is refused, not uploaded
 test('sign-in sessions saved at the same time share one upload with the full list', async () => {
   const posts: unknown[][] = [];
   const ctx: Record<string, unknown> = {
-    supabaseEnabled: () => true, sanitizedClone: (rows: unknown[]) => [...rows], nowIso: () => 'now',
+    sharedStateEnabled: () => true, sanitizedClone: (rows: unknown[]) => [...rows], nowIso: () => 'now',
     authSessionStateId: () => 'sessions', authSessionPersistPromise: Promise.resolve(),
-    supabaseRequest: async (_m: string, _q: string, body: {data: {sessions: unknown[]}}) => { posts.push(body.data.sessions); await new Promise(r => setTimeout(r, 10)); },
+    stateRequest: async (_m: string, _q: string, body: {data: {sessions: unknown[]}}) => { posts.push(body.data.sessions); await new Promise(r => setTimeout(r, 10)); },
   };
   vm.createContext(ctx);
   vm.runInContext(authCode, ctx);
