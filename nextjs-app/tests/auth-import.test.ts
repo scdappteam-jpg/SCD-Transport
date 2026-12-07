@@ -50,7 +50,7 @@ test('migrated accounts sign in with their existing password; others are unaffec
     {legacyUserId:'U-NOHASH',authUserId:crypto.randomUUID(),passwordHash:null},
   ]));
   const auth=authImport.createLocalAuth({imported});
-  assert.deepEqual(auth.summary,{accounts:2,withHash:1,withoutHash:1,localAccounts:0});
+  assert.deepEqual(auth.summary,{accounts:2,withHash:1,withoutHash:1,suspended:0,localAccounts:0});
   assert.deepEqual(await auth.authenticate({id:'U-MIGRATED'},pw),{managed:true,valid:true});
   assert.deepEqual(await auth.authenticate({id:'U-MIGRATED'},other),{managed:true,valid:false});
   assert.deepEqual(await auth.authenticate({id:'U-MIGRATED'},''),{managed:true,valid:false});
@@ -110,9 +110,12 @@ test('import file builder writes a complete roster, checks the source count, and
     {legacy_user_id:'D',auth_user_id:crypto.randomUUID(),encrypted_password:null,blocked:true},
   ];
   const {doc,summary}=build({exportedAt:'2026-12-08 01:00:00.123+00',managedCount:4,rows},['A','B','C','D','L1','L2']);
-  assert.deepEqual(summary,{accounts:4,withHash:1,withoutHash:3,localAccounts:2,managedNotInApp:0});
+  assert.deepEqual(summary,{accounts:4,withHash:1,withoutHash:3,suspended:2,localAccounts:2,managedNotInApp:0});
   assert.equal(doc.exportedAt,'2026-12-08T01:00:00.123Z');
   assert.deepEqual(doc.accounts.map((a:{passwordHash:string|null})=>Boolean(a.passwordHash)),[true,false,false,false]);
+  // Banned/deleted is kept apart from "no usable hash".
+  assert.deepEqual(doc.accounts.map((a:{suspended:boolean})=>a.suspended),[false,false,true,true]);
+  assert.throws(()=>build({exportedAt:EXPORTED,managedCount:1,rows:[{legacy_user_id:'A',encrypted_password:ok}]},['A']),/blocked must be true or false/);
   assert.deepEqual(doc.localAccounts,['L1','L2']);
   // A short export (rows lost between count and list) is refused.
   assert.throws(()=>build({exportedAt:EXPORTED,managedCount:5,rows},['A']),/counted 5/);
@@ -125,7 +128,7 @@ test('import file builder writes a complete roster, checks the source count, and
   const {execFileSync}=require('node:child_process');
   const script=new URL('../scripts/auth-import-build.cjs',import.meta.url).pathname;
   const out=execFileSync(process.execPath,[script,'build',input,users,output],{encoding:'utf8'});
-  assert.match(out,/Supabase Auth accounts: 1 \(with hash: 1, need recovery: 0\), local-only: 1/);
+  assert.match(out,/Supabase Auth accounts: 1 \(with hash: 1, without hash: 0, of which suspended: 0\), local-only: 1/);
   assert.ok(!out.includes('$2'));
   assert.equal(fs.statSync(output).mode&0o777,0o600);
   assert.equal(authImport.loadImport(output).summary.withHash,1);
@@ -169,7 +172,7 @@ test('an account that used Supabase Auth but is missing from the file entirely c
   assert.throws(()=>authImport.parseImport(importDoc([{legacyUserId:'A',passwordHash:null}],{localAccounts:['A']})),/both/);
 });
 
-test('rollback to Supabase: credentials set in local mode win; unchanged accounts go back to Supabase Auth',()=>{
+test('rollback to Supabase: accounts whose credential was set in local mode are pending; unchanged ones use Supabase Auth',()=>{
   assert.equal(authImport.resolve({AUTH_ROLLBACK_SINCE:EXPORTED}).rollbackSince,Date.parse(EXPORTED));
   assert.throws(()=>authImport.resolve({AUTH_ROLLBACK_SINCE:'yesterday'}),/AUTH_ROLLBACK_SINCE/);
   const since=Date.parse(EXPORTED);
@@ -177,5 +180,48 @@ test('rollback to Supabase: credentials set in local mode win; unchanged account
   assert.equal(authImport.changedLocallySince({passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T00:00:00.000Z'},since),false);
   assert.equal(authImport.changedLocallySince({passwordChangedAt:'2026-12-08T02:00:00.000Z'},since),false);
   assert.equal(authImport.changedLocallySince({passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T02:00:00.000Z'},null),false);
-  assert.match(src,/if \(!user \|\| !supabaseEnabled\(\)\) return \{ managed: false, valid: false \};\n[^\n]*\n    if \(authImport\.changedLocallySince\(user, AUTH_CONFIG\.rollbackSince\)\) return \{ managed: false, valid: false \};/);
+  // Only after the Supabase profile lookup, and through the pending check.
+  assert.match(src,/if \(!profile\?\.auth_user_id \|\| !profile\.login_email\) return \{ managed: false, valid: false \};\n(?:\s*\/\/[^\n]*\n)*\s*if \(authImport\.changedLocallySince\(user, AUTH_CONFIG\.rollbackSince\)\) \{\n\s*const pending = await rollbackPendingSignIn/);
+});
+
+test('rollback: a pending account uses its local hash only while Supabase has not suspended it or set a newer password',()=>{
+  const now=Date.parse('2026-12-09T00:00:00.000Z');
+  const user={passwordHash:'scrypt$a$b',passwordChangedAt:'2026-12-08T02:00:00.000Z'};
+  const supa=(extra={})=>({id:crypto.randomUUID(),updated_at:'2026-12-07T23:00:00.000000Z',banned_until:null,deleted_at:null,...extra});
+  assert.equal(authImport.rollbackDecision(user,supa(),now),'local');
+  // Suspended in Supabase after the rollback: refused, local hash never checked.
+  assert.equal(authImport.rollbackDecision(user,supa({banned_until:'2027-12-09T00:00:00Z'}),now),'suspended');
+  assert.equal(authImport.rollbackDecision(user,supa({deleted_at:'2026-12-08T05:00:00Z'}),now),'suspended');
+  assert.equal(authImport.rollbackDecision(user,null,now),'suspended');
+  // A ban that has run out no longer counts.
+  assert.equal(authImport.rollbackDecision(user,supa({banned_until:'2026-12-08T00:00:00Z'}),now),'local');
+  // Password set in Supabase after the local one (Admin change there, or our own sync): Supabase checks it.
+  assert.equal(authImport.rollbackDecision(user,supa({updated_at:'2026-12-08T03:00:00.000000Z'}),now),'supabase');
+  assert.equal(authImport.rollbackDecision(user,supa({updated_at:''}),now),'supabase');
+});
+
+test('suspended at export stays suspended after an Admin PIN reset until lifted on purpose',async()=>{
+  const pw=secret();
+  const imported=authImport.parseImport(importDoc([{legacyUserId:'BANNED',passwordHash:null,suspended:true},{legacyUserId:'NOHASH',passwordHash:null}],{localAccounts:['ADMIN']}));
+  assert.equal(imported.summary.suspended,1);
+  const auth=authImport.createLocalAuth({imported});
+  const banned:{id:string;role:string;passwordHash?:string;passwordChangedAt?:string;importSuspensionLiftedAt?:string}={id:'BANNED',role:'Driver'};
+  assert.deepEqual(await auth.authenticate(banned,pw),{managed:true,valid:false,suspended:true});
+  // Admin PIN reset (credential set after export) does not lift it.
+  Object.assign(banned,{passwordHash:require('../src/server/attendance-device-auth.cjs').pinHash(pw),passwordChangedAt:'2026-12-08T03:00:00.000Z'});
+  assert.deepEqual(await auth.authenticate(banned,pw),{managed:true,valid:false,suspended:true});
+  assert.equal(auth.isSuspended(banned),true);
+  // Recovery (no hash) is a different state: a reset lets it in.
+  assert.equal(auth.isSuspended({id:'NOHASH'}),false);
+  // Lift: Admin only, with a reason, audited.
+  const admin={id:'ADMIN',role:'Admin'},db={users:[admin,banned,{id:'NOHASH',role:'Driver'}],hr:{auditLogs:[] as {action:string}[]}};
+  assert.throws(()=>auth.liftSuspension(db,{actor:{id:'X',role:'Driver'},userId:'BANNED',reason:'ok',at:'2026-12-08T04:00:00.000Z'}),/Admin/);
+  assert.throws(()=>auth.liftSuspension(db,{actor:admin,userId:'BANNED',reason:' ',at:'2026-12-08T04:00:00.000Z'}),/เหตุผล/);
+  assert.throws(()=>auth.liftSuspension(db,{actor:admin,userId:'NOHASH',reason:'x',at:'2026-12-08T04:00:00.000Z'}),(e:{code:string})=>e.code==='NOT_SUSPENDED');
+  assert.deepEqual(auth.liftSuspension(db,{actor:admin,userId:'BANNED',reason:'confirmed with HR',at:'2026-12-08T04:00:00.000Z'}),{ok:true,userId:'BANNED',recoveryRequired:false});
+  assert.equal(db.hr.auditLogs.at(-1)?.action,'AuthImportSuspensionLifted');
+  assert.deepEqual(await auth.authenticate(banned,pw),{managed:false,valid:false});
+  // File rules.
+  assert.throws(()=>authImport.parseImport(importDoc([{legacyUserId:'B',passwordHash:goHash(pw),suspended:true}])),/must not carry a hash/);
+  assert.throws(()=>authImport.parseImport(importDoc([{legacyUserId:'B',passwordHash:null,suspended:'yes'}])),/true or false/);
 });

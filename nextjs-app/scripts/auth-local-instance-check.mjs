@@ -27,23 +27,25 @@ const check = (name, ok, detail = '') => { results.push({name, ok}); console.log
 
 // 6-digit codes that pass the "not too easy" rule; never printed.
 const code = () => { for (;;) { const v = String(crypto.randomInt(100000, 1000000)); try { deviceAuth.validatePin(v, {code: ''}); return v; } catch {} } };
-const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code(), stay: code(), dropOld: code(), dropSupabase: code(), temp3: code()};
+const cred = {migrated: code(), migratedOld: code(), noHashOld: code(), local: code(), admin: code(), migratedPin: code(), changed: code(), temp: code(), temp2: code(), setPin: code(), stay: code(), dropOld: code(), dropSupabase: code(), temp3: code(), banOld: code(), banPin: code(), banTemp: code(), pend: code(), pendTemp: code(), pendSupabase: code()};
 const goHash = p => bcrypt.hashSync(p, 10).replace(/^\$2b\$/, '$2a$'); // Supabase writes $2a$
 const exportedAt = new Date(Date.now() - 60e3).toISOString();
 const beforeExport = new Date(Date.now() - 864e5).toISOString();
 
 // Supabase Auth as it stood at the export.  TDROP is a Supabase Auth account
 // that the export lost (it is in the source list, not in the file).
+// TBAN was banned in Supabase at the export.
 const supabaseUsers = {
     TMIG: {password: cred.migrated}, TNOHASH: {password: null}, TSTAY: {password: cred.stay}, TDROP: {password: cred.dropSupabase},
+    TBAN: {password: cred.banOld, bannedUntil: '2099-01-01T00:00:00Z'}, TPEND: {password: cred.pend},
 };
-for (const [id, u] of Object.entries(supabaseUsers)) Object.assign(u, {authUserId: crypto.randomUUID(), email: `${id.toLowerCase()}@test.invalid`});
-const appIds = ['TADMIN', 'TMIG', 'TNOHASH', 'TSTAY', 'TLOCAL', 'TDROP'];
+for (const [id, u] of Object.entries(supabaseUsers)) Object.assign(u, {authUserId: crypto.randomUUID(), email: `${id.toLowerCase()}@test.invalid`, updatedAt: beforeExport});
+const appIds = ['TADMIN', 'TMIG', 'TNOHASH', 'TSTAY', 'TLOCAL', 'TDROP', 'TBAN', 'TPEND'];
 // The file is built from exports that both lost TDROP, so TDROP is in neither
 // list of the file ("removed entirely").  The fresh lists used by verify have it.
 const appIdsAtBuild = appIds.filter(id => id !== 'TDROP');
-const exportRows = ['TMIG', 'TNOHASH', 'TSTAY'].map(id => ({legacy_user_id: id, auth_user_id: supabaseUsers[id].authUserId,
-    encrypted_password: supabaseUsers[id].password ? goHash(supabaseUsers[id].password) : null, blocked: false}));
+const exportRows = ['TMIG', 'TNOHASH', 'TSTAY', 'TBAN', 'TPEND'].map(id => ({legacy_user_id: id, auth_user_id: supabaseUsers[id].authUserId,
+    encrypted_password: supabaseUsers[id].password ? goHash(supabaseUsers[id].password) : null, blocked: Boolean(supabaseUsers[id].bannedUntil)}));
 const writeJson = (name, value) => { const f = path.join(T, name); fs.writeFileSync(f, JSON.stringify(value), {mode: 0o600}); return f; };
 // Import file built by the real builder from the two exports.
 const builder = path.join(APP, 'scripts/auth-import-build.cjs');
@@ -51,6 +53,7 @@ execFileSync(process.execPath, [builder, 'build', writeJson('export.json', {expo
     writeJson('app-users-at-build.json', appIdsAtBuild), IMPORT], {stdio: 'pipe'});
 writeJson('app-users.json', appIds);
 
+const banSessionToken = crypto.randomBytes(32).toString('base64url');
 const user = (id, role, extra = {}) => ({id, code: id, name: `Test ${id}`, role, status: 'Active', ...extra});
 fs.writeFileSync(path.join(DATA, 'db.json'), JSON.stringify({
     users: [
@@ -62,8 +65,11 @@ fs.writeFileSync(path.join(DATA, 'db.json'), JSON.stringify({
         user('TSTAY', 'Driver'),
         // Supabase Auth account missing from the file, with an older local hash from before the export.
         user('TDROP', 'Driver', {passwordHash: deviceAuth.pinHash(cred.dropOld), passwordChangedAt: beforeExport}),
+        // Banned in Supabase, still Active in the app, with an old local hash, a PIN and an open session.
+        user('TBAN', 'Driver', {passwordHash: deviceAuth.pinHash(cred.banOld), passwordChangedAt: beforeExport, pinHash: deviceAuth.pinHash(cred.banPin)}),
+        user('TPEND', 'Driver'),
     ],
-    authSessions: [], jobs: [], attachments: [], attendanceDeviceBindings: [],
+    authSessions: [{id: 'SES-TBAN', userId: 'TBAN', tokenHash: crypto.createHash('sha256').update(banSessionToken).digest('hex'), createdAt: beforeExport, expiresAt: new Date(Date.now() + 864e5).toISOString()}], jobs: [], attachments: [], attendanceDeviceBindings: [],
 }));
 
 let server, serverLog = '';
@@ -119,7 +125,8 @@ const fake = http.createServer((req, res) => {
             tokenCalls++;
             const {email, password} = JSON.parse(raw || '{}');
             const u = Object.values(supabaseUsers).find(x => x.email === email);
-            return u?.password && password === u.password ? send(200, {access_token: 'x'}) : send(400, {error: 'invalid_grant'});
+            const banned = u?.bannedUntil && Date.parse(u.bannedUntil) > Date.now();
+            return u?.password && !banned && password === u.password ? send(200, {access_token: 'x'}) : send(400, {error: 'invalid_grant'});
         }
         if (url.pathname === '/rest/v1/app_state') {
             const q = url.searchParams;
@@ -133,10 +140,11 @@ const fake = http.createServer((req, res) => {
             if (req.method === 'PATCH') { for (const r of rows) Object.assign(r, body); return send(200, rows.map(r => pick(r, q.get('select')))); }
         }
         const admin = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/);
-        if (admin && req.method === 'PUT') {
+        if (admin) {
             const u = Object.values(supabaseUsers).find(x => x.authUserId === decodeURIComponent(admin[1]));
             if (!u) return send(404, {});
-            u.password = JSON.parse(raw || '{}').password; return send(200, {id: u.authUserId});
+            if (req.method === 'PUT') { u.password = JSON.parse(raw || '{}').password; u.updatedAt = new Date().toISOString(); u.puts = (u.puts || 0) + 1; }
+            return send(200, {id: u.authUserId, updated_at: u.updatedAt, banned_until: u.bannedUntil || null, deleted_at: null});
         }
         return send(404, {message: 'not in stand-in'});
     });
@@ -145,7 +153,7 @@ const fake = http.createServer((req, res) => {
 try {
     // The file covers exactly the Supabase Auth source list; a fresh list with TDROP shows the gap.
     const verifyRun = ids => { try { return {code: 0, out: execFileSync(process.execPath, [builder, 'verify', IMPORT, writeJson('ids.json', ids), path.join(T, 'app-users.json')], {encoding: 'utf8'})}; } catch (e) { return {code: e.status, out: String(e.stdout)}; } };
-    const full = verifyRun(['TMIG', 'TNOHASH', 'TSTAY', 'TDROP']);
+    const full = verifyRun(['TMIG', 'TNOHASH', 'TSTAY', 'TBAN', 'TPEND', 'TDROP']);
     check('verify before cutover: source list with the dropped account is a MISMATCH', full.code === 1 && /missing from the file: TDROP/.test(full.out) && !full.out.includes('$2'));
     check('verify: an app account in neither list is reported', /App account in neither list: TDROP/.test(full.out));
 
@@ -155,7 +163,7 @@ try {
     await stop();
 
     const ok = await start('first start');
-    check('server starts and reports import counts without hashes', ok.up && /3 accounts, 1 need recovery, 2 local-only/.test(ok.log) && !ok.log.includes('$2a$'));
+    check('server starts and reports import counts without hashes', ok.up && /5 accounts, 1 need recovery, 1 suspended, 2 local-only/.test(ok.log) && !ok.log.includes('$2a$'));
 
     // --- Login with existing passwords ---------------------------------------
     const mig = await login('TMIG', cred.migrated);
@@ -167,6 +175,10 @@ try {
     expect('local (never Supabase) account still signs in', await login('TLOCAL', cred.local), 200);
     expect('second migrated account signs in with its existing password', await login('TSTAY', cred.stay), 200);
     expect('account dropped from the file: old local password refused, sent to recovery', await login('TDROP', cred.dropOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    // --- Suspended at export (banned in Supabase) -----------------------------
+    expect('banned account: old local password refused as suspended', await login('TBAN', cred.banOld), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    expect('banned account: device PIN refused as suspended', await device('TBAN', cred.banPin, crypto.randomBytes(32).toString('hex')), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    expect('banned account: session open before cutover no longer works', await me(banSessionToken), 401);
     expect('account dropped from the file: its Supabase password is refused too', await login('TDROP', cred.dropSupabase), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
     const admin = await login('TADMIN', cred.admin);
     expect('Admin signs in', admin, 200);
@@ -200,6 +212,14 @@ try {
     expect('recovery: Admin resets the account without hash', recovery, 200);
     expect('recovery: account signs in with the temporary PIN', await login('TNOHASH', cred.temp2), 200, b => b.user?.mustChangePassword === true);
     expect('recovery: old local password still refused', await login('TNOHASH', cred.noHashOld), 401);
+    expect('banned account: Admin PIN reset is accepted', await call('POST', '/api/admin/users/reset-pin', {userId: 'TBAN', pin: cred.banTemp, reason: 'recovery'}, admin.body.token), 200);
+    expect('banned account: still suspended after the PIN reset', await login('TBAN', cred.banTemp), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    expect('lift: refused without a reason', await call('POST', '/api/admin/users/lift-import-suspension', {userId: 'TBAN', reason: ''}, admin.body.token), 422);
+    const driver = await login('TLOCAL', cred.local);
+    expect('lift: refused for a non-Admin', await call('POST', '/api/admin/users/lift-import-suspension', {userId: 'TBAN', reason: 'x'}, driver.body.token), 403, b => b.code === 'FORBIDDEN');
+    expect('lift: Admin lifts the suspension on purpose', await call('POST', '/api/admin/users/lift-import-suspension', {userId: 'TBAN', reason: 'checked with HR'}, admin.body.token), 200);
+    expect('banned account: signs in with the temporary PIN only after the lift', await login('TBAN', cred.banTemp), 200, b => b.user?.mustChangePassword === true);
+    expect('pending account for rollback: Admin resets it in local mode', await call('POST', '/api/admin/users/reset-pin', {userId: 'TPEND', pin: cred.pendTemp, reason: 'local mode'}, admin.body.token), 200);
 
     // --- Restart: everything above survives -----------------------------------
     await stop(); await start('after restart');
@@ -209,6 +229,7 @@ try {
     expect('after restart: recovered account still signs in', await login('TNOHASH', cred.temp2), 200);
     expect('after restart: local account unchanged', await login('TLOCAL', cred.local), 200);
     expect('after restart: dropped account still refused', await login('TDROP', cred.dropOld), 403, b => b.code === 'ACCOUNT_RECOVERY_REQUIRED');
+    expect('after restart: lifted account still signs in', await login('TBAN', cred.banTemp), 200);
 
     // --- Rollback rehearsal: back to AUTH_BACKEND=supabase ---------------------
     // Writers stopped; the state written in local mode is copied back to the
@@ -233,13 +254,30 @@ try {
     const r = await start('rollback with AUTH_ROLLBACK_SINCE', {...supabaseEnv, AUTH_ROLLBACK_SINCE: exportedAt});
     check('rollback server is up', r.up, r.up ? '' : r.last);
     const callsBefore = tokenCalls;
-    expect('rollback: password set in local mode (Admin reset) still signs in', await login('TMIG', cred.temp), 200);
-    expect('rollback: pre-migration Supabase password refused for that account', await login('TMIG', cred.migrated), 401);
-    expect('rollback: recovered account keeps its local PIN', await login('TNOHASH', cred.temp2), 200);
-    check('rollback: accounts changed in local mode never reach Supabase Auth', tokenCalls === callsBefore);
+    expect('rollback: pre-migration Supabase password refused for an account changed in local mode', await login('TMIG', cred.migrated), 401);
+    expect('rollback: password set in local mode (Admin reset) signs in while pending', await login('TMIG', cred.temp), 200);
+    expect('rollback: recovered account keeps its local PIN while pending', await login('TNOHASH', cred.temp2), 200);
+    check('rollback: pending accounts are not checked by Supabase password sign-in', tokenCalls === callsBefore);
+    check('rollback: successful sign-in synced the password to Supabase Auth', supabaseUsers.TMIG.password === cred.temp && supabaseUsers.TNOHASH.password === cred.temp2);
+    expect('rollback: after sync, Supabase Auth checks the account again', await login('TMIG', cred.temp), 200);
+    check('rollback: that sign-in went to Supabase Auth', tokenCalls === callsBefore + 1);
+    expect('rollback: after sync, pre-migration password still refused', await login('TMIG', cred.migrated), 401);
+    // Supabase is the authority again: a ban there applies even to a pending account.
+    expect('rollback: account suspended at export (lifted only in local mode) follows Supabase: suspended', await login('TBAN', cred.banTemp), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    supabaseUsers.TPEND.bannedUntil = '2099-01-01T00:00:00Z';
+    const putsBefore = supabaseUsers.TPEND.puts || 0;
+    expect('rollback: pending account banned in Supabase after rollback is refused', await login('TPEND', cred.pendTemp), 403, b => b.code === 'ACCOUNT_SUSPENDED');
+    check('rollback: nothing written to Supabase for the banned account', (supabaseUsers.TPEND.puts || 0) === putsBefore);
+    supabaseUsers.TPEND.bannedUntil = null;
+    // An Admin sets the password directly in Supabase after rollback: Supabase wins over the local one.
+    Object.assign(supabaseUsers.TPEND, {password: cred.pendSupabase, updatedAt: new Date().toISOString()});
+    expect('rollback: password set directly in Supabase signs in', await login('TPEND', cred.pendSupabase), 200);
+    expect('rollback: local password of that account is refused', await login('TPEND', cred.pendTemp), 401);
+    check('rollback: local password was not synced over the Supabase one', supabaseUsers.TPEND.password === cred.pendSupabase);
+    const tokensBeforeStay = tokenCalls;
     expect('rollback: unchanged migrated account signs in through Supabase Auth', await login('TSTAY', cred.stay), 200);
     expect('rollback: unchanged migrated account, wrong password refused', await login('TSTAY', code()), 401);
-    check('rollback: unchanged accounts do use Supabase Auth', tokenCalls === callsBefore + 2);
+    check('rollback: unchanged accounts do use Supabase Auth', tokenCalls === tokensBeforeStay + 2);
     expect('rollback: dropped account signs in with its Supabase password again', await login('TDROP', cred.dropSupabase), 200);
     expect('rollback: dropped account, old local password still refused', await login('TDROP', cred.dropOld), 401);
     expect('rollback: local-only account unchanged', await login('TLOCAL', cred.local), 200);

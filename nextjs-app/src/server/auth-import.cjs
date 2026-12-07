@@ -14,6 +14,10 @@
 //  - localAccounts: every other account, confirmed as never checked by
 //    Supabase Auth.
 // Rules, in order:
+//  0. Suspended in Supabase at export (banned, deleted, or no Supabase user):
+//     refused with ACCOUNT_SUSPENDED, sessions included.  An Admin PIN reset
+//     does not lift it; only the deliberate Admin action does
+//     (importSuspensionLiftedAt later than exportedAt).
 //  1. Credential set by this system after the export (passwordChangedAt later
 //     than exportedAt, with a local hash): the local hash, for any account.
 //     This covers changes, Admin resets and accounts created after cutover.
@@ -34,9 +38,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Rollback from local to Supabase: Supabase still holds the passwords from
 // before the move, while changes and resets made in local mode exist only as
 // local hashes.  AUTH_ROLLBACK_SINCE (the exportedAt of the import that was
-// used) makes those newer local credentials win over Supabase Auth, so a
-// password changed after cutover keeps working and the pre-move one does not
-// come back.  Accounts not changed since keep signing in through Supabase.
+// used) marks those accounts as waiting for sync.  For them only, and only
+// while Supabase holds nothing newer (see rollbackDecision), the local hash is
+// checked; a successful sign-in writes the password to Supabase Auth, and
+// from then on Supabase checks it again.  Supabase's ban/delete state is read
+// first every time.  Accounts not changed in local mode use Supabase as usual.
 function rollbackSince(env) {
     const raw = String(env.AUTH_ROLLBACK_SINCE || '').trim();
     if (!raw) return null;
@@ -48,6 +54,21 @@ function rollbackSince(env) {
 function changedLocallySince(user, since) {
     const changed = Date.parse(user?.passwordChangedAt || '');
     return since !== null && Boolean(user?.passwordHash) && Number.isFinite(changed) && changed > since;
+}
+
+// Pending account during rollback; supabaseUser is GoTrue's admin user (or null).
+//  'suspended': no Supabase user, deleted, or banned now;
+//  'supabase':  Supabase holds a credential newer than the local one (changed
+//               there directly by an Admin, or already synced);
+//  'local':     still waiting for sync: check the local hash, then sync.
+function rollbackDecision(user, supabaseUser, now = Date.now()) {
+    if (!supabaseUser || supabaseUser.deleted_at) return 'suspended';
+    const banned = Date.parse(supabaseUser.banned_until || '');
+    if (Number.isFinite(banned) && banned > now) return 'suspended';
+    const remote = Date.parse(supabaseUser.updated_at || '');
+    const local = Date.parse(user?.passwordChangedAt || '');
+    if (!Number.isFinite(remote) || !Number.isFinite(local) || remote >= local) return 'supabase';
+    return 'local';
 }
 
 function resolve(env = process.env) {
@@ -69,7 +90,7 @@ function parseImport(text) {
     if (!Number.isFinite(exportedAt)) throw new Error('AUTH_IMPORT_FILE needs exportedAt');
     if (!Array.isArray(doc.accounts)) throw new Error('AUTH_IMPORT_FILE needs an accounts list');
     const accounts = new Map();
-    let withHash = 0;
+    let withHash = 0, suspended = 0;
     doc.accounts.forEach((account, index) => {
         const id = String(account?.legacyUserId || '').trim();
         if (!id) throw new Error(`AUTH_IMPORT_FILE account ${index + 1}: legacyUserId missing`);
@@ -77,8 +98,11 @@ function parseImport(text) {
         if (account.authUserId && !UUID.test(String(account.authUserId))) throw new Error(`AUTH_IMPORT_FILE account ${id}: authUserId is not a UUID`);
         const hash = account.passwordHash == null || account.passwordHash === '' ? '' : String(account.passwordHash);
         if (hash && !BCRYPT.test(hash)) throw new Error(`AUTH_IMPORT_FILE account ${id}: passwordHash is not a bcrypt hash`);
+        if (account.suspended !== undefined && typeof account.suspended !== 'boolean') throw new Error(`AUTH_IMPORT_FILE account ${id}: suspended must be true or false`);
+        if (account.suspended && hash) throw new Error(`AUTH_IMPORT_FILE account ${id}: a suspended account must not carry a hash`);
         if (hash) withHash++;
-        accounts.set(id, {hash});
+        if (account.suspended) suspended++;
+        accounts.set(id, {hash, suspended: account.suspended === true});
     });
     if (Number.isInteger(doc.count) && doc.count !== accounts.size) throw new Error(`AUTH_IMPORT_FILE count ${doc.count} does not match ${accounts.size} accounts`);
     if (!Array.isArray(doc.localAccounts)) throw new Error('AUTH_IMPORT_FILE needs a localAccounts list (accounts never checked by Supabase Auth)');
@@ -90,7 +114,7 @@ function parseImport(text) {
         if (localAccounts.has(id)) throw new Error(`AUTH_IMPORT_FILE local account ${index + 1}: duplicate ${id}`);
         localAccounts.add(id);
     });
-    return {exportedAt, accounts, localAccounts, summary: {accounts: accounts.size, withHash, withoutHash: accounts.size - withHash, localAccounts: localAccounts.size}};
+    return {exportedAt, accounts, localAccounts, summary: {accounts: accounts.size, withHash, withoutHash: accounts.size - withHash, suspended, localAccounts: localAccounts.size}};
 }
 
 function loadImport(file) {
@@ -104,9 +128,30 @@ function createLocalAuth({imported, compare = defaultCompare}) {
     function credentialSetAfterExport(user) {
         return changedLocallySince(user, imported.exportedAt);
     }
+    function isSuspended(user) {
+        if (!managedEntry(user)?.suspended) return false;
+        const lifted = Date.parse(user.importSuspensionLiftedAt || '');
+        return !(Number.isFinite(lifted) && lifted > imported.exportedAt);
+    }
+    // Deliberate Admin action; the only way out of rule 0.  Written to the HR audit log.
+    function liftSuspension(db, {actor, userId, reason, at}) {
+        const fail = (message, statusCode, code) => { throw Object.assign(new Error(message), {statusCode, code}); };
+        if (!actor || actor.role !== 'Admin') fail('เฉพาะ Admin เท่านั้น', 403, 'FORBIDDEN');
+        const text = String(reason || '').trim();
+        if (!text) fail('กรุณาระบุเหตุผลการปลดระงับ', 422, 'REASON_REQUIRED');
+        const target = (db.users || []).find(u => u.id === String(userId || '').trim()) || fail('ไม่พบบัญชีนี้', 404, 'USER_NOT_FOUND');
+        if (!isSuspended(target)) fail('บัญชีนี้ไม่ได้ถูกระงับจากการย้ายระบบ', 409, 'NOT_SUSPENDED');
+        if (target.id === actor.id) fail('ปลดระงับบัญชีของตัวเองไม่ได้', 409, 'SELF_LIFT');
+        Object.assign(target, {importSuspensionLiftedAt: at, importSuspensionLiftedBy: actor.id, updatedAt: at});
+        db.hr ||= {}; db.hr.auditLogs ||= [];
+        db.hr.auditLogs.push({id: `HRAUD-${Date.now()}-${require('node:crypto').randomBytes(3).toString('hex')}`, action: 'AuthImportSuspensionLifted', actorId: actor.id,
+            detail: {employeeId: target.id, code: target.code || '', reason: text.slice(0, 300)}, at});
+        return {ok: true, userId: target.id, recoveryRequired: !(credentialSetAfterExport(target) || managedEntry(target)?.hash)};
+    }
     // Same result shape as authenticateWithSupabaseAuth.
     async function authenticate(user, password) {
         if (!user) return {managed: false, valid: false};
+        if (isSuspended(user)) return {managed: true, valid: false, suspended: true};
         if (credentialSetAfterExport(user)) return {managed: false, valid: false};
         const entry = managedEntry(user);
         if (!entry) {
@@ -119,7 +164,7 @@ function createLocalAuth({imported, compare = defaultCompare}) {
         catch { valid = false; }
         return {managed: true, valid};
     }
-    return {authenticate, managedEntry, credentialSetAfterExport, summary: imported.summary};
+    return {authenticate, managedEntry, credentialSetAfterExport, isSuspended, liftSuspension, summary: imported.summary};
 }
 
 function defaultCompare(password, hash) {
@@ -130,4 +175,4 @@ function defaultCompare(password, hash) {
     return bcrypt.compare(password, hash);
 }
 
-module.exports = {FORMAT, resolve, parseImport, loadImport, createLocalAuth, changedLocallySince};
+module.exports = {FORMAT, resolve, parseImport, loadImport, createLocalAuth, changedLocallySince, rollbackDecision};

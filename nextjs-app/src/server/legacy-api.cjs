@@ -167,7 +167,7 @@ const SUPABASE_STATE_CHECK_INTERVAL_MS = Math.max(5000, Number(process.env.SUPAB
 // Supabase, AUTH_IMPORT_FILE).  A wrong value or unreadable file stops the server.
 const AUTH_CONFIG = authImport.resolve(process.env);
 const localManagedAuth = AUTH_CONFIG.backend === "local" ? authImport.createLocalAuth({ imported: authImport.loadImport(AUTH_CONFIG.file) }) : null;
-if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash} need recovery, ${localManagedAuth.summary.localAccounts} local-only.`);
+if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash - localManagedAuth.summary.suspended} need recovery, ${localManagedAuth.summary.suspended} suspended, ${localManagedAuth.summary.localAccounts} local-only.`);
 const SUPABASE_AUTH_TIMEOUT_MS = Math.max(3000, Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || 12000));
 
 // Production must fail closed.  The old SCD_SERVER_AUTH_REQUIRED=false flag
@@ -1563,8 +1563,6 @@ async function fetchSupabaseAuth(url, options = {}) {
 async function authenticateWithSupabaseAuth(user, password) {
     if (localManagedAuth) return localManagedAuth.authenticate(user, password);
     if (!user || !supabaseEnabled()) return { managed: false, valid: false };
-    // After a rollback from local sign-in: a credential set in local mode wins (see auth-import.cjs).
-    if (authImport.changedLocallySince(user, AUTH_CONFIG.rollbackSince)) return { managed: false, valid: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id,login_email&limit=1`;
     let profileResponse;
     try {
@@ -1578,6 +1576,13 @@ async function authenticateWithSupabaseAuth(user, password) {
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
     if (!profile?.auth_user_id || !profile.login_email) return { managed: false, valid: false };
+    // After a rollback from local sign-in (see auth-import.cjs): only an account
+    // whose password was set in local mode and not yet synced uses its local
+    // hash, and only if Supabase has not suspended it or set a newer password.
+    if (authImport.changedLocallySince(user, AUTH_CONFIG.rollbackSince)) {
+        const pending = await rollbackPendingSignIn(user, profile.auth_user_id, password);
+        if (pending) return pending;
+    }
     try {
         const response = await fetchSupabaseAuth(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
             method: "POST",
@@ -1588,6 +1593,35 @@ async function authenticateWithSupabaseAuth(user, password) {
     } catch (_) {
         return { managed: true, valid: false, unavailable: true };
     }
+}
+
+async function rollbackPendingSignIn(user, authUserId, password) {
+    const adminUrl = `${SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(authUserId)}`;
+    let supabaseUser = null;
+    try {
+        const response = await fetchSupabaseAuth(adminUrl, { headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY) });
+        if (response.ok) supabaseUser = await response.json().catch(() => null);
+        else if (response.status !== 404) return { managed: true, valid: false, unavailable: true };
+        if (response.ok && !supabaseUser) return { managed: true, valid: false, unavailable: true };
+    } catch (_) {
+        return { managed: true, valid: false, unavailable: true };
+    }
+    const decision = authImport.rollbackDecision(user, supabaseUser);
+    if (decision === "suspended") return { managed: true, valid: false, suspended: true };
+    if (decision === "supabase") return null;
+    if (!await serverPasswordMatchesAsync(password, user.passwordHash)) return { managed: true, valid: false };
+    // Sync: from now on Supabase holds this password (and a newer updated_at), so it checks it again.
+    try {
+        const response = await fetchSupabaseAuth(adminUrl, {
+            method: "PUT",
+            headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": "application/json" },
+            body: JSON.stringify({ password: String(password || "") })
+        });
+        if (!response.ok) console.warn(`[auth] Rollback sync to Supabase Auth failed for ${user.id}: HTTP ${response.status}; will retry at next sign-in.`);
+    } catch (_) {
+        console.warn(`[auth] Rollback sync to Supabase Auth failed for ${user.id}; will retry at next sign-in.`);
+    }
+    return { managed: true, valid: true };
 }
 
 async function updateSupabaseAuthPassword(user, password) {
@@ -1648,7 +1682,9 @@ function sessionUser(db, req) {
     const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!token) return null;
     const session = authTestMode.sessionFor(db, token);
-    return session ? (db.users || []).find(user => user.id === session.userId) || null : null;
+    const user = session ? (db.users || []).find(item => item.id === session.userId) || null : null;
+    // Suspended at the auth import: open sessions stop working too.
+    return user && localManagedAuth?.isSuspended(user) ? null : user;
 }
 // SIT rehearsal evidence is allowed only on SIT houses assigned to that driver.
 function livePhotoSimulation(jobs, payload) {
@@ -4081,6 +4117,7 @@ async function handleApi(req, res, pathname) {
         if (!user) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         const supabaseAuth = await authenticateWithSupabaseAuth(user, payload.password);
         if (supabaseAuth.managed && supabaseAuth.unavailable) return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
+        if (supabaseAuth.managed && supabaseAuth.suspended) return sendJson(res, 403, { error: "บัญชีนี้ถูกระงับ กรุณาติดต่อ Admin", code: "ACCOUNT_SUSPENDED" });
         if (supabaseAuth.managed && supabaseAuth.recoveryRequired) return sendJson(res, 403, { error: "บัญชีนี้ต้องกู้คืนรหัสผ่าน กรุณาติดต่อ HR หรือ Admin เพื่อรีเซ็ต PIN", code: "ACCOUNT_RECOVERY_REQUIRED" });
         if (supabaseAuth.managed && !supabaseAuth.valid) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         if (!supabaseAuth.managed) {
@@ -4109,6 +4146,7 @@ async function handleApi(req, res, pathname) {
         try {
             // Check the PIN off the event loop, then work on the live state.
             const candidate=attendanceDeviceAuth.findUser(db,payload.login);
+            if(candidate&&localManagedAuth?.isSuspended(candidate))return sendJson(res,403,{error:'บัญชีนี้ถูกระงับ กรุณาติดต่อ Admin',code:'ACCOUNT_SUSPENDED'});
             const pinMatched=candidate?.pinHash?await attendanceDeviceAuth.pinMatchesAsync(payload.pin,candidate.pinHash):false;
             db=readDb();
             const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;
@@ -4192,6 +4230,16 @@ async function handleApi(req, res, pathname) {
         } catch (error) {
             return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code });
         }
+    }
+    if (req.method === "POST" && pathname === "/api/admin/users/lift-import-suspension") {
+        const payload = await parseBody(req);
+        if (!localManagedAuth) return sendJson(res, 409, { error: "ใช้ได้เฉพาะเมื่อเปิด AUTH_BACKEND=local", code: "NOT_LOCAL_AUTH" });
+        try {
+            const result = localManagedAuth.liftSuspension(db, { actor: sessionUser(db, req), userId: payload.userId, reason: payload.reason, at: nowIso() });
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+            return sendJson(res, 200, result);
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
     if (req.method === "GET" && pathname === "/api/admin/staff-access") {
         try {

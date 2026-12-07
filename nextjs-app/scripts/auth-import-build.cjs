@@ -40,8 +40,10 @@
 //
 //   node scripts/auth-import-build.cjs verify /path/auth-import.json supabase-auth-ids.json app-users.json
 //
-// Accounts whose Supabase user is missing, deleted or banned, or has no bcrypt
-// hash, get no hash and must go through account recovery (Admin PIN reset).
+// Accounts whose Supabase user is missing, deleted or banned get no hash and
+// suspended: true; the app refuses them until an Admin lifts the suspension on
+// purpose.  Accounts with no usable bcrypt hash get no hash and go through
+// account recovery (Admin PIN reset).
 // The output holds password hashes: written owner-only; only counts are printed.
 
 const fs = require('node:fs');
@@ -65,8 +67,11 @@ function build(exportDoc, appUserIds) {
     if (exportDoc.managedCount !== rows.length) throw new Error(`Export has ${rows.length} rows but the source counted ${exportDoc.managedCount} Supabase Auth accounts`);
     const accounts = rows.map(row => {
         const hash = String(row.encrypted_password || '');
+        if (typeof row.blocked !== 'boolean') throw new Error(`Export row ${String(row.legacy_user_id || '?')}: blocked must be true or false`);
         const usable = !row.blocked && BCRYPT.test(hash);
-        return {legacyUserId: String(row.legacy_user_id || '').trim(), authUserId: row.auth_user_id || null, passwordHash: usable ? hash : null};
+        // Suspended (banned, deleted, or no Supabase user) is kept apart from
+        // "no usable hash": a PIN reset recovers the latter, never the former.
+        return {legacyUserId: String(row.legacy_user_id || '').trim(), authUserId: row.auth_user_id || null, passwordHash: usable ? hash : null, suspended: row.blocked === true};
     });
     const managed = new Set(accounts.map(account => account.legacyUserId));
     const appIds = ids(appUserIds);
@@ -102,7 +107,7 @@ function main([command, ...args]) {
         const {doc, summary} = build(readJson(exportFile), readJson(appUsersFile));
         fs.writeFileSync(output, JSON.stringify(doc), {mode: 0o600});
         fs.chmodSync(output, 0o600);
-        console.log(`Supabase Auth accounts: ${summary.accounts} (with hash: ${summary.withHash}, need recovery: ${summary.withoutHash}), local-only: ${summary.localAccounts}, Supabase accounts not in app: ${summary.managedNotInApp}, exportedAt: ${doc.exportedAt}`);
+        console.log(`Supabase Auth accounts: ${summary.accounts} (with hash: ${summary.withHash}, without hash: ${summary.withoutHash}, of which suspended: ${summary.suspended}), local-only: ${summary.localAccounts}, Supabase accounts not in app: ${summary.managedNotInApp}, exportedAt: ${doc.exportedAt}`);
         return 0;
     }
     if (command === 'verify' && (args.length === 2 || args.length === 3)) {
