@@ -112,35 +112,43 @@ function after(db, kind, snapshotBefore, importedJobs, { at, fileName = "" } = {
     return report;
 }
 
+// Biggest Masters first, at most three, so the card stays short; the rest is a count.
+const MASTER_PREVIEW = 3;
 const byMaster = rows => {
     const groups = new Map();
     for (const row of rows) groups.set(row.mawbNumber || "ไม่มี Master", [...(groups.get(row.mawbNumber || "ไม่มี Master") || []), row.houseNumber]);
-    const list = [...groups].sort(([a], [b]) => (a === "ไม่มี Master") - (b === "ไม่มี Master")).map(([master, houses]) => `Master ${master} (${houses.length} House)`);
-    return list.slice(0, LIST).join(" · ") + (list.length > LIST ? ` · และอีก ${list.length - LIST} Master` : "");
+    const list = [...groups].sort(([a, x], [b, y]) => (a === "ไม่มี Master") - (b === "ไม่มี Master") || y.length - x.length)
+        .map(([master, houses]) => master === "ไม่มี Master" ? `ยังไม่มี Master ${houses.length} House` : `Master ${master} (${houses.length} House)`);
+    return list.slice(0, MASTER_PREVIEW).join(" · ") + (list.length > MASTER_PREVIEW ? ` · และอีก ${list.length - MASTER_PREVIEW} Master` : "");
 };
 const changeText = changes => changes.map(c => `${c.label} ${c.from || "-"} → ${c.to || "-"}`).join(" · ");
-const fileName = report => report.fileName ? ` (${report.fileName})` : "";
+const FILE_LABEL = { consol: "Consol Planning", pickup: "Pickup Report" };
+const fileLabel = report => FILE_LABEL[report.kind] || report.fileName || "ไฟล์";
+// One House opens that job; several open the job list (opening only the first House misled people).
+const target = rows => rows.length === 1 ? { houseNumber: rows[0].houseNumber } : { houseNumber: rows[0].houseNumber, extra: { houseCount: rows.length } };
 
 // The alerts to send for one import, for srs-alerts.notify.
+// Each message: what happened · what to do · which Masters, one per line.
 function alerts(report) {
-    const out = [], where = fileName(report);
-    if (report.newJobs.length) out.push({ kind: "Import-NewJobs", title: `งานใหม่จากไฟล์ ${report.newJobs.length} งาน`, severity: "info", roles: ROLES,
-        houseNumber: report.newJobs[0].houseNumber, message: `งานใหม่จากไฟล์${where} ${report.newJobs.length} งาน: ${byMaster(report.newJobs)}` });
+    const out = [], file = fileLabel(report);
+    if (report.newJobs.length) out.push({ kind: "Import-NewJobs", title: `งานใหม่ ${report.newJobs.length} House จาก ${file}`, severity: "info", roles: ROLES, ...target(report.newJobs),
+        message: `ต้องทำ: CS ตรวจและยืนยันงาน\n${byMaster(report.newJobs)}` });
     const urgent = report.changed.filter(c => c.inProgress);
-    for (const c of urgent.slice(0, MAX_JOB_ALERTS)) out.push({ kind: "Import-ChangedInProgress", title: `ไฟล์เปลี่ยน House ${c.houseNumber} ที่เริ่มงานแล้ว`, severity: "danger", roles: ROLES,
-        houseNumber: c.houseNumber, message: `ไฟล์เปลี่ยนหลังเริ่มงาน House ${c.houseNumber}${c.mawbNumber ? ` · Master ${c.mawbNumber}` : ""}: ${changeText(c.changes)} · CS ตรวจและยืนยันการเปลี่ยน` });
-    if (urgent.length > MAX_JOB_ALERTS) out.push({ kind: "Import-ChangedInProgress", title: "ไฟล์เปลี่ยนงานที่เริ่มแล้วอีกหลายงาน", severity: "danger", roles: ROLES,
-        houseNumber: urgent[MAX_JOB_ALERTS].houseNumber, message: `ไฟล์เปลี่ยนงานที่เริ่มแล้วอีก ${urgent.length - MAX_JOB_ALERTS} House ดูที่รายการเปลี่ยนแปลงจากไฟล์` });
+    for (const c of urgent.slice(0, MAX_JOB_ALERTS)) out.push({ kind: "Import-ChangedInProgress", title: `งานที่เริ่มแล้วถูกแก้ใน ${file} · House ${c.houseNumber}`, severity: "danger", roles: ROLES,
+        houseNumber: c.houseNumber, message: `ที่เปลี่ยน: ${changeText(c.changes)}${c.mawbNumber ? ` (Master ${c.mawbNumber})` : ""}\nต้องทำ: CS ตรวจและกดยืนยันการเปลี่ยน แจ้งคนขับ/คลังถ้าเกี่ยว` });
+    if (urgent.length > MAX_JOB_ALERTS) out.push({ kind: "Import-ChangedInProgress", title: `งานที่เริ่มแล้วถูกแก้อีก ${urgent.length - MAX_JOB_ALERTS} House`, severity: "danger", roles: ROLES,
+        houseNumber: urgent[MAX_JOB_ALERTS].houseNumber, extra: { houseCount: urgent.length - MAX_JOB_ALERTS }, message: "ต้องทำ: CS ตรวจและกดยืนยันทีละงาน ในรายการเปลี่ยนแปลงจากไฟล์" });
     const waiting = report.changed.filter(c => !c.inProgress);
     if (waiting.length) {
         const fields = [...new Set(waiting.flatMap(c => c.changes.map(x => x.label)))].join(" · ");
-        out.push({ kind: "Import-Changed", title: `ไฟล์อัปเดต ${waiting.length} งานที่ยังไม่เริ่ม`, severity: "warning", roles: ROLES, houseNumber: waiting[0].houseNumber,
-            message: `ไฟล์อัปเดต${where} ${waiting.length} งานที่ยังไม่เริ่ม (${fields}): ${byMaster(waiting)}` });
+        // Not started yet: the import already updated these jobs, so this is information, not a warning.
+        out.push({ kind: "Import-Changed", title: `ข้อมูลอัปเดต ${waiting.length} House (ยังไม่เริ่มงาน)`, severity: "info", roles: ROLES, ...target(waiting),
+            message: `ระบบอัปเดตตาม ${file} ให้แล้ว ไม่ต้องทำอะไร\nที่เปลี่ยน: ${fields}\n${byMaster(waiting)}` });
     }
-    if (report.missing.length) out.push({ kind: "Import-MissingFromFile", title: `House หายจากไฟล์ ${report.missing.length} งาน`, severity: "warning", roles: ROLES,
-        houseNumber: report.missing[0].houseNumber, message: `House ที่ยังรอทำหายจากไฟล์${where} ${report.missing.length} งาน อาจถูกยกเลิกหรือเลื่อน ตรวจกับลูกค้า: ${byMaster(report.missing)}` });
-    if (report.partialFile) out.push({ kind: "Import-PartialFile", title: "ไฟล์อาจไม่ครบ", severity: "warning", roles: ROLES,
-        message: `ไฟล์${where} มีงานน้อยกว่าที่รออยู่เกินครึ่ง ระบบไม่ถือว่างานที่หายถูกยกเลิก ตรวจว่าไฟล์ครบหรือไม่` });
+    if (report.missing.length) out.push({ kind: "Import-MissingFromFile", title: `${report.missing.length} House ไม่อยู่ใน ${file} ล่าสุด`, severity: "warning", roles: ROLES, ...target(report.missing),
+        message: `อาจถูกยกเลิกหรือเลื่อน\nต้องทำ: เช็กกับลูกค้าก่อนส่งคนขับ\n${byMaster(report.missing)}` });
+    if (report.partialFile) out.push({ kind: "Import-PartialFile", title: `${file} อาจไม่ครบ`, severity: "warning", roles: ROLES,
+        message: "ไฟล์มีงานน้อยกว่าที่รออยู่เกินครึ่ง ระบบจึงยังไม่ถือว่างานที่หายถูกยกเลิก\nต้องทำ: ตรวจว่าดาวน์โหลดไฟล์ครบ แล้ว Import ใหม่" });
     return out;
 }
 
