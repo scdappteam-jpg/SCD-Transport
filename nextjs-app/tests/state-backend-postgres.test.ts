@@ -213,3 +213,28 @@ test('the server save and load path keeps chunks, sessions and versions intact o
   assert.equal(reloads,0);
   assert.ok(logs.some(m=>m.includes('Loaded shared data from PostgreSQL')));
 });
+
+test('the RESTORE_SUPABASE seed shortcut cannot overwrite a PostgreSQL state database',async()=>{
+  const start=src.indexOf('if ((req.method === "GET" || req.method === "POST") && pathname === "/api/admin/seed-bundle-db") {');
+  const route=src.slice(start,src.indexOf('if (req.method === "GET" && pathname === "/api/warehouse/maps")',start));
+  const run=async({backend,supabase,seed,confirm}:{backend:string;supabase:boolean;seed:boolean;confirm:string})=>{
+    const writes:string[]=[];let status=0;
+    const context=vm.createContext({URL,PORT:3000,STATE_BACKEND:backend,STATE_BACKEND_LABEL:backend,process:{env:{SEED_BUNDLE_DB:seed?'true':''}},
+      supabaseEnabled:()=>supabase,sharedStateEnabled:()=>backend==='postgres'||supabase,
+      req:{method:'POST',url:'/api/admin/seed-bundle-db'},res:{},pathname:'/api/admin/seed-bundle-db',parseBody:async()=>({confirm}),
+      sendJson:(_r:unknown,code:number)=>{status=code;},readBundledDb:()=>({users:[]}),DB_FILE:'/nonexistent/db.json',fs:{existsSync:()=>false,copyFileSync:()=>writes.push('file')},path:{join:()=>'x'},ROOT:'/',
+      ensureCoreUsers:()=>{},ensureDbShape:()=>{},persistDbToSupabase:async()=>{writes.push('shared');},writeDb:()=>writes.push('cache'),readDb:()=>({}),summarizeDb:()=>({}),buildDashboard:()=>({}),dbCache:null});
+    await vm.runInContext(`(async()=>{${route}})()`,context);
+    return {status,writes};
+  };
+  // PostgreSQL with seeding off: the shortcut is refused and nothing is written.
+  for(const confirm of ['RESTORE_SUPABASE','LOCAL','']){
+    const r=await run({backend:'postgres',supabase:true,seed:false,confirm});
+    assert.equal(r.status,403,confirm);assert.deepEqual(r.writes,[],confirm);
+  }
+  // Unchanged on Supabase: the shortcut still works there, and off without Supabase.
+  assert.equal((await run({backend:'supabase',supabase:true,seed:false,confirm:'RESTORE_SUPABASE'})).status,200);
+  assert.equal((await run({backend:'supabase',supabase:false,seed:false,confirm:'RESTORE_SUPABASE'})).status,403);
+  // The explicit SEED_BUNDLE_DB=true + LOCAL path keeps its existing meaning.
+  assert.equal((await run({backend:'postgres',supabase:false,seed:true,confirm:'LOCAL'})).status,200);
+});

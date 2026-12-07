@@ -5072,10 +5072,14 @@ async function handleApi(req, res, pathname) {
         const confirmed = url.searchParams.get("confirm") === "LOCAL" || payload.confirm === "LOCAL";
         const restoreSupabase = url.searchParams.get("confirm") === "RESTORE_SUPABASE" || payload.confirm === "RESTORE_SUPABASE";
         const seedEnabled = String(process.env.SEED_BUNDLE_DB || "").toLowerCase() === "true";
-        if ((!seedEnabled || !confirmed) && !(sharedStateEnabled() && restoreSupabase)) {
+        // The RESTORE_SUPABASE shortcut skips SEED_BUNDLE_DB.  It stays limited
+        // to the Supabase state backend it was made for; it must never let a
+        // bundled file overwrite a PostgreSQL state database.
+        const restoreShortcut = STATE_BACKEND === "supabase" && supabaseEnabled() && restoreSupabase;
+        if ((!seedEnabled || !confirmed) && !restoreShortcut) {
             return sendJson(res, 403, {
                 ok: false,
-                error: "Set SEED_BUNDLE_DB=true and call with confirm=LOCAL, or call confirm=RESTORE_SUPABASE when Supabase is enabled."
+                error: "Set SEED_BUNDLE_DB=true and call with confirm=LOCAL, or call confirm=RESTORE_SUPABASE when the state backend is Supabase."
             });
         }
         const bundled = readBundledDb();
