@@ -3,6 +3,7 @@ const billingClose = require('./billing-close.cjs');
 const stateHttp = require('./state-http.cjs');
 const stateCommit = require('./state-commit.cjs');
 const stateBackend = require('./state-backend.cjs');
+const objectStorage = require('./object-storage.cjs');
 const authImport = require('./auth-import.cjs');
 const personnelRead = require('./personnel-read.cjs');
 const supabaseServiceAuth = require('./supabase-service-auth.cjs');
@@ -133,7 +134,12 @@ const SUPABASE_URL = (process.env.SUPABASE_URL || "").replace(/\/$/, "");
 const SUPABASE_KEY = supabaseServiceAuth.serviceKey();
 
 const SUPABASE_STATE_TABLE = process.env.SUPABASE_STATE_TABLE || "app_state";
-const durableAttachments = attachmentStorageService.createStorage({url: SUPABASE_URL, key: SUPABASE_KEY});
+// Where durable file copies live: "supabase" (default, unchanged) or "local"
+// (STORAGE_OBJECT_DIR, same object paths as the Supabase bucket).  Separate
+// from STATE_BACKEND.  A wrong value stops the server.
+const STORAGE_CONFIG = objectStorage.resolve(process.env, { storageDir: STORAGE_DIR });
+const objectStore = objectStorage.createObjectStore({ backend: STORAGE_CONFIG.backend, url: SUPABASE_URL, key: SUPABASE_KEY, dir: STORAGE_CONFIG.dir });
+const durableAttachments = attachmentStorageService.createStorage({ store: objectStore });
 
 const SUPABASE_STATE_ID = process.env.SUPABASE_STATE_ID || "scd-transport";
 
@@ -1370,14 +1376,10 @@ async function readPeopleDirectoryPhoto(photoUrl) {
     if (!filename || filename !== decodeURIComponent(pathname).slice("/storage/profile/".length)) return null;
     const localPath = path.join(STORAGE_DIR, "profile", filename);
     if (fs.existsSync(localPath)) return { bytes: fs.readFileSync(localPath), contentType: "" };
-    if (!supabaseEnabled()) return null;
-    const objectPath = peopleDirectoryPhotoObjectPath(filename).split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
-        signal: AbortSignal.timeout(30000)
-    });
-    if (!response.ok) return null;
-    return { bytes: Buffer.from(await response.arrayBuffer()), contentType: response.headers.get("content-type") || "" };
+    if (!objectStore.enabled) return null;
+    const object = await objectStore.get(peopleDirectoryPhotoObjectPath(filename));
+    if (!object.ok) return null;
+    return { bytes: object.bytes, contentType: object.contentType };
 }
 
 async function exportPeopleDirectoryZip(res, items, now = new Date()) {
@@ -1462,15 +1464,9 @@ async function saveAttendancePhoto(bytes) {
     fs.mkdirSync(attDir, { recursive: true });
     fs.writeFileSync(path.join(attDir, filename), bytes);
     let durable = false;
-    if (supabaseEnabled()) {
+    if (objectStore.enabled) {
         try {
-            const objectPath = attendanceSelfie.objectPath(filename).split("/").map(encodeURIComponent).join("/");
-            const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-                method: "PUT",
-                headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": "image/jpeg", "x-upsert": "true" },
-                body: bytes,
-                signal: AbortSignal.timeout(30000)
-            });
+            const response = await objectStore.put(attendanceSelfie.objectPath(filename), bytes, "image/jpeg");
             durable = response.ok;
             if (!response.ok) console.warn("Attendance selfie upload failed:", response.status);
         } catch (error) { console.warn("Attendance selfie upload failed:", error.message); }
@@ -1486,14 +1482,8 @@ async function saveMedicalCertificate(decoded) {
     const dir = path.join(DATA_DIR, "hr-medical");
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, filename), decoded.bytes);
-    if (supabaseEnabled()) {
-        const objectPath = sickCertificate.objectPath(filename).split("/").map(encodeURIComponent).join("/");
-        const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-            method: "PUT",
-            headers: { ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY), "Content-Type": decoded.mimeType, "x-upsert": "true" },
-            body: decoded.bytes,
-            signal: AbortSignal.timeout(30000)
-        });
+    if (objectStore.enabled) {
+        const response = await objectStore.put(sickCertificate.objectPath(filename), decoded.bytes, decoded.mimeType);
         if (!response.ok) throw Object.assign(new Error("เก็บใบรับรองแพทย์ไม่สำเร็จ ลองใหม่อีกครั้ง"), { statusCode: 503 });
     }
     return filename;
@@ -1503,13 +1493,9 @@ async function readMedicalCertificate(filename) {
     if (!sickCertificate.validFilename(filename)) return null;
     const localPath = path.join(DATA_DIR, "hr-medical", filename);
     if (fs.existsSync(localPath)) return fs.readFileSync(localPath);
-    if (!supabaseEnabled()) return null;
-    const objectPath = sickCertificate.objectPath(filename).split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
-        signal: AbortSignal.timeout(30000)
-    });
-    return response.ok ? Buffer.from(await response.arrayBuffer()) : null;
+    if (!objectStore.enabled) return null;
+    const object = await objectStore.get(sickCertificate.objectPath(filename));
+    return object.ok ? object.bytes : null;
 }
 
 function notifyCertificateAttached(db, request, actor) {
@@ -1530,18 +1516,8 @@ async function savePeopleDirectoryPhoto(photoBase64, identity) {
     const extension = match[1] === "jpeg" ? "jpg" : match[1];
     const filename = `PROFILE-${crypto.createHash("sha256").update(String(identity || "")).digest("hex").slice(0, 12)}-${Date.now()}.${extension}`;
     fs.writeFileSync(path.join(profileDir, filename), content);
-    if (supabaseEnabled()) {
-        const objectPath = peopleDirectoryPhotoObjectPath(filename).split("/").map(encodeURIComponent).join("/");
-        const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-            method: "PUT",
-            headers: {
-                ...supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
-                "Content-Type": `image/${match[1]}`,
-                "x-upsert": "true"
-            },
-            body: content,
-            signal: AbortSignal.timeout(30000)
-        });
+    if (objectStore.enabled) {
+        const response = await objectStore.put(peopleDirectoryPhotoObjectPath(filename), content, `image/${match[1]}`);
         if (!response.ok) throw Object.assign(new Error("ไม่สามารถเก็บรูปถ่ายลงพื้นที่จัดเก็บถาวรได้"), { statusCode: 503 });
     }
     return `/storage/profile/${filename}`;
@@ -4788,11 +4764,10 @@ async function handleApi(req, res, pathname) {
                     const local=path.join(STORAGE_DIR,file.houseNumber,file.url.slice(expected.length));
                     let bytes;
                     if(fs.existsSync(local))bytes=fs.readFileSync(local);
-                    else if(SUPABASE_URL&&SUPABASE_KEY){
-                        const key=attachmentStorageService.objectPath(file).split('/').map(encodeURIComponent).join('/');
-                        const response=await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${key}`,{headers:supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),signal:AbortSignal.timeout(30000)});
-                        if(!response.ok)throw new Error('สำรองไฟล์ไม่สำเร็จ '+file.fileId+' ('+response.status+')');
-                        bytes=Buffer.from(await response.arrayBuffer());
+                    else if(objectStore.enabled){
+                        const object=await objectStore.get(attachmentStorageService.objectPath(file));
+                        if(!object.ok)throw new Error('สำรองไฟล์ไม่สำเร็จ '+file.fileId+' ('+object.status+')');
+                        bytes=object.bytes;
                     }
                     if(!bytes?.length)throw new Error('ไม่พบหลักฐาน '+file.fileId+' ยังไม่รีเซ็ต');
                     return bytes;
@@ -5213,7 +5188,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             persistence: {
                 database: sharedStateEnabled() ? `${STATE_BACKEND_LABEL} shared state` : "Server local state",
-                storage: supabaseEnabled() ? "Supabase Storage" : "Server local storage",
+                storage: objectStore.enabled ? (objectStore.backend === "local" ? "Server object storage" : "Supabase Storage") : "Server local storage",
                 configured: sharedStateEnabled()
             },
             importFeed: {
@@ -10716,17 +10691,14 @@ function attachmentStorageObjectPath(attachment) {
 }
 
 async function streamSupabaseAttachment(res, pathname) {
-    if (!supabaseEnabled()) return false;
+    if (!objectStore.enabled) return false;
     const attachment = (readDb().attachments || []).find(item => item.url === pathname && item.fileId);
     if (!attachment) return false;
-    const objectPath = attachmentStorageObjectPath(attachment).split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY)
-    });
-    if (!response.ok) return false;
-    const body = Buffer.from(await response.arrayBuffer());
+    const object = await objectStore.get(attachmentStorageObjectPath(attachment));
+    if (!object.ok) return false;
+    const body = object.bytes;
     res.writeHead(200, {
-        "Content-Type": response.headers.get("content-type") || attachment.mimeType || "application/octet-stream",
+        "Content-Type": object.contentType || attachment.mimeType || "application/octet-stream",
         "Content-Length": body.length,
         "Cache-Control": "private, max-age=60"
     });
@@ -10736,32 +10708,24 @@ async function streamSupabaseAttachment(res, pathname) {
 
 async function streamSupabaseAttendancePhoto(res, pathname) {
     const filename = attendanceSelfie.filenameFromUrl(pathname);
-    if (!supabaseEnabled() || !filename) return false;
-    const objectPath = attendanceSelfie.objectPath(filename).split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
-        signal: AbortSignal.timeout(30000)
-    });
-    if (!response.ok) return false;
-    const body = Buffer.from(await response.arrayBuffer());
+    if (!objectStore.enabled || !filename) return false;
+    const object = await objectStore.get(attendanceSelfie.objectPath(filename));
+    if (!object.ok) return false;
+    const body = object.bytes;
     res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": body.length, "Cache-Control": "private, max-age=300" });
     res.end(body);
     return true;
 }
 
 async function streamSupabasePeopleDirectoryPhoto(res, pathname) {
-    if (!supabaseEnabled() || !pathname.startsWith("/storage/profile/")) return false;
+    if (!objectStore.enabled || !pathname.startsWith("/storage/profile/")) return false;
     const filename = path.basename(pathname);
     if (!/^PROFILE-[A-Fa-f0-9]{12}-\d+\.(jpg|png|webp)$/.test(filename)) return false;
-    const objectPath = peopleDirectoryPhotoObjectPath(filename).split("/").map(encodeURIComponent).join("/");
-    const response = await fetch(`${SUPABASE_URL}/storage/v1/object/scd-documents/${objectPath}`, {
-        headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY),
-        signal: AbortSignal.timeout(30000)
-    });
-    if (!response.ok) return false;
-    const body = Buffer.from(await response.arrayBuffer());
+    const object = await objectStore.get(peopleDirectoryPhotoObjectPath(filename));
+    if (!object.ok) return false;
+    const body = object.bytes;
     res.writeHead(200, {
-        "Content-Type": response.headers.get("content-type") || "image/jpeg",
+        "Content-Type": object.contentType || "image/jpeg",
         "Content-Length": body.length,
         "Cache-Control": "private, max-age=300"
     });
@@ -10773,7 +10737,7 @@ async function serveStatic(req, res, pathname) {
     if (pathname.startsWith("/storage/")) {
         const relative = decodeURIComponent(pathname.replace("/storage/", ""));
         const filePath = path.normalize(path.join(/* turbopackIgnore: true */ STORAGE_DIR, relative));
-        if (!filePath.startsWith(STORAGE_DIR)) return sendJson(res, 403, {
+        if (!objectStorage.withinDir(STORAGE_DIR, filePath)) return sendJson(res, 403, {
             error: "Forbidden"
         });
         if (fs.existsSync(filePath)) return streamFile(res, filePath);
@@ -10790,7 +10754,7 @@ async function serveStatic(req, res, pathname) {
     }
     let file = pathname === "/" || pathname === "/index.html" ? "/index.html" : pathname === "/mobile" || pathname === "/mobile.html" ? "/mobile.html" : pathname === "/web" ? "/index.html" : pathname;
     const fullPath = path.join(__dirname, "public", file);
-    if (!fullPath.startsWith(path.join(__dirname, "public"))) return sendJson(res, 403, {
+    if (!objectStorage.withinDir(path.join(__dirname, "public"), fullPath)) return sendJson(res, 403, {
         error: "Forbidden"
     });
     return streamFile(res, fullPath);
