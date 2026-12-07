@@ -5051,6 +5051,9 @@ async function handleApi(req, res, pathname) {
     if ((req.method === "GET" || req.method === "POST") && pathname === "/api/admin/seed-bundle-db") {
         const url = new URL(req.url, `http://localhost:${PORT}`);
         const payload = req.method === "POST" ? await parseBody(req) : {};
+        // Replaces the whole shared state with the bundled file: Admin only.
+        const seedActor = sessionUser(db, req);
+        if (!seedActor || seedActor.role !== "Admin") return sendJson(res, 403, { ok: false, error: "เฉพาะ Admin เท่านั้น" });
         const confirmed = url.searchParams.get("confirm") === "LOCAL" || payload.confirm === "LOCAL";
         const restoreSupabase = url.searchParams.get("confirm") === "RESTORE_SUPABASE" || payload.confirm === "RESTORE_SUPABASE";
         const seedEnabled = String(process.env.SEED_BUNDLE_DB || "").toLowerCase() === "true";
