@@ -1820,8 +1820,8 @@ const WH3_DOCUMENT_LABELS = {
     permit: "ใบ Permit",
     manifest_review: "Manifest / ตรวจยอดก่อนโหลด",
     lithium_document: "Lithium / เอกสารสินค้าพิเศษ",
-    tginter_document_tracking: "TG Inter document tracking",
-    bfs_grouping_checked: "BFS queue / same-product vehicle grouping"
+    tginter_document_tracking: "ติดตามเอกสาร TG Inter",
+    bfs_grouping_checked: "รวมกลุ่มรถ BFS สินค้าเดียวกัน"
 };
 
 function normalizeTerminal(value) {
@@ -3599,9 +3599,27 @@ function findOpenActivity(db, houseNumber, activityType) {
     return db.activityLogs.slice().reverse().find(log => log.houseNumber === houseNumber && log.activityType === activityType && !log.endTime);
 }
 
+// A step may only be marked finished once the work it tracks has really
+// happened; otherwise a failed close still shows "เสร็จแล้ว" and locks the stage.
+const OUTBOUND_STEP_MILESTONES = {
+    outbound_locate: [ [ job => job.outboundFoundAt, "ยังไม่ได้ยืนยันว่าเจอสินค้า" ] ],
+    outbound_picking: [ [ job => job.outboundPickedAt, "ยังไม่ได้ยืนยันการเบิกสินค้า" ], [ job => job.eiApproved, "EI ยังไม่อนุมัติ" ] ],
+    outbound_delivery: [ [ job => job.goodsLoadedAt, "ยังไม่ได้ยืนยันขึ้นของ" ], [ job => job.terminalArrivedAt, "ยังไม่ได้บันทึกถึง Terminal" ] ],
+    outbound_terminal: [ [ job => job.weighEndedAt, "ยังไม่ได้บันทึกชั่ง/วัด" ], [ job => job.xrayStatus === "Passed", "X-Ray ยังไม่ผ่าน" ] ],
+    outbound_close: [ [ job => job.loadingDetailUploaded, "ยังไม่ได้อัปโหลด Loading Detail" ], [ job => job.terminalClosedAt, "ยังไม่ได้ปิดงาน (Close Complete)" ] ]
+};
+
+function outboundStepMissing(job, stepKey) {
+    return (OUTBOUND_STEP_MILESTONES[stepKey] || []).filter(([done]) => !done(job || {})).map(([, label]) => label);
+}
+
 function updateTrackedStep(db, job, payload) {
     const stepKey = String(payload.stepKey || "").trim();
-    if (!stepKey) throw new Error("Step key is required");
+    if (!stepKey) throw new Error("ไม่พบขั้นตอนที่ต้องการบันทึก");
+    if (payload.action === "finish") {
+        const missing = outboundStepMissing(job, stepKey);
+        if (missing.length) throw new Error(`ยังจบขั้นตอนไม่ได้: ${missing.join(", ")}`);
+    }
     job.stepTracking ||= {};
     const current = job.stepTracking[stepKey] || {};
     const timestamp = nowIso();
@@ -3644,7 +3662,7 @@ function updateTrackedStep(db, job, payload) {
             durationMinutes: Math.max(0, Math.round((new Date(timestamp) - new Date(startedAt)) / 6e4))
         };
     } else {
-        throw new Error("Action must be start or finish");
+        throw new Error("คำสั่งต้องเป็น เริ่ม หรือ จบ ขั้นตอน");
     }
     job.updatedAt = timestamp;
     return job.stepTracking[stepKey];
@@ -4484,7 +4502,7 @@ async function handleApi(req, res, pathname) {
         try {
             if (pathname.endsWith("/preview")) return sendJson(res, 200, { ok: true, ...inboundReceipts.previewScenario(db.jobs || [], payload) });
             const job = findJob(db, payload.houseNumber);
-            if (!job) return sendJson(res, 404, { error: "House number not found" });
+            if (!job) return sendJson(res, 404, { error: "ไม่พบเลข House นี้" });
             const canonical = inboundReceipts.canonical(db.jobs || []).find(row => row.key === inboundReceipts.houseKey(job));
             if (!canonical || canonical.ambiguous || canonical.job !== job) return sendJson(res, 409, { error: `กรุณาบันทึกยอดที่ House หลัก ${canonical?.job?.houseNumber || "ที่ตรวจสอบแล้ว"}` });
             workflowIntegrity.inbound(job, 'receipt');
@@ -4514,7 +4532,7 @@ async function handleApi(req, res, pathname) {
                 writeDb(db);
                 return sendJson(res, 200, { ok: true, restored: payload.archiveId });
             }
-            if (!Array.isArray(payload.selection) || !payload.selection.length || payload.selection.length > 500) return sendJson(res, 400, { error: "Reviewed selection required" });
+            if (!Array.isArray(payload.selection) || !payload.selection.length || payload.selection.length > 500) return sendJson(res, 400, { error: "กรุณาเลือกงานที่ตรวจแล้ว" });
             const applied = applyReferenceFill(db, payload.selection, actor.id);
             writeDb(db);
             return sendJson(res, 200, { ok: true, applied, jobs: db.jobs.length });
@@ -4536,13 +4554,13 @@ async function handleApi(req, res, pathname) {
             }
             const masterReview = pathname.endsWith("/preview") && payload.master !== undefined;
             if (masterReview) payload.evidence = shippingPresentation.sourceLinks(db, payload.master);
-            if (!Array.isArray(payload.evidence) || payload.evidence.length > 1000) return sendJson(res, 400, { error: "Quantity source evidence required" });
+            if (!Array.isArray(payload.evidence) || payload.evidence.length > 1000) return sendJson(res, 400, { error: "ต้องแนบหลักฐานที่มาของจำนวนสินค้า" });
             if (pathname.endsWith("/preview")) {
                 const selected = new Set(payload.evidence.map(row => row.onhand));
                 const rows = planShipmentMerges(db, payload.evidence).filter(row => !masterReview || selected.has(row.onhand));
                 return sendJson(res, 200, { ok: true, rows, evidence: payload.evidence, eligible: rows.filter(row => row.eligible).length, held: rows.filter(row => !row.eligible).length });
             }
-            if (!Array.isArray(payload.selection) || !payload.selection.length || payload.selection.length > 500) return sendJson(res, 400, { error: "Reviewed selection required" });
+            if (!Array.isArray(payload.selection) || !payload.selection.length || payload.selection.length > 500) return sendJson(res, 400, { error: "กรุณาเลือกงานที่ตรวจแล้ว" });
             const merged = applyShipmentMerges(db, payload.evidence, payload.selection, actor.id);
             writeDb(db);
             return sendJson(res, 200, { ok: true, merged, jobs: db.jobs.length });
@@ -4658,7 +4676,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/scan-barcode") {
         const raw = await readRawBody(req);
         if (!raw || !raw.length) return sendJson(res, 400, {
-            error: "No image received"
+            error: "ไม่ได้รับรูปภาพ"
         });
         const boundary = `----SCDScan${crypto.randomBytes(8).toString("hex")}`;
         const incomingType = String(req.headers["content-type"] || "").split(";")[0].trim();
@@ -5557,7 +5575,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/dock/queue") {
         const payload = await parseBody(req);
         const houseNumber = String(payload.houseNumber || "").trim();
-        if (!houseNumber) return sendJson(res, 400, { error: "houseNumber required" });
+        if (!houseNumber) return sendJson(res, 400, { error: "กรุณาระบุเลข House" });
         const job = findJob(db, houseNumber);
         dockNormalizeQueue(db);
         const roundJobs=dockVehicleGroup.jobs(db,job),roundHouses=roundJobs.length?roundJobs.map(item=>item.houseNumber):[houseNumber];
@@ -5597,7 +5615,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/dock/assign") {
         const payload = await parseBody(req);
         const houseNumber = String(payload.houseNumber || "").trim();
-        if (!houseNumber) return sendJson(res, 400, { error: "houseNumber required" });
+        if (!houseNumber) return sendJson(res, 400, { error: "กรุณาระบุเลข House" });
         dockNormalizeQueue(db);
         const job = findJob(db, houseNumber);
         const entry = dockVehicleGroup.entryForHouse(db.dock.queue,houseNumber);
@@ -5808,7 +5826,7 @@ async function handleApi(req, res, pathname) {
         const houseNumber = urlObj.searchParams.get("houseNumber");
         const job = findJob(db, houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!job.csConfirmed) return sendJson(res, 409, {
             error: `งาน ${job.houseNumber} ยังไม่ผ่านการยืนยันจาก CS — พิมพ์ใบ Cargo ไม่ได้`
@@ -5986,7 +6004,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!job.csConfirmed) return sendJson(res, 409, {
             error: `งาน ${job.houseNumber} ยังไม่ผ่านการยืนยันจาก CS — กรุณาให้ CS Confirm ก่อนออกใบ Cargo`
@@ -6336,7 +6354,7 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์เริ่มรอบรับสินค้านี้" });
         payload.userId = actor.id;
         const job = jobs[0];
-        if (!job) return sendJson(res, 404, { error: "Job not found" });
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, { error: "งานยังไม่พร้อมเริ่มรอบ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน" });
         let flow;
         try { flow = pickupFlow.prepare("route-start", jobs, payload, normalizePickupItems); }
@@ -6365,7 +6383,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, {
             error: "งานยังไม่พร้อมรับสินค้า ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน"
@@ -6415,7 +6433,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const action = payload.action === "resume" ? "resume" : "pause";
         const ts = nowIso();
@@ -6468,7 +6486,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, {
             error: "งานยังไม่พร้อมดำเนินการ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน"
@@ -6480,10 +6498,10 @@ async function handleApi(req, res, pathname) {
         const checklist = Array.isArray(payload.checklist) ? payload.checklist : [];
         const needsSticker = payload.pickupCase === "SpecialMD" || jobs.some(item => /wd|western digital/i.test(item.customerName || ""));
         if (checklist.length < 10) return sendJson(res, 422, {
-            error: "Pickup checklist must be completed"
+            error: "ติ๊ก Checklist รับสินค้าให้ครบก่อน"
         });
         if (needsSticker && !String(payload.stickerColor || "").trim()) return sendJson(res, 422, {
-            error: "Sticker color is required for special/WD jobs"
+            error: "งานพิเศษ/WD ต้องระบุสีสติกเกอร์"
         });
         const pickupRows = normalizePickupItems(payload.pickupItems || "");
         try {
@@ -6547,7 +6565,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, {
             error: "งานยังไม่พร้อมดำเนินการ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน"
@@ -6560,19 +6578,19 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (flow.replayed) return sendJson(res, 200, { ok: true, replayed: true, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))), job: normalizeJob(splitLegs.plain(job)) });
         if (jobs.some(item => !item.checkInAt)) return sendJson(res, 409, {
-            error: "Check in before completing pickup"
+            error: "ต้องเช็กอินถึงจุดรับก่อนยืนยันรับสินค้า"
         });
         let countCheck;
         try { countCheck = pickupCountCheck.check(jobs, normalizePickupItems(payload.pickupItems || ""), payload.countMismatchReason); }
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (!Array.isArray(payload.productImages) || !payload.productImages.length) {
             return sendJson(res, 422, {
-                error: "At least one product photo is required"
+                error: "ต้องถ่ายรูปสินค้าอย่างน้อย 1 รูป"
             });
         }
         if ((!Array.isArray(payload.cargoImages) || !payload.cargoImages.length) && !payload.imageBase64) {
             return sendJson(res, 422, {
-                error: "Signed Cargo Pickup Form photo is required"
+                error: "ต้องถ่ายรูปใบ Cargo Pickup Form ที่เซ็นแล้ว"
             });
         }
         const nonWh3Rows = normalizePickupItems(payload.pickupItems || "").filter(row => String(row.pickupDestination || "WH3").toUpperCase() !== "WH3");
@@ -6583,7 +6601,7 @@ async function handleApi(req, res, pathname) {
         }
         if (!Array.isArray(payload.doorClosedImages) || !payload.doorClosedImages.length) {
             return sendJson(res, 422, {
-                error: "Closed container/vehicle door photo is required before leaving customer site"
+                error: "ต้องถ่ายรูปประตูตู้/รถที่ปิดแล้วก่อนออกจากจุดรับ"
             });
         }
         try {
@@ -6684,7 +6702,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const jobs = findPickupArrivalRoundJobs(db, requestedJobs);
         if (actor.role === "Driver" && jobs.some(item => String(item.driverId || "") !== actor.id)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันถึงสนามบินสำหรับงานนี้" });
-        if (!jobs.length) return sendJson(res, 404, { error: "Job not found" });
+        if (!jobs.length) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
         if (jobs.every(item => item.arrivedAirportAt)) return sendJson(res, 200, { ok: true, replayed: true, updatedCount: jobs.length, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))) });
         if (jobs.some(item => ![ "PickedUp", "ReturningWH3" ].includes(item.status))) return sendJson(res, 409, { error: "รับสินค้าให้ครบก่อนยืนยันถึงสนามบิน" });
         try { requireLivePhotos(db, jobs, payload, [ [ payload.arrivalPhoto, "รูปถึงสนามบิน", 10 ] ]); }
@@ -6711,7 +6729,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันถึง WH3 สำหรับงานนี้" });
         }
         const job = jobs[0];
-        if (!job) return sendJson(res, 404, { error: "Job not found" });
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, { error: "งานยังไม่พร้อมดำเนินการ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน" });
         let flow;
         try { flow = pickupFlow.prepare("arrive-wh3", jobs, payload, normalizePickupItems); }
@@ -6757,7 +6775,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 403, { error: "ไม่มีสิทธิ์รับใบตรวจปล่อยสำหรับงานนี้" });
         }
         const job = jobs[0];
-        if (!job) return sendJson(res, 404, { error: "Job not found" });
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, { error: "งานยังไม่พร้อมดำเนินการ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน" });
         if (jobs.some(item => item.status !== "AwaitingReleaseDocument")) {
             return sendJson(res, 409, { error: "ต้องยืนยันถึง WH3 ก่อนรับใบตรวจปล่อย" });
@@ -6811,7 +6829,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { workflowIntegrity.inbound(job, 'documents'); } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if(!['Found','Missing'].includes(payload.documentStatus))return sendJson(res,422,{error:'สถานะเอกสารต้องเป็น Found หรือ Missing; ยืนยัน EI แยกตอนเปิดรับ'});
@@ -6845,7 +6863,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { workflowIntegrity.inbound(job, 'open', payload); } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if(Number.isFinite(Date.parse(job.inboundOpenedAt))&&Date.parse(job.inboundOpenedAt)>=Date.parse(job.arrivedWh3At)&&(job.shipmentSource==='CustomerDirect'||Date.parse(job.inboundOpenedAt)>=Date.parse(job.releaseDocumentReceivedAt))&&(!job.inboundDocumentCheckedAt||Date.parse(job.inboundOpenedAt)>=Date.parse(job.inboundDocumentCheckedAt))&&(job.inboundDocStatus!=='Missing'||job.inboundEiConfirmedAt===job.inboundOpenedAt))return sendJson(res,200,{ok:true,replayed:true,job:normalizeJob(job)});
@@ -6887,7 +6905,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "House number not found"
+            error: "ไม่พบเลข House นี้"
         });
         let flightResult;
         try {
@@ -6927,12 +6945,12 @@ async function handleApi(req, res, pathname) {
         const isWd = /wd|western digital/i.test(job.customerName || "");
         if (isWd && (!Array.isArray(payload.wdChecklist) || payload.wdChecklist.length < 4)) {
             return sendJson(res, 422, {
-                error: "Complete the WD condition checklist before putaway"
+                error: "ติ๊ก Checklist สภาพสินค้า WD ให้ครบก่อนเก็บเข้า Location"
             });
         }
         if (isWd && !String(payload.stickerColor || "").trim()) {
             return sendJson(res, 422, {
-                error: "Sticker color is required for WD cargo"
+                error: "สินค้า WD ต้องระบุสีสติกเกอร์"
             });
         }
         const finalLocId = location ? location.id : (wmLocation.code || wmLocation.id);
@@ -7074,7 +7092,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try {
             if (inboundReceipts.closeConfirmed(job, payload)) return sendJson(res, 200, { ok: true, replayed: true, job: normalizeJob(job) });
@@ -7087,7 +7105,7 @@ async function handleApi(req, res, pathname) {
         if(!/^[A-Za-z0-9-]{8,100}$/.test(String(payload.requestId||'')))return sendJson(res,422,{error:'ต้องมีรหัสคำขอปิดรับเพื่อป้องกันการบันทึกซ้ำ'});
         if (!Array.isArray(payload.evidenceFiles) || !payload.evidenceFiles.length) {
             return sendJson(res, 422, {
-                error: "Cargo Pickup Form or EI confirmation evidence is required"
+                error: "ต้องแนบใบ Cargo Pickup Form หรือหลักฐานการยืนยันจาก EI"
             });
         }
         saveBase64Files(db, {
@@ -7115,7 +7133,7 @@ async function handleApi(req, res, pathname) {
         const payload = await parseBody(req);
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try {
             const step = updateTrackedStep(db, job, payload);
@@ -7139,7 +7157,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const action = payload.action === "complete" ? "finish" : "start";
         const step = updateTrackedStep(db, job, {
@@ -7181,11 +7199,11 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const missingLithiumDocs = job.requiresLithiumDocs && !payload.lithiumDocBase64;
         if (missingLithiumDocs) return sendJson(res, 422, {
-            error: "Lithium document is required"
+            error: "ต้องแนบเอกสาร Lithium"
         });
         if (payload.lithiumDocBase64) {
             const lithiumFile = saveBase64File(db, {
@@ -7219,7 +7237,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const terminal = normalizeTerminal(payload.terminalDestination || job.terminalDestination || job.destination || "TG");
         const required = requiredWh3Checklist(job, terminal);
@@ -7227,7 +7245,7 @@ async function handleApi(req, res, pathname) {
         const missing = required.filter(item => !checked.includes(item));
         if (missing.length) {
             return sendJson(res, 422, {
-                error: `WH3 pre-dispatch documents incomplete: ${missing.map(item => WH3_DOCUMENT_LABELS[item] || item).join(", ")}`,
+                error: `เอกสาร WH3 ก่อนออกยังไม่ครบ: ${missing.map(item => WH3_DOCUMENT_LABELS[item] || item).join(", ")}`,
                 missing: missing,
                 required: required.map(key => ({
                     key: key,
@@ -7354,11 +7372,11 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (job.locationId && !job.outboundFoundAt) {
             return sendJson(res, 409, {
-                error: "Confirm location and scan label before picking"
+                error: "ต้องยืนยัน Location และสแกนป้ายสินค้าก่อนเบิก"
             });
         }
         saveBase64Files(db, {
@@ -7402,13 +7420,13 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const scannedHouse = String(payload.scannedHouse || "").trim().toUpperCase();
         const expectedHouse = String(job.houseNumber || "").trim().toUpperCase();
         if (!scannedHouse || scannedHouse !== expectedHouse) {
             return sendJson(res, 409, {
-                error: `Scanned label does not match ${job.houseNumber}`
+                error: `ป้ายที่สแกนไม่ตรงกับ House ${job.houseNumber}`
             });
         }
         job.outboundFoundAt = nowIso();
@@ -7433,14 +7451,14 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { eiScope.assertJobs(eiScope.scopeFor(actor), [ job ]); } catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
         if (!job.outboundPickedAt) return sendJson(res, 409, {
-            error: "Confirm picking before EI approval"
+            error: "ต้องยืนยันเบิกสินค้าก่อน EI อนุมัติ"
         });
         if (!payload.imageBase64) return sendJson(res, 422, {
-            error: "EI signed document photo is required"
+            error: "ต้องแนบรูปเอกสารที่ EI เซ็น"
         });
         saveBase64File(db, {
             houseNumber: job.houseNumber,
@@ -7467,13 +7485,13 @@ async function handleApi(req, res, pathname) {
         const payload = await parseBody(req);
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!job.eiApproved) return sendJson(res, 409, {
-            error: "EI approval is required before AOT booking"
+            error: "ต้องให้ EI อนุมัติก่อนจองคิว AOT"
         });
         if (!job.wh3PreDispatchReady) return sendJson(res, 409, {
-            error: "Complete WH3 original document checklist before terminal booking"
+            error: "ติ๊กเช็กเอกสารตัวจริง WH3 ให้ครบ แล้วกด ยืนยันเอกสาร WH3 ครบ ก่อนจองคิว"
         });
         const actor = sessionUser(db, req);
         const canBook = actor && [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ].includes(actor.role);
@@ -7488,7 +7506,7 @@ async function handleApi(req, res, pathname) {
         }
         if (!payload.approved && job.aotBookedAt) return sendJson(res, 200, { ok: true, idempotent: true, job: normalizeJob(job), ...mutationDashboard(req, db) });
         if (payload.approved && !job.aotBookedAt) return sendJson(res, 409, {
-            error: "Book the AOT queue before approval"
+            error: "ต้องจองคิว AOT ก่อนอนุมัติ"
         });
         const terminal = normalizeTerminal(payload.terminalDestination || job.terminalDestination || job.destination || "TG");
         const workflowStatus = payload.approved ? "TerminalConfirmed" : "BookingRequested";
@@ -7533,10 +7551,10 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!job.aotApprovedAt) return sendJson(res, 409, {
-            error: "AOT queue must be approved before loading"
+            error: "คิว AOT ต้องได้รับอนุมัติก่อนโหลดสินค้า"
         });
         try { shippingGuards.load(job, payload); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
@@ -7568,7 +7586,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 200, { ok: true, idempotent: !!timing.idempotent, job: normalizeJob(job), ...mutationDashboard(req, db) });
         }
         if (!payload.arrived && !payload.imageBase64) return sendJson(res, 422, {
-            error: "Pre-load vehicle photo is required"
+            error: "ต้องถ่ายรูปรถก่อนปิดท้าย"
         });
         if (!payload.arrived) saveBase64File(db, {
             houseNumber: job.houseNumber,
@@ -7615,7 +7633,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { workflowIntegrity.terminal(job, payload, false); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
@@ -7650,7 +7668,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { workflowIntegrity.terminal(job, payload, true); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
@@ -7703,7 +7721,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         try { shippingGuards.xray(job, payload); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
@@ -7747,7 +7765,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         let flightJobs;
         try { flightJobs = shippingGuards.loading(db, job, payload); }
@@ -7819,11 +7837,11 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const jobs = findPayloadJobs(db, payload);
         if (!jobs.length) return sendJson(res, 404, {
-            error: "No matching billing jobs"
+            error: "ไม่พบงานที่พร้อมวางบิลตามเงื่อนไข"
         });
         const invalid = jobs.filter(job => !job.readyForBilling && ![ "BillingReviewed", "InvoiceDrafted", "PendingBillingReview" ].includes(job.status));
         if (invalid.length) return sendJson(res, 409, {
-            error: `Jobs are not ready for billing: ${invalid.map(job => job.houseNumber).join(", ")}`
+            error: `งานยังไม่พร้อมวางบิล: ${invalid.map(job => job.houseNumber).join(", ")}`
         });
         const documentProblems = [];
         jobs.forEach(job => {
@@ -7860,15 +7878,15 @@ async function handleApi(req, res, pathname) {
             workflowIntegrity.billing(db, jobs, payload, billingDocumentStatus, { batch: true });
         } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!jobs.length) return sendJson(res, 404, {
-            error: "No matching billing jobs"
+            error: "ไม่พบงานที่พร้อมวางบิลตามเงื่อนไข"
         });
         const customerIds = [ ...new Set(jobs.map(job => job.customerId).filter(Boolean)) ];
         if (customerIds.length !== 1) return sendJson(res, 409, {
-            error: "A batch invoice must contain one customer only"
+            error: "Invoice รวมต้องเป็นลูกค้ารายเดียวกันเท่านั้น"
         });
         const notReviewed = jobs.filter(job => job.billingReviewStatus !== "Reviewed" && job.status !== "BillingReviewed");
         if (notReviewed.length) return sendJson(res, 409, {
-            error: `Review documents first: ${notReviewed.map(job => job.houseNumber).join(", ")}`
+            error: `ตรวจเอกสารก่อน: ${notReviewed.map(job => job.houseNumber).join(", ")}`
         });
         const customer = invoiceDocument.customerForDraft(db,jobs[0],payload);
         const bill = {
@@ -7922,7 +7940,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         // A job opened without a charge: Billing types the amount when creating the invoice.
         if (payload.amount != null && String(payload.amount).trim() !== "" && !(Number(job.amount) > 0)) {
@@ -7934,12 +7952,12 @@ async function handleApi(req, res, pathname) {
         try { workflowIntegrity.billing(db, [job], payload, billingDocumentStatus); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!job.readyForBilling) return sendJson(res, 409, {
-            error: "Job is not ready for billing"
+            error: "งานนี้ยังไม่พร้อมวางบิล"
         });
         const docs = billingDocumentStatus(db, job);
         if (job.billingReviewStatus !== "Reviewed" && !payload.forceDraft) {
             return sendJson(res, 409, {
-                error: "Review billing documents before creating invoice"
+                error: "ตรวจเอกสารวางบิลให้ครบก่อนออก Invoice"
             });
         }
         const customer = invoiceDocument.customerForDraft(db,job,payload);
@@ -8007,11 +8025,11 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         if (!job.readyForBilling && job.status !== "InvoiceDrafted") {
             return sendJson(res, 409, {
-                error: "Job is not in billing queue"
+                error: "งานนี้ไม่อยู่ในคิววางบิล"
             });
         }
         const docs = billingDocumentStatus(db, job);
@@ -8021,7 +8039,7 @@ async function handleApi(req, res, pathname) {
         }
         if (approved && !docs.ready) {
             return sendJson(res, 422, {
-                error: `Billing documents incomplete: ${docs.blockers.join(", ")}`,
+                error: `เอกสารวางบิลยังไม่ครบ: ${docs.blockers.join(", ")}`,
                 docs: docs
             });
         }
@@ -8053,7 +8071,7 @@ async function handleApi(req, res, pathname) {
             bill = db.billing.find(item => item.id === payload.invoiceId);
         }
         if (!bill) return sendJson(res, 404, {
-            error: "Invoice not found"
+            error: "ไม่พบ Invoice นี้"
         });
         try {
             if (billingClose.emailPlan(bill)) return sendJson(res, 200, { ok: true, idempotent: true, bill, dashboard: buildDashboard(db) });
@@ -8109,7 +8127,7 @@ async function handleApi(req, res, pathname) {
             bill = db.billing.find(item => item.id === payload.invoiceId);
         }
         if (!bill) return sendJson(res, 404, {
-            error: "Invoice not found"
+            error: "ไม่พบ Invoice นี้"
         });
         if (billingClose.closeInvoice(db, bill, { nowIso, findJob })) {
             await createAlert(db, `Billed: ${bill.id}`, "info");
@@ -8127,7 +8145,7 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์แก้ไขข้อมูลลูกค้า" });
         const name = String(payload.name || "").trim();
         if (!name) return sendJson(res, 400, {
-            error: "Customer name is required"
+            error: "กรุณาระบุชื่อลูกค้า"
         });
         let customer = payload.id ? db.customers.find(item => item.id === payload.id) : null;
         if (!customer) {
@@ -8578,7 +8596,7 @@ async function handleApi(req, res, pathname) {
         });
         const loc = (db.warehouseMap?.locations || []).find(l => l.id === locationId);
         if (!loc) return sendJson(res, 404, {
-            error: "Location not found"
+            error: "ไม่พบ Location นี้"
         });
         loc.maxLevels = Math.max(1, Number(maxLevels) || 1);
         writeDb(db);
@@ -8599,7 +8617,7 @@ async function handleApi(req, res, pathname) {
         });
         const loc = (db.warehouseMap?.locations || []).find(l => l.id === locationId);
         if (!loc) return sendJson(res, 404, {
-            error: "Location not found"
+            error: "ไม่พบ Location นี้"
         });
         const zone = (db.warehouseMap?.zones || []).find(item => item.id === loc.zoneId);
         const isFlexible = zone?.storageMode === "Flexible" || loc.zoneLevel === true;
@@ -8694,7 +8712,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const {houseNumber: houseNumber, userId: userId} = payload;
         if (!houseNumber) return sendJson(res, 400, {
-            error: "houseNumber required"
+            error: "กรุณาระบุเลข House"
         });
         const locs = db.warehouseMap?.locations || [];
         let releasedFrom = null;
@@ -8704,7 +8722,7 @@ async function handleApi(req, res, pathname) {
             if (loc.occupiedBy.length < before) releasedFrom = loc.code;
         }
         if (!releasedFrom) return sendJson(res, 404, {
-            error: "House not found in any location"
+            error: "House นี้ยังไม่อยู่ใน Location ใด"
         });
         const job = (db.jobs || []).find(j => j.houseNumber === houseNumber);
         if (job) {
@@ -9351,7 +9369,7 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์แก้ไขเลขที่ใบขน" });
         const houseNumbers = Array.isArray(payload.houseNumbers) ? [ ...new Set(payload.houseNumbers.map(h => String(h || "").trim()).filter(Boolean)) ] : [];
         const permit = String(payload.customsPermitNo ?? "").trim().replace(/\s+/g, " ");
-        if (!houseNumbers.length) return sendJson(res, 400, { error: "houseNumbers required" });
+        if (!houseNumbers.length) return sendJson(res, 400, { error: "กรุณาเลือก House อย่างน้อย 1 รายการ" });
         if (permit.length > 60) return sendJson(res, 422, { error: "เลขที่ใบขนยาวเกิน 60 ตัวอักษร" });
         const jobs = houseNumbers.map(h => (db.jobs || []).find(job => job.houseNumber === h));
         const missing = houseNumbers.filter((h, i) => !jobs[i]);
@@ -9373,7 +9391,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const {houseNumber: houseNumber, action: action} = payload;
         if (!houseNumber) return sendJson(res, 400, {
-            error: "houseNumber required"
+            error: "กรุณาระบุเลข House"
         });
         if (!db.loadPlans) db.loadPlans = [];
         let plan = db.loadPlans[db.loadPlans.length - 1];
@@ -9443,14 +9461,14 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์อัปโหลดเอกสาร" });
         payload.userId = actor.id;
         if (!payload.houseNumber) return sendJson(res, 400, {
-            error: "houseNumber required"
+            error: "กรุณาระบุเลข House"
         });
         if (!payload.fileBase64) return sendJson(res, 400, {
             error: "fileBase64 required"
         });
         const job = findJob(db, payload.houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const attachment = saveBase64File(db, {
             houseNumber: job.houseNumber,
@@ -9478,7 +9496,7 @@ async function handleApi(req, res, pathname) {
         const houseNumber = urlObj.searchParams.get("houseNumber") || "";
         const job = findJob(db, houseNumber);
         if (!job) return sendJson(res, 404, {
-            error: "Job not found"
+            error: "ไม่พบงาน House นี้"
         });
         const userName = id => (db.users.find(u => u.id === id) || {}).name || id || "";
         const activities = (db.activityLogs || []).filter(l => l.houseNumber === job.houseNumber).slice(-50).reverse().map(l => ({
@@ -9514,7 +9532,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const {houseNumbers: houseNumbers, invoiceNo: invoiceNo, confirmedBy: confirmedBy, evidenceChannel: evidenceChannel, evidenceNote: evidenceNote, evidenceFiles: evidenceFiles} = payload;
         if (!houseNumbers?.length) return sendJson(res, 400, {
-            error: "houseNumbers required"
+            error: "กรุณาเลือก House อย่างน้อย 1 รายการ"
         });
         const now = nowIso();
         let confirmed = 0;
@@ -9603,7 +9621,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const {houseNumbers: houseNumbers, reason: reason, rejectedBy: rejectedBy} = payload;
         if (!houseNumbers?.length) return sendJson(res, 400, {
-            error: "houseNumbers required"
+            error: "กรุณาเลือก House อย่างน้อย 1 รายการ"
         });
         try { workflowIntegrity.rejectCs(db, payload, findJob); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
@@ -10765,7 +10783,7 @@ async function serveStatic(req, res, pathname) {
         if (await streamSupabasePeopleDirectoryPhoto(res, pathname)) return;
         if (await streamSupabaseAttendancePhoto(res, pathname)) return;
         if (await streamSupabaseAttachment(res, pathname)) return;
-        return sendJson(res, 404, { error: "File not found" });
+        return sendJson(res, 404, { error: "ไม่พบไฟล์" });
     }
     let file = pathname === "/" || pathname === "/index.html" ? "/index.html" : pathname === "/mobile" || pathname === "/mobile.html" ? "/mobile.html" : pathname === "/web" ? "/index.html" : pathname;
     const fullPath = path.join(__dirname, "public", file);

@@ -55,6 +55,13 @@ window.fetch = (input, init = {}) => {
 
 const i18nOriginalText = new WeakMap;
 
+// Thai labels for job statuses (same wording as STATUS_META in app.js).
+const JOB_STATUS_TH = {"Pending": "รอดำเนินการ", "Assigned": "จ่ายงานแล้ว", "ArrivedAtPickup": "รถถึงจุดรับแล้ว", "Loading": "กำลังรับ/โหลดสินค้า", "PickedUp": "รับสินค้าแล้ว", "ReturningWH3": "สินค้าอยู่ระหว่างกลับ WH3", "AwaitingReleaseDocument": "รอใบตรวจปล่อย", "WaitingForDock": "รอเข้าล็อก", "ReceivedAtWH3": "WH3 รับสินค้าแล้ว", "Pickup": "กำลังรับสินค้า", "PickupStarted": "กำลังรับสินค้า", "CargoLoaded": "ขึ้นสินค้าแล้ว", "Delivered": "ส่งถึงคลัง", "DocumentChecked": "เอกสารผ่าน", "PendingEI": "รอ EI อนุมัติ", "InboundOpened": "เปิดรับเข้า", "HouseIdentified": "สแกน House แล้ว", "Inbound": "รับเข้าคลัง", "Stored": "เก็บเข้าคลังแล้ว", "ReadyForTerminal": "พร้อมส่ง Terminal", "PlanReceived": "รับ Plan Load แล้ว", "ManualExtraEntered": "บันทึกงานเสริม", "PendingCSApproval": "รอ CS อนุมัติ", "ConfirmedByPlan": "ยืนยันโดย Plan", "ManualExtraApproved": "งานเสริมอนุมัติแล้ว", "DocumentReady": "เอกสาร WH3 พร้อม", "BookingRequested": "ส่งคำขอจองรถ", "TerminalConfirmed": "Terminal ยืนยันแล้ว", "LoadedFromWH3": "ออกจาก WH3 แล้ว", "VehicleQueued": "รถเข้าคิว Terminal", "ArrivedAtTerminal": "ถึง Terminal", "UnloadingStarted": "เริ่มลงสินค้า", "UnloadingCompleted": "ลงสินค้าเสร็จ", "OutboundLocated": "กำลังจัดออก", "OutboundPicking": "กำลังหยิบสินค้า", "EIApproved": "EI อนุมัติแล้ว", "AOTQueueBooked": "รอคิว AOT", "AOTQueueApproved": "AOT อนุมัติแล้ว", "GoodsLoaded": "โหลดสินค้าแล้ว", "TerminalArrived": "ถึง Terminal", "WeighingCompleted": "ชั่งน้ำหนักแล้ว", "DimensionCompleted": "วัด Dimension แล้ว", "WeightDimensionRecorded": "ชั่ง/วัดแล้ว", "XRayPassed": "ผ่าน X-Ray", "XRayHold": "X-Ray กักตรวจ", "ReXRayRequired": "ต้อง X-Ray ซ้ำ", "PackingConsolidation": "รวมสินค้า", "LoadingCompleted": "Loading เสร็จ", "LoadingDetailCompleted": "Loading Detail ครบ", "LoadingReady": "พร้อมโหลดขึ้นเครื่อง", "Completed": "เสร็จสิ้น", "PendingBillingReview": "รอตรวจเอกสารบิล", "BillingReviewed": "ตรวจบิลแล้ว", "ReadyForBilling": "พร้อมวางบิล", "InvoiceDrafted": "ร่าง Invoice", "InvoiceSent": "ส่ง Invoice แล้ว", "Billed": "วางบิลแล้ว", "Returned": "คืนสินค้าแล้ว", "ReturnInProgress": "กำลังคืนสินค้า", "Cancelled": "ยกเลิกแล้ว"};
+
+function jobStatusTh(status) {
+    return JOB_STATUS_TH[status] || status || "-";
+}
+
 function localizeText(text) {
     if (!text || !text.includes(" / ")) return text;
     const splitAt = text.indexOf(" / ");
@@ -401,7 +408,7 @@ async function api(path, payload, method = "POST") {
         try {
             const job = await recoverCompletedRequest(path, payload);
             if (job) {
-                toast(`บันทึกสำเร็จแล้ว: ${job.houseNumber} · ${job.status}`);
+                toast(`บันทึกสำเร็จแล้ว: ${job.houseNumber} · ${jobStatusTh(job.status)}`);
                 return { ok: true, recovered: true, job: job };
             }
         } catch (_) {
@@ -537,7 +544,7 @@ function renderBillingReadyList() {
     const list = $("#billingReadyList");
     if (!list || !state.dashboard) return;
     const jobs = (state.dashboard.jobs || []).filter(job => job.readyForBilling || [ "BillingReviewed", "InvoiceDrafted", "InvoiceSent", "PendingBillingReview" ].includes(job.status));
-    list.innerHTML = jobs.length ? jobs.map(job => `\n    <article class="job billing-pick" data-billing-house="${job.houseNumber}">\n      <div>\n        <strong>${job.houseNumber} · ${job.customerName || "-"}</strong><br>\n        <small>${job.status} · ${job.billingReviewStatus || "รอตรวจเอกสาร"} · ${job.flightTimeLabel || ""}</small>\n      </div>\n      <span class="badge">${job.amount || 0}</span>\n    </article>\n  `).join("") : `<article class="job"><div><strong>ยังไม่มีงานพร้อมวางบิล</strong><br><small>No ready billing jobs</small></div></article>`;
+    list.innerHTML = jobs.length ? jobs.map(job => `\n    <article class="job billing-pick" data-billing-house="${job.houseNumber}">\n      <div>\n        <strong>${job.houseNumber} · ${job.customerName || "-"}</strong><br>\n        <small>${jobStatusTh(job.status)} · ${job.billingReviewStatus || "รอตรวจเอกสาร"} · ${job.flightTimeLabel || ""}</small>\n      </div>\n      <span class="badge">${job.amount || 0}</span>\n    </article>\n  `).join("") : `<article class="job"><div><strong>ยังไม่มีงานพร้อมวางบิล</strong><br><small>No ready billing jobs</small></div></article>`;
     list.querySelectorAll("[data-billing-house]").forEach(item => {
         item.addEventListener("click", () => {
             $("#billingHouse").value = item.dataset.billingHouse;
@@ -611,7 +618,7 @@ function allowedMobileTabs(role) {
 
 function mobileCompactJobRow(job) {
     const e = escapeHtmlMobile;
-    const meta = [ job.customerName, job.flightNo, job.destAirport || job.destination, job.status ].filter(Boolean).map(e).join(" · ");
+    const meta = [ job.customerName, job.flightNo, job.destAirport || job.destination, jobStatusTh(job.status) ].filter(Boolean).map(e).join(" · ");
     return `<article class="job job-compact"><div><strong>${e(job.houseNumber)}</strong><br><small>${meta}</small></div></article>`;
 }
 
@@ -738,8 +745,9 @@ function renderOutboundStepTrackers() {
         const step = outboundTrackedStep(job, container.dataset.stepKey);
         const status = step?.status || "NotStarted";
         const statusLabel = status === "Completed" ? "เสร็จแล้ว" : status === "InProgress" ? "กำลังดำเนินการ" : "ยังไม่เริ่ม";
-        const detail = step ? `${stepUserName(step.userId)}${step.durationMinutes ? ` · ${step.durationMinutes} นาที` : ""}` : "กดเริ่มงานเพื่อบันทึกผู้ทำและเวลา";
-        const controls = container.dataset.manual === "true" ? "" : `\n      <div class="step-tracker-actions">\n        <button type="button" class="step-start" data-step-action="start" ${status === "InProgress" || status === "Completed" ? "disabled" : ""}>เริ่มขั้นตอน</button>\n        <button type="button" class="step-finish" data-step-action="finish" ${status !== "InProgress" ? "disabled" : ""}>จบขั้นตอน</button>\n      </div>`;
+        const missing = outboundStepMissing(job, container.dataset.stepKey);
+        const detail = status === "InProgress" && missing.length ? `ยังต้องทำ: ${missing.join(" · ")}` : step ? `${stepUserName(step.userId)}${step.durationMinutes ? ` · ${step.durationMinutes} นาที` : ""}` : "กดเริ่มงานเพื่อบันทึกผู้ทำและเวลา";
+        const controls = container.dataset.manual === "true" ? "" : `\n      <div class="step-tracker-actions">\n        <button type="button" class="step-start" data-step-action="start" ${status === "InProgress" || status === "Completed" ? "disabled" : ""}>เริ่มขั้นตอน</button>\n        <button type="button" class="step-finish" data-step-action="finish" ${status !== "InProgress" || missing.length ? "disabled" : ""}>จบขั้นตอน</button>\n      </div>`;
         container.className = `step-tracker ${status.toLowerCase()}`;
         container.innerHTML = `\n      <div class="step-tracker-state">\n        <span class="step-status-dot"></span>\n        <div><strong>${statusLabel}</strong><small>${detail}</small></div>\n      </div>\n      ${controls}`;
     });
@@ -763,8 +771,60 @@ const OUTBOUND_FLOW_STEPS = [ {
     label: "Loading Detail และปิดงาน"
 } ];
 
+// Mirrors OUTBOUND_STEP_MILESTONES in legacy-api.cjs: what must really be done
+// before a stage can be marked finished.
+const OUTBOUND_STEP_MILESTONES = {
+    outbound_locate: [ [ job => job.outboundFoundAt, "ยืนยันว่าเจอสินค้า" ] ],
+    outbound_picking: [ [ job => job.outboundPickedAt, "ยืนยันการเบิกสินค้า" ], [ job => job.eiApproved, "EI อนุมัติ" ] ],
+    outbound_delivery: [ [ job => job.goodsLoadedAt, "ยืนยันขึ้นของ" ], [ job => job.terminalArrivedAt, "บันทึกถึง Terminal" ] ],
+    outbound_terminal: [ [ job => job.weighEndedAt, "บันทึกชั่ง/วัด" ], [ job => job.xrayStatus === "Passed", "X-Ray ผ่าน" ] ],
+    outbound_close: [ [ job => job.loadingDetailUploaded, "อัปโหลด Loading Detail" ], [ job => job.terminalClosedAt, "ปิดงาน (Close Complete)" ] ]
+};
+
+// Buttons whose server route only accepts some roles (see legacy-api.cjs and
+// outbound-action-access.cjs). Other roles see who they are waiting for instead.
+const OUTBOUND_ROLE_BUTTONS = [
+    { ids: [ "eiApproveBtn", "eiProofImage" ], roles: [ "Admin", "Executive", "EI_Customer" ], wait: "รอ EI อนุมัติในระบบ" },
+    { ids: [ "aotBookingBtn" ], roles: [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ], wait: "หัวหน้า WH3 หรือทีมขนส่งเป็นผู้จองคิว" },
+    { ids: [ "aotApproveBtn" ], roles: [ "Admin", "Executive" ], wait: "รอผู้บริหารหรือแอดมินอนุมัติคิว" },
+    { ids: [ "terminalQueueReceivedBtn", "terminalArrivalBtn" ], roles: [ "Admin", "Executive", "Terminal" ], wait: "ทีม Terminal เป็นผู้บันทึกรับคิวและถึง Terminal" }
+];
+
+function applyOutboundRoleButtons() {
+    const role = currentUser()?.role || "";
+    OUTBOUND_ROLE_BUTTONS.forEach(rule => {
+        const allowed = rule.roles.includes(role);
+        rule.ids.forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.hidden = !allowed;
+            const label = document.querySelector(`label[for="${id}"]`);
+            if (label) label.hidden = !allowed;
+        });
+        const anchorEl = document.getElementById(rule.ids[0]);
+        if (!anchorEl) return;
+        const host = anchorEl.closest(".button-row") || anchorEl;
+        let note = host.parentElement.querySelector(`[data-role-wait="${rule.ids[0]}"]`);
+        if (!note) {
+            note = document.createElement("small");
+            note.className = "role-wait-note";
+            note.dataset.roleWait = rule.ids[0];
+            host.after(note);
+        }
+        note.hidden = allowed;
+        note.textContent = rule.wait;
+    });
+}
+
+function outboundStepMissing(job, key) {
+    return (OUTBOUND_STEP_MILESTONES[key] || []).filter(([done]) => !done(job || {})).map(([, label]) => label);
+}
+
 function outboundTrackedStep(job, key) {
-    const recorded = job?.stepTracking?.[key];
+    let recorded = job?.stepTracking?.[key];
+    // Older records could be "Completed" after a failed action; reopen them so
+    // the stage's buttons stay usable until the work is really done.
+    if (recorded?.status === "Completed" && outboundStepMissing(job, key).length) recorded = { ...recorded, status: "InProgress", completedAt: "" };
     const completedAt = {
         outbound_locate: job?.outboundFoundAt,
         outbound_picking: job?.outboundPickedAt && job?.eiApproved && job?.eiApprovedAt,
@@ -826,9 +886,19 @@ function renderOutboundWorkflow() {
             const start = tracker.querySelector('[data-step-action="start"]');
             const finish = tracker.querySelector('[data-step-action="finish"]');
             if (start) start.disabled = stepStatus !== "NotStarted";
-            if (finish) finish.disabled = stepStatus !== "InProgress";
+            if (finish) finish.disabled = stepStatus !== "InProgress" || outboundStepMissing(job, OUTBOUND_FLOW_STEPS[index].key).length > 0;
         }
     });
+    applyOutboundRoleButtons();
+    // Close Complete needs a Master (MAWB); say why instead of failing on tap.
+    const closeBtn = $("#loadingBtn");
+    const closeNote = $("#closeBlockNote");
+    if (closeBtn && closeNote) {
+        const reason = !job.mawbNumber ? "ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้" : "";
+        closeNote.hidden = !reason;
+        closeNote.textContent = reason;
+        if (reason) closeBtn.disabled = true;
+    }
 }
 
 function unlockOutboundWorkflow(value, source = "scanner") {
@@ -838,6 +908,10 @@ function unlockOutboundWorkflow(value, source = "scanner") {
     $("#terminalHouse").value = job.houseNumber;
     state.outboundUnlockedHouse = job.houseNumber;
     state.outboundReturnMode = false;
+    prefillFromJob("aotVehiclePlate", job.aotVehiclePlate || job.vehiclePlate, job.houseNumber);
+    prefillFromJob("aotDriverName", job.aotDriverName || job.driverName, job.houseNumber);
+    prefillFromJob("aotVehicleType", job.aotVehicleType || job.vehicleType, job.houseNumber);
+    if (job.terminalDestination && $("#terminalDestination")) prefillFromJob("terminalDestination", job.terminalDestination, job.houseNumber);
     updateTerminalRequirements();
     toast(source === "camera" ? `สแกนพบ ${job.houseNumber}` : `เปิดงาน ${job.houseNumber}`);
 }
@@ -868,12 +942,22 @@ async function ensureJobForScan(house, detail) {
     return house;
 }
 
+// Fill a field from the job once per House so staff do not retype data the
+// system already has; whatever they type afterwards is kept.
+function prefillFromJob(id, value, house) {
+    const input = document.getElementById(id);
+    if (!input || !value || input.dataset.prefillHouse === house) return;
+    input.value = value;
+    input.dataset.prefillHouse = house;
+}
+
 function unlockInboundWorkflow(value, source = "scanner") {
     const house = normalizeHouseBarcode(value);
     const job = findAnyJob(house);
     if (!job) throw new Error("ไม่พบ House นี้ในระบบ กรุณาสแกนใหม่");
     $("#scanHouse").value = job.houseNumber;
     state.inboundUnlockedHouse = job.houseNumber;
+    prefillFromJob("inboundStickerColor", job.inboundStickerColor || job.stickerColor, job.houseNumber);
     updateInboundInfo();
     renderInboundGuide();
     toast(source === "camera" ? `สแกนพบ ${job.houseNumber}` : `เปิดงานรับเข้า ${job.houseNumber}`);
@@ -1013,7 +1097,7 @@ function updateInboundInfo() {
     const isSpecial = /wd|western digital|special|lithium/i.test(`${job.customerName || ""} ${job.productType || ""}`);
     $("#wdInboundCard")?.classList.toggle("warning", isSpecial);
     info.className = "soft-note ok";
-    info.innerHTML = `\n    <strong>${job.houseNumber} / ${job.status}</strong>\n    <span>${job.customerName || "-"} · Flight ${job.flightNo || "-"} · ${job.destination || job.routeType || "WH3"}</span>`;
+    info.innerHTML = `\n    <strong>${job.houseNumber} · ${jobStatusTh(job.status)}</strong>\n    <span>${job.customerName || "-"} · Flight ${job.flightNo || "-"} · ${job.destination || job.routeType || "WH3"}</span>`;
     if (currentLocation) {
         currentLocation.className = job.locationId ? "soft-note ok" : "soft-note";
         currentLocation.innerHTML = `\n      <strong>Location ปัจจุบัน: ${job.locationId || "ยังไม่ได้จัดเก็บ"}</strong>\n      <span>${job.locationMovedAt ? `ย้ายล่าสุด ${job.locationMovedAt}` : "ล็อกตำแหน่งหรือย้ายตำแหน่งได้จากช่อง Location ID"}</span>\n    `;
@@ -1176,9 +1260,16 @@ function toast(message) {
     toast.timer = window.setTimeout(() => el.classList.remove("show"), 3e3);
 }
 
-function showMobileActionModal(title, message) {
+function showMobileActionModal(title, message, kind = "success") {
     const modal = $("#mobileActionModal");
     if (!modal) return;
+    // A failure must never look like a success: swap the ✓ for a warning mark.
+    const icon = modal.querySelector(".mobile-action-icon");
+    if (icon) {
+        icon.textContent = kind === "error" ? "!" : "✓";
+        icon.classList.toggle("is-error", kind === "error");
+    }
+    modal.querySelector(".mobile-action-modal")?.setAttribute("role", kind === "error" ? "alertdialog" : "dialog");
     $("#mobileActionTitle").textContent = localizeText(title);
     $("#mobileActionMessage").textContent = localizeText(message);
     modal.classList.add("show");
@@ -1243,7 +1334,7 @@ function closeReleaseDocumentSheet() {
 
 function openReleaseDocumentSheet() {
     const jobs = releaseDocumentRoundJobs().filter(job => job.status === "AwaitingReleaseDocument" && job.driverRouteStatus === "ArrivedWH3");
-    if (!jobs.length) return showMobileActionModal("ยังเปิดใบตรวจปล่อยไม่ได้", "ต้องยืนยันว่ารถถึง WH3 ก่อน และงานต้องอยู่ในสถานะรอใบตรวจปล่อย");
+    if (!jobs.length) return showMobileActionModal("ยังเปิดใบตรวจปล่อยไม่ได้", "ต้องยืนยันว่ารถถึง WH3 ก่อน และงานต้องอยู่ในสถานะรอใบตรวจปล่อย", "error");
     const list = $("#releaseDocumentHouseList");
     list.replaceChildren();
     jobs.forEach(job => {
@@ -1679,7 +1770,7 @@ async function runAction(button, task) {
         const message = error && error.message ? error.message : "เกิดข้อผิดพลาด กรุณาลองใหม่";
         // The short-lived toast was easy to miss on the final pickup step.
         // Keep it, but also present the actionable reason in a modal.
-        showMobileActionModal("ยังดำเนินการไม่สำเร็จ", message);
+        showMobileActionModal("ยังดำเนินการไม่สำเร็จ", message, "error");
         toast(message);
     } finally {
         button.scdBusy = false;
@@ -1697,16 +1788,17 @@ function mobileAirportTiming(job, now = Date.now()) {
         : {risk: "", label: "ถึงสนามบินตามกำหนด"};
     if (now > due) return {risk: "Breached", label: "เลยกำหนดถึงสนามบิน"};
     const risk = job.flightRiskStatus || "";
-    return {risk, label: ["DueToday", "Warning", "Urgent", "Critical", "Breached"].includes(risk) ? risk : "ยังไม่ถึงกำหนด"};
+    const riskTh = { DueToday: "ต้องส่งวันนี้", Warning: "ใกล้กำหนด", Urgent: "เร่งด่วน", Critical: "วิกฤต ใกล้เลยกำหนด", Breached: "เลยกำหนด" };
+    return {risk, label: riskTh[risk] || "ยังไม่ถึงกำหนด"};
 }
 
 function updateTerminalRequirements() {
     const job = findAnyJob(terminalHouseValue());
     const terminal = ($("#terminalDestination")?.value || job?.terminalDestination || job?.destination || "TG").toUpperCase();
     const terminalNotes = {
-        TG: "TG: booking, plate/bay confirm, original docs, weighing, X-Ray, loading.",
-        TGINT: "TG Inter: tighter document tracking and Re-X-Ray monitoring.",
-        BFS: "BFS: watch queue/trailer risk, target unloading 30 minutes, group same-product multi-vehicle jobs."
+        TG: "TG: จองคิว ยืนยันทะเบียน/ช่องจอด เอกสารตัวจริง ชั่ง X-Ray แล้วโหลด",
+        TGINT: "TG Inter: ติดตามเอกสารเข้มขึ้น และเฝ้าระวัง Re-X-Ray",
+        BFS: "BFS: ระวังคิว/รถพ่วง เป้าลงสินค้า 30 นาที รวมงานสินค้าเดียวกันหลายคัน"
     };
     if ($("#terminalProfileNote")) $("#terminalProfileNote").textContent = terminalNotes[terminal] || terminalNotes.TG;
     $$(".bfs-only-check").forEach(item => {
@@ -1739,7 +1831,7 @@ function updateTerminalRequirements() {
     const flightRisk = airportTiming.risk;
     const riskActive = [ "DueToday", "Warning", "Urgent", "Critical", "Breached" ].includes(flightRisk);
     info.className = riskActive || job.redFlag ? "soft-note warning" : "soft-note ok";
-    info.innerHTML = `\n    <strong>${job.houseNumber} / ${job.status}</strong>\n    <span>Flight ${job.flightNo || "-"} · ต้องถึงสนามบินก่อน ${job.effectiveAirportDueAt ? formatBangkokMobile(job.effectiveAirportDueAt) : "ยังคำนวณไม่ได้"} · ${escapeHtmlMobile(airportTiming.label)}${riskActive && job.mustNotMissFlight ? " · C/K NO-MISS" : ""}</span>\n  `;
+    info.innerHTML = `\n    <strong>${job.houseNumber} · ${jobStatusTh(job.status)}</strong>\n    <span>${job.mawbNumber ? `Master ${escapeHtmlMobile(job.mawbNumber)}` : "⚠ ยังไม่มี Master ต้องให้แอดมินใส่ก่อนปิดงาน"} · Flight ${job.flightNo || "-"} · ต้องถึงสนามบินก่อน ${job.effectiveAirportDueAt ? formatBangkokMobile(job.effectiveAirportDueAt) : "ยังคำนวณไม่ได้"} · ${escapeHtmlMobile(airportTiming.label)}${riskActive && job.mustNotMissFlight ? " · C/K NO-MISS" : ""}</span>\n  `;
     if (locationInfo) {
         const found = Boolean(job.outboundFoundAt);
         const hasLocation = Boolean(job.locationId);
@@ -2275,7 +2367,7 @@ function bindEvents() {
             imageBase64: proof.base64,
             mimeType: proof.mimeType
         });
-        toast("EI approve แล้ว / EI approved");
+        toast("EI อนุมัติแล้ว / EI approved");
     }));
     $("#wh3DispatchCheckBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const evidenceFiles = await filesToCompressedBase64($("#wh3DispatchEvidence"));
@@ -2288,7 +2380,7 @@ function bindEvents() {
             note: $("#wh3DispatchNote").value.trim(),
             evidenceFiles: evidenceFiles
         });
-        toast("WH3 documents confirmed");
+        toast("ยืนยันเอกสาร WH3 ครบแล้ว / WH3 documents confirmed");
     }));
     $("#aotBookingBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         await api("/api/outbound/aot-booking", {
@@ -2347,16 +2439,7 @@ function bindEvents() {
             userId: state.currentUserId,
             terminalDestination: $("#terminalDestination").value
         });
-        toast("Unloading started");
-    }));
-    $("#terminalUnloadDoneBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
-        await api("/api/outbound/weight-dimension", {
-            houseNumber: terminalHouseValue(),
-            userId: state.currentUserId,
-            weight: $("#terminalWeight").value.trim(),
-            dimension: $("#terminalDimension").value.trim()
-        });
-        toast("Unloading completed");
+        toast("เริ่มลงสินค้าแล้ว");
     }));
     $("#weightDimensionBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         await api("/api/outbound/weight-dimension", {
@@ -2365,7 +2448,7 @@ function bindEvents() {
             weight: $("#terminalWeight").value.trim(),
             dimension: $("#terminalDimension").value.trim()
         });
-        toast("บันทึกชั่งน้ำหนัก/Dimension แล้ว");
+        toast("ลงสินค้าเสร็จ บันทึกน้ำหนักและขนาดแล้ว");
     }));
     $("#xrayPassedBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         await api("/api/outbound/xray", {
