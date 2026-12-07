@@ -141,8 +141,8 @@ test('bucket copy records source count and checksums, keeps object paths, and ve
     const p=decodeURIComponent(url.split('/object/scd-documents/')[1]);
     return objects[p]?new Response(new Uint8Array(objects[p])):new Response('',{status:404});
   };
-  const dir=tempDir();
-  const manifest=await copy.copyBucket({url:'https://x',key:'k',dir,fetcher,log:()=>{}});
+  const dir=tempDir();const publicDir=tempDir();
+  const manifest=await copy.copyBucket({url:'https://x',key:'k',dir,storageDir:publicDir,fetcher,log:()=>{}});
   assert.equal(manifest.count,4);
   assert.deepEqual(manifest.files.map((f:{path:string})=>f.path),Object.keys(objects).sort());
   for(const f of manifest.files){assert.equal(f.sha256,sha(objects[f.path]));assert.equal(sha(fs.readFileSync(path.join(dir,f.path))),f.sha256);}
@@ -153,7 +153,7 @@ test('bucket copy records source count and checksums, keeps object paths, and ve
   assert.equal(copy.verifyCopy({dir,manifest}).ok,true);
   // A second run (final copy in the cutover window) picks up a new upload and a changed object.
   objects['attendance/2026/12/ATT-1765000000001-cccccc.jpg']=Buffer.from('later selfie');
-  const again=await copy.copyBucket({url:'https://x',key:'k',dir,fetcher,log:()=>{}});
+  const again=await copy.copyBucket({url:'https://x',key:'k',dir,storageDir:publicDir,fetcher,log:()=>{}});
   assert.equal(again.count,5);
   // verify reports missing and altered files.
   fs.rmSync(path.join(dir,'SIT-0001/2026/12/FILE-1-abc.pdf'));
@@ -165,5 +165,91 @@ test('bucket copy records source count and checksums, keeps object paths, and ve
   delete objects['SIT-0001/2026/12/FILE-1-abc.pdf'];
   const broken=async(url:string,options:RequestInit={})=>url.includes('/object/list/')?fetcher(url,options):url.includes('FILE-1-abc')?new Response('',{status:500}):fetcher(url,options);
   objects['SIT-0001/2026/12/FILE-1-abc.pdf']=Buffer.from('%PDF job');
-  await assert.rejects(copy.copyBucket({url:'https://x',key:'k',dir,fetcher:broken,log:()=>{}}),/Download failed/);
+  await assert.rejects(copy.copyBucket({url:'https://x',key:'k',dir,storageDir:publicDir,fetcher:broken,log:()=>{}}),/Download failed/);
+});
+
+test('folder boundaries are real folders, not string prefixes, and follow symlinks',()=>{
+  assert.equal(objectStorage.inside('/srv/storage','/srv/storage/a/b.jpg'),true);
+  assert.equal(objectStorage.inside('/srv/storage','/srv/storage'),true);
+  assert.equal(objectStorage.inside('/srv/storage','/srv/storage-private/a.pdf'),false);
+  assert.equal(objectStorage.inside('/srv/storage','/srv/storage/../objects/a.pdf'),false);
+  assert.equal(objectStorage.inside('/srv/storage','/srv/storage/..data/a.pdf'),true); // a folder named "..data" is inside
+  const root=tempDir();
+  const pub=path.join(root,'storage');fs.mkdirSync(pub);
+  // Sibling whose name starts with the public folder name: allowed.
+  assert.equal(objectStorage.assertPrivateDir(path.join(root,'storage-private'),pub),path.join(root,'storage-private'));
+  for(const bad of [pub,path.join(pub,'objects'),root]) assert.throws(()=>objectStorage.assertPrivateDir(bad,pub),/outside STORAGE_DIR/,bad);
+  // A symlink that looks outside but points inside the public folder.
+  fs.mkdirSync(path.join(pub,'hidden'));fs.symlinkSync(path.join(pub,'hidden'),path.join(root,'objects-link'));
+  assert.throws(()=>objectStorage.assertPrivateDir(path.join(root,'objects-link'),pub),/outside STORAGE_DIR/);
+  assert.throws(()=>objectStorage.assertPrivateDir(path.join(root,'objects-link','not-yet-created'),pub),/outside STORAGE_DIR/);
+  // And a public folder reached through a symlink.
+  fs.symlinkSync(pub,path.join(root,'public-link'));
+  assert.throws(()=>objectStorage.assertPrivateDir(path.join(pub,'x'),path.join(root,'public-link')),/outside STORAGE_DIR/);
+  // Unknown public folder: refuse rather than guess.
+  assert.throws(()=>objectStorage.assertPrivateDir(path.join(root,'objects'),''),/STORAGE_DIR/);
+  assert.throws(()=>objectStorage.resolve({STORAGE_BACKEND:'local',STORAGE_OBJECT_DIR:path.join(root,'objects-link')},{storageDir:pub}),/outside STORAGE_DIR/);
+});
+
+test('the copy script refuses a destination where the web serves files, before contacting Supabase',async()=>{
+  const copy=require('../scripts/storage-copy.cjs');
+  const root=tempDir();const pub=path.join(root,'storage');fs.mkdirSync(pub);
+  let fetched=0;const fetcher=async()=>{fetched++;return Response.json([]);};
+  for(const dir of [pub,path.join(pub,'objects')]){
+    await assert.rejects(copy.copyBucket({url:'https://x',key:'k',dir,storageDir:pub,fetcher,log:()=>{}}),/outside STORAGE_DIR/);
+  }
+  await assert.rejects(copy.copyBucket({url:'https://x',key:'k',dir:path.join(root,'objects'),storageDir:'',fetcher,log:()=>{}}),/STORAGE_DIR/);
+  assert.equal(fetched,0);
+  const errors:string[]=[];const error=console.error;console.error=(m:string)=>errors.push(m);
+  try{
+    const env={SUPABASE_URL:'https://x',SUPABASE_SERVICE_ROLE_KEY:'k'};
+    assert.equal(await copy.main(['copy',path.join(pub,'objects'),path.join(root,'m.json')],{...env,STORAGE_DIR:pub}),2);
+    assert.equal(await copy.main(['verify',path.join(pub,'objects'),path.join(root,'m.json')],{...env,STORAGE_DIR:pub}),2);
+    assert.equal(await copy.main(['copy',path.join(root,'objects'),path.join(root,'m.json')],env),2); // STORAGE_DIR not given
+  }finally{console.error=error;}
+  assert.ok(errors.every(m=>/STORAGE_DIR/.test(m)));
+  assert.equal(fs.existsSync(path.join(pub,'objects')),false);
+});
+
+test('private files copied from the bucket cannot be fetched through /storage, even with traversal or symlinks',async()=>{
+  const root=tempDir();
+  const pub=path.join(root,'storage'),objects=path.join(root,'storage-private'),data=path.join(root,'data');
+  [pub,objects,data].forEach(d=>fs.mkdirSync(d,{recursive:true}));
+  // A copied bucket with a medical certificate, next to a public attachment.
+  const copy=require('../scripts/storage-copy.cjs');
+  const cert='hr-medical/2026/12/MC-1765000000000-bbbbbbbbbbbbbbbbbbbbbbbb.pdf';
+  const objectsInBucket:Record<string,Buffer>={[cert]:Buffer.from('%PDF private')};
+  const fetcher=async(url:string)=>url.includes('/object/list/')?Response.json(url&&Object.keys(objectsInBucket).length?[]:[]):new Response(new Uint8Array(objectsInBucket[cert]));
+  const store=objectStorage.createObjectStore({backend:'local',dir:objects});
+  await store.put(cert,objectsInBucket[cert],'application/pdf');
+  await copy.copyBucket({url:'https://x',key:'k',dir:objects,storageDir:pub,fetcher,log:()=>{}});
+  fs.mkdirSync(path.join(pub,'SIT-1'));fs.writeFileSync(path.join(pub,'SIT-1','FILE-1.pdf'),'%PDF public');
+  fs.symlinkSync(objects,path.join(pub,'sneaky'));
+  // Run the real serveStatic against these folders.
+  const vm=require('node:vm');
+  const start=src.indexOf('async function serveStatic(req, res, pathname) {');
+  const fn=src.slice(start,src.indexOf('\nconst requestHandler',start));
+  const served:string[]=[];
+  const run=async(pathname:string)=>{
+    let status=0;
+    const context=vm.createContext({path,fs,decodeURIComponent,Buffer,STORAGE_DIR:pub,__dirname:root,objectStorage,
+      sendJson:(_r:unknown,code:number)=>{status=code;},streamFile:(_r:unknown,file:string)=>{served.push(file);status=200;},
+      invoiceDocument:{savedHtml:()=>null},readDb:()=>({}),
+      streamSupabasePeopleDirectoryPhoto:async()=>false,streamSupabaseAttendancePhoto:async()=>false,streamSupabaseAttachment:async()=>false});
+    vm.runInContext(fn,context);
+    await vm.runInContext(`serveStatic({}, {}, ${JSON.stringify(pathname)})`,context);
+    return status;
+  };
+  assert.equal(await run('/storage/SIT-1/FILE-1.pdf'),200);
+  const attempts=[
+    '/storage/'+cert,
+    '/storage/..%2Fstorage-private%2F'+encodeURIComponent(cert),
+    '/storage/../storage-private/'+cert,
+    '/storage/sneaky/'+cert,
+    '/storage/..%2Fdata%2Fdb.json',
+    '/storage/',
+  ];
+  for(const p of attempts){const s=await run(p);assert.ok(s===403||s===404,`${p} -> ${s}`);}
+  assert.deepEqual(served,[path.join(pub,'SIT-1','FILE-1.pdf')]);
+  assert.equal(objectStorage.withinDir(pub,path.join(objects,cert)),false);
 });

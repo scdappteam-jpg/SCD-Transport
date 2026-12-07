@@ -10725,7 +10725,7 @@ async function serveStatic(req, res, pathname) {
     if (pathname.startsWith("/storage/")) {
         const relative = decodeURIComponent(pathname.replace("/storage/", ""));
         const filePath = path.normalize(path.join(/* turbopackIgnore: true */ STORAGE_DIR, relative));
-        if (!filePath.startsWith(STORAGE_DIR)) return sendJson(res, 403, {
+        if (!objectStorage.withinDir(STORAGE_DIR, filePath)) return sendJson(res, 403, {
             error: "Forbidden"
         });
         if (fs.existsSync(filePath)) return streamFile(res, filePath);
@@ -10742,7 +10742,7 @@ async function serveStatic(req, res, pathname) {
     }
     let file = pathname === "/" || pathname === "/index.html" ? "/index.html" : pathname === "/mobile" || pathname === "/mobile.html" ? "/mobile.html" : pathname === "/web" ? "/index.html" : pathname;
     const fullPath = path.join(__dirname, "public", file);
-    if (!fullPath.startsWith(path.join(__dirname, "public"))) return sendJson(res, 403, {
+    if (!objectStorage.withinDir(path.join(__dirname, "public"), fullPath)) return sendJson(res, 403, {
         error: "Forbidden"
     });
     return streamFile(res, fullPath);

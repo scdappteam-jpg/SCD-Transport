@@ -4,8 +4,13 @@
 // Copy the Supabase bucket "scd-documents" to a folder for STORAGE_BACKEND=local,
 // and prove the copy is complete.
 //
-//   node scripts/storage-copy.cjs copy   <dir> <manifest.json>   (needs SUPABASE_URL + service key in env)
-//   node scripts/storage-copy.cjs verify <dir> <manifest.json>
+//   STORAGE_DIR=<public folder> node scripts/storage-copy.cjs copy   <dir> <manifest.json>   (needs SUPABASE_URL + service key in env)
+//   STORAGE_DIR=<public folder> node scripts/storage-copy.cjs verify <dir> <manifest.json>
+//
+// STORAGE_DIR is the folder the app serves at /storage/... to anyone with the
+// URL.  <dir> holds private files (medical certificates), so the script
+// refuses to run unless <dir> is outside it (following symlinks), the same
+// rule the server applies to STORAGE_OBJECT_DIR.
 //
 // "copy" lists the bucket at that moment, downloads every object, writes it
 // to <dir>/<object path> (same paths the app uses), and records the source
@@ -46,7 +51,8 @@ async function listBucket({url, key, fetcher = fetch, bucket = objectStorage.BUC
     return objects.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-async function copyBucket({url, key, dir, fetcher = fetch, log = console.log}) {
+async function copyBucket({url, key, dir, storageDir, fetcher = fetch, log = console.log}) {
+    objectStorage.assertPrivateDir(dir, storageDir);
     const store = objectStorage.createObjectStore({backend: 'local', dir});
     const source = objectStorage.createObjectStore({url, key, fetcher});
     const listed = await listBucket({url, key, fetcher});
@@ -79,16 +85,20 @@ function verifyCopy({dir, manifest}) {
     return {ok: problems.length === 0, expected: manifest.count, checked: manifest.files.length, problems};
 }
 
-async function main([command, dir, manifestFile]) {
+async function main([command, dir, manifestFile], env = process.env) {
     if (!['copy', 'verify'].includes(command) || !dir || !manifestFile || !path.isAbsolute(dir)) {
-        console.error('usage: storage-copy.cjs copy|verify <absolute dir> <manifest.json>');
+        console.error('usage: STORAGE_DIR=<public folder> storage-copy.cjs copy|verify <absolute dir> <manifest.json>');
         return 2;
     }
+    // Same rule as the server: the copy holds private files (medical
+    // certificates) and must never land where /storage/... is served.
+    try { objectStorage.assertPrivateDir(dir, String(env.STORAGE_DIR || '').trim()); }
+    catch (error) { console.error(error.message); return 2; }
     if (command === 'copy') {
         const url = String(process.env.SUPABASE_URL || '').replace(/\/$/, '');
         const key = serviceKey();
         if (!url || !key) { console.error('SUPABASE_URL and the service key must be set'); return 2; }
-        const manifest = await copyBucket({url, key, dir});
+        const manifest = await copyBucket({url, key, dir, storageDir: String(env.STORAGE_DIR || '').trim()});
         fs.writeFileSync(manifestFile, JSON.stringify(manifest, null, 1));
         console.log(`source objects: ${manifest.count}, bytes: ${manifest.totalBytes}, manifest: ${manifestFile}`);
     }
@@ -98,6 +108,6 @@ async function main([command, dir, manifestFile]) {
     return result.ok ? 0 : 1;
 }
 
-if (require.main === module) main(process.argv.slice(2)).then(code => process.exit(code), error => { console.error(error.message); process.exit(1); });
+if (require.main === module) main(process.argv.slice(2), process.env).then(code => process.exit(code), error => { console.error(error.message); process.exit(1); });
 
-module.exports = {listBucket, copyBucket, verifyCopy};
+module.exports = {listBucket, copyBucket, verifyCopy, main};

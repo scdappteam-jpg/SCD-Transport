@@ -19,9 +19,46 @@ const BUCKET = 'scd-documents';
 const BACKENDS = new Set(['supabase', 'local']);
 const CONTENT_TYPES = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.pdf': 'application/pdf'};
 
+// Path boundary by folder, never by string prefix: /srv/storage-private is
+// not inside /srv/storage.
 function inside(parent, child) {
     const rel = path.relative(parent, child);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
+
+// The real location of a path, following symlinks of the part that exists,
+// so a link cannot hide one folder inside another.
+function realLocation(target) {
+    let current = path.resolve(target);
+    const rest = [];
+    for (;;) {
+        try { return path.join(fs.realpathSync.native(current), ...rest); }
+        catch (error) {
+            if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+            const parent = path.dirname(current);
+            if (parent === current) return path.join(current, ...rest);
+            rest.unshift(path.basename(current));
+            current = parent;
+        }
+    }
+}
+
+// A file inside root (not root itself), judged on real locations.
+function withinDir(root, target) {
+    const realRoot = realLocation(root), realTarget = realLocation(target);
+    return realTarget !== realRoot && inside(realRoot, realTarget);
+}
+
+// Private objects (medical certificates) must never sit where /storage/...
+// is served to anyone with the URL, nor may the served folder sit inside them.
+function assertPrivateDir(dir, storageDir) {
+    if (!dir || !path.isAbsolute(dir)) throw new Error('Object folder must be an absolute path');
+    if (!storageDir || !path.isAbsolute(storageDir)) throw new Error('STORAGE_DIR (the publicly served folder) must be known and absolute to check the object folder');
+    const realDir = realLocation(dir), realPublic = realLocation(storageDir);
+    if (inside(realPublic, realDir) || inside(realDir, realPublic)) {
+        throw new Error('STORAGE_OBJECT_DIR must be outside STORAGE_DIR (files there are publicly served)');
+    }
+    return path.resolve(dir);
 }
 
 function resolve(env = process.env, {storageDir} = {}) {
@@ -31,13 +68,7 @@ function resolve(env = process.env, {storageDir} = {}) {
     if (backend !== 'local') return {backend, dir: ''};
     const configured = String(env.STORAGE_OBJECT_DIR || '').trim();
     if (!configured || !path.isAbsolute(configured)) throw new Error('STORAGE_BACKEND=local needs an absolute STORAGE_OBJECT_DIR');
-    const dir = path.resolve(configured);
-    // /storage/... serves STORAGE_DIR to anyone with the URL.  Private objects
-    // (medical certificates) must never land there.
-    if (storageDir && (inside(path.resolve(storageDir), dir) || inside(dir, path.resolve(storageDir)))) {
-        throw new Error('STORAGE_OBJECT_DIR must be outside STORAGE_DIR (files there are publicly served)');
-    }
-    return {backend, dir};
+    return {backend, dir: assertPrivateDir(configured, storageDir)};
 }
 
 function checkObjectPath(objectPath) {
@@ -135,4 +166,4 @@ function createObjectStore({backend = 'supabase', url, key, dir, fetcher} = {}) 
     return guarded(backend === 'local' ? createLocalStore({dir}) : createSupabaseStore({url, key, fetcher}));
 }
 
-module.exports = {BUCKET, resolve, createObjectStore, checkObjectPath};
+module.exports = {BUCKET, resolve, createObjectStore, checkObjectPath, inside, withinDir, assertPrivateDir};
