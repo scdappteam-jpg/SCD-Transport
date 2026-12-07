@@ -9,9 +9,9 @@ type Job = Record<string, unknown>;
 const at = (jobs: Job[], local: Record<string, boolean> = {}, extra: Record<string, unknown> = {}) =>
     stepFor({ checkedIn: true, selection: 'H1', unlocked: true, jobs, round: jobs, local, ...extra });
 
-test('the driver screen has 14 steps from check-in to check-out', () => {
+test('the driver screen has 13 steps from check-in to check-out, with no signature step', () => {
     assert.deepEqual(STEPS.map((s: { key: string }) => s.key),
-        ['checkin', 'pick', 'depart', 'arrive', 'count', 'check', 'photos', 'sign', 'confirm', 'airport', 'wh3', 'release', 'dock', 'done']);
+        ['checkin', 'pick', 'depart', 'arrive', 'count', 'check', 'photos', 'confirm', 'airport', 'wh3', 'release', 'dock', 'done']);
 });
 
 test('each step follows the saved job state', () => {
@@ -24,9 +24,8 @@ test('each step follows the saved job state', () => {
     assert.equal(at(atPickup), 'count');
     assert.equal(at(atPickup, { count: true }), 'check');
     assert.equal(at(atPickup, { count: true, check: true }), 'photos');
-    assert.equal(at(atPickup, { count: true, check: true, photos: true }), 'sign');
-    assert.equal(at(atPickup, { count: true, check: true, photos: true, sign: true }), 'confirm');
-    assert.equal(at([{ status: 'Loading', driverRouteStatus: 'Loading' }], { count: true, check: true, photos: true, sign: true }), 'confirm');
+    assert.equal(at(atPickup, { count: true, check: true, photos: true }), 'confirm');
+    assert.equal(at([{ status: 'Loading', driverRouteStatus: 'Loading' }], { count: true, check: true, photos: true }), 'confirm');
     const returning = [{ status: 'ReturningWH3', driverRouteStatus: 'ReturningWH3', completedAt: 'x' }];
     assert.equal(at(returning), 'airport');
     assert.equal(at(returning, { airportSkipped: true }), 'wh3', 'airport can be skipped');

@@ -6514,8 +6514,6 @@ async function handleApi(req, res, pathname) {
             for (const item of jobs) {
                 const recorded=[];
                 for (const [key,fileType] of [["productImages","ProductImage"],["cargoImages","CargoForm"],["doorClosedImages","DoorClosedAudit"]]) recorded.push(...saveBase64Files(db,{houseNumber:item.houseNumber,fileType,files:payload[key]}));
-                recorded.push(saveBase64File(db,{houseNumber:item.houseNumber,fileType:"InspectorSignature",base64:payload.signatureBase64,mimeType:"image/png"}));
-                recorded.push(saveBase64File(db,{houseNumber:item.houseNumber,fileType:"ReceiverSignature",base64:payload.receiverSignatureBase64,mimeType:"image/png"}));
                 item.safetyPickupEvidenceFingerprint=fingerprint;
                 item.safetyPickupEvidenceFileIds=recorded.map(file=>file.fileId);
                 item.pickupPhotoRecordedAt=loadedAt;
@@ -6634,12 +6632,6 @@ async function handleApi(req, res, pathname) {
                 fileType: "SignedCargoForm",
                 base64: payload.imageBase64,
                 mimeType: payload.mimeType
-            });
-            saveBase64File(db, {
-                houseNumber: item.houseNumber,
-                fileType: "Signature",
-                base64: payload.signatureBase64,
-                mimeType: "image/png"
             });
         }
         const completedAt = nowIso();
