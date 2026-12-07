@@ -3898,6 +3898,31 @@ function renderTelegramSettings(settings) {
     if (token) { token.value = ""; token.placeholder = settings.source === "admin" ? "บันทึกไว้แล้ว · เว้นว่างเพื่อใช้ token เดิม" : "วาง token ที่ได้จาก @BotFather"; }
     const clear = $("#telegramClearBtn");
     if (clear) clear.hidden = settings.source !== "admin";
+    const groups = $("#telegramGroupList");
+    if (groups) groups.innerHTML = (settings.categories || []).map(group => `<label class="telegram-group"><input type="checkbox" data-telegram-group="${safeHtml(group.key)}" ${group.enabled ? "checked" : ""}> ${safeHtml(group.label)}<small>${TELEGRAM_GROUP_HINT[group.key] || ""}</small></label>`).join("");
+}
+
+const TELEGRAM_GROUP_HINT = {
+    transport: "รถออกโรงงาน · ถึงสนามบิน · ถึง WH3 · รถร่วมถึง WH3 · ถึง Terminal",
+    documents: "เอกสาร Shipping ครบ · EI ตีกลับใบตรวจปล่อย · ยกเลิกหลังผ่านศุลกากร",
+    warehouse: "ใบ Cargo Transfer ให้ WH หาสินค้า · สินค้าถูกพัก · Re-X-Ray · สแกนไม่ตรงแผน",
+    import: "งานใหม่ · ไฟล์เปลี่ยนงาน · House หายจากไฟล์ · ไฟล์อาจไม่ครบ",
+    consol: "แผน Consol พร้อมดู · Master ใหม่ · ได้เลข Master · เปลี่ยนไฟลท์"
+};
+
+async function toggleTelegramGroup(input) {
+    const key = input.dataset.telegramGroup;
+    const on = input.checked;
+    input.disabled = true;
+    try {
+        const data = await api("/api/admin/telegram/categories", { enabled: { [key]: on } });
+        renderTelegramSettings(data.settings);
+        const label = (data.settings.categories || []).find(group => group.key === key)?.label || key;
+        toast(on ? `เปิดส่ง “${label}” เข้า Telegram แล้ว` : `ปิดส่ง “${label}” เข้า Telegram แล้ว`);
+    } catch (error) {
+        input.checked = !on;
+        toast(error.message || "บันทึกไม่สำเร็จ");
+    } finally { input.disabled = false; }
 }
 
 async function loadTelegramSettings() {
@@ -11237,6 +11262,7 @@ function bindEvents() {
     $("#telegramSettingsForm")?.addEventListener("submit", saveTelegramSettings);
     $("#telegramTestBtn")?.addEventListener("click", event => testTelegramSettings(event.currentTarget));
     $("#telegramClearBtn")?.addEventListener("click", event => clearTelegramSettings(event.currentTarget));
+    $("#telegramGroupList")?.addEventListener("change", event => { if (event.target.matches("[data-telegram-group]")) toggleTelegramGroup(event.target); });
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());
