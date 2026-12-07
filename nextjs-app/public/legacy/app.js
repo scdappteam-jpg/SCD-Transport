@@ -7843,8 +7843,8 @@ function renderStaff() {
     }
     const devicePanel = $("#deviceChangePanel");
     if (devicePanel) {
-        devicePanel.hidden = !DEVICE_CHANGE_APPROVER_ROLES.has(currentWebUser()?.role);
-        if (!devicePanel.hidden && !state.deviceChangeLoaded) loadDeviceChangeRequests();
+        devicePanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
+        if (!devicePanel.hidden && !state.deviceEventsLoaded) loadDeviceEvents();
     }
     const users = state.personnelDirectoryLoaded ? state.personnelDirectory : [];
     if (!state.personnelDirectoryLoaded) {
@@ -11142,21 +11142,7 @@ function bindEvents() {
     $("#staffResetPinBtn")?.addEventListener("click", event => resetStaffPin(event.currentTarget));
     $("#staffHrOnlyToggle")?.addEventListener("change", event => setStaffHrOnly(event.currentTarget));
     $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
-    $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceChangeRequests());
-    $("#deviceChangeList")?.addEventListener("click", event => {
-        const bulk = event.target.closest("[data-device-bulk]");
-        if (bulk) return decideDeviceChangeBulk(bulk);
-        const button = event.target.closest("[data-device-decision]");
-        if (button) decideDeviceChange(button);
-    });
-    $("#deviceChangeList")?.addEventListener("change", event => {
-        const picked = state.deviceChangePicked || (state.deviceChangePicked = new Set());
-        if (event.target.id === "deviceChangeDept") { state.deviceChangeDept = event.target.value; state.deviceChangePicked = new Set(); }
-        else if (event.target.matches("[data-device-pick-all]")) visibleDeviceChangeRequests().forEach(item => event.target.checked ? picked.add(item.id) : picked.delete(item.id));
-        else if (event.target.matches("[data-device-pick]")) event.target.checked ? picked.add(event.target.dataset.devicePick) : picked.delete(event.target.dataset.devicePick);
-        else return;
-        renderDeviceChangeRequests();
-    });
+    $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceEvents());
     $("#closeStaffFormBtn").addEventListener("click", closeStaffEditor);
     $("#cancelStaffBtn").addEventListener("click", closeStaffEditor);
     $("#createLoginAccountBtn")?.addEventListener("click",()=>openStaffEditor());
@@ -14135,90 +14121,44 @@ async function dockRemoveQueue(house) {
 }
 
 
-/* ══════════ คำขอเปลี่ยนอุปกรณ์ลงเวลา: อนุมัติจากหน้าเว็บได้ ไม่ต้องเปิดจากโทรศัพท์ที่ผูกไว้ ══════════ */
-// Same roles the server accepts in attendance-device-auth.cjs (APPROVER_ROLES).
-const DEVICE_CHANGE_APPROVER_ROLES = new Set(["Admin", "Executive", "HR_Manager", "WH3_TeamLeader", "Team_Transport"]);
+/* ══════════ ประวัติอุปกรณ์ลงเวลา: เปลี่ยนเครื่องได้เองไม่ต้องอนุมัติ ระบบเก็บ log
+   และแสดงเครื่องที่ใช้ร่วมกันหลายคน (แจ้งเตือนหัวหน้าและ Admin ด้วย) ══════════ */
+// Same roles the server accepts in attendance-device-auth.cjs (DEVICE_LOG_ROLES).
+const DEVICE_LOG_ROLES = new Set(["Admin", "Executive", "HR_Manager", "WH3_TeamLeader", "Team_Transport"]);
+const DEVICE_EVENT_LABEL = { AttendanceDeviceRegistered: "ผูกเครื่องครั้งแรก", AttendanceDeviceChanged: "เปลี่ยนเครื่อง", AttendanceSharedDeviceUsed: "เข้าซ้ำเครื่อง", AttendanceDeviceBindingReset: "Admin ปลดเครื่อง" };
 
-async function loadDeviceChangeRequests() {
-    state.deviceChangeLoaded = true;
+async function loadDeviceEvents() {
+    state.deviceEventsLoaded = true;
     const summary = $("#deviceChangeSummary");
     if (!summary) return;
     try {
-        const data = await api("/api/attendance/device-change/requests", null, "GET");
-        state.deviceChangeRequests = data.requests || [];
-        const ids = new Set(state.deviceChangeRequests.map(item => item.id));
-        state.deviceChangePicked = new Set([...(state.deviceChangePicked || [])].filter(id => ids.has(id)));
-        renderDeviceChangeRequests();
+        state.deviceEvents = await api("/api/attendance/device-events", null, "GET");
+        renderDeviceEvents();
     } catch (error) {
-        state.deviceChangeLoaded = false;
-        summary.textContent = error.message || "โหลดคำขอไม่สำเร็จ";
+        state.deviceEventsLoaded = false;
+        summary.textContent = error.message || "โหลดประวัติไม่สำเร็จ";
         const list = $("#deviceChangeList");
         if (list) list.innerHTML = "";
     }
 }
 
-function visibleDeviceChangeRequests() {
-    const dept = state.deviceChangeDept || "all";
-    return (state.deviceChangeRequests || []).filter(item => dept === "all" || (item.department || "ไม่ระบุแผนก") === dept);
-}
-
-function renderDeviceChangeRequests() {
+function renderDeviceEvents() {
     const summary = $("#deviceChangeSummary");
     const list = $("#deviceChangeList");
     if (!summary || !list) return;
-    const requests = state.deviceChangeRequests || [];
-    const picked = state.deviceChangePicked || (state.deviceChangePicked = new Set());
-    const counts = new Map();
-    for (const item of requests) counts.set(item.department || "ไม่ระบุแผนก", (counts.get(item.department || "ไม่ระบุแผนก") || 0) + 1);
-    if (state.deviceChangeDept && state.deviceChangeDept !== "all" && !counts.has(state.deviceChangeDept)) state.deviceChangeDept = "all";
-    const visible = visibleDeviceChangeRequests();
-    summary.textContent = requests.length ? `รออนุมัติ ${requests.length} คำขอ · อนุมัติแล้วเครื่องเดิมจะใช้ลงเวลาไม่ได้` : "ไม่มีคำขอรออนุมัติ";
-    if (!requests.length) { list.innerHTML = ""; return; }
-    const pickedVisible = visible.filter(item => picked.has(item.id)).length;
-    const allPicked = visible.length > 0 && pickedVisible === visible.length;
-    const options = [`<option value="all">ทุกแผนก (${requests.length})</option>`, ...[...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], "th")).map(([dept, n]) => `<option value="${safeHtml(dept)}" ${state.deviceChangeDept === dept ? "selected" : ""}>${safeHtml(dept)} (${n})</option>`)].join("");
-    list.innerHTML = `<div class="device-change-tools">
-        <label>แผนก <select id="deviceChangeDept">${options}</select></label>
-        <div class="button-pair"><button type="button" class="primary-button" data-device-bulk="Approved" ${pickedVisible ? "" : "disabled"}>อนุมัติที่เลือก (${pickedVisible})</button><button type="button" class="secondary" data-device-bulk="Rejected" ${pickedVisible ? "" : "disabled"}>ปฏิเสธที่เลือก (${pickedVisible})</button></div>
-      </div>
-      <table><thead><tr><th><input type="checkbox" data-device-pick-all ${allPicked ? "checked" : ""} aria-label="เลือกทั้งหมดที่แสดง"></th><th>รหัส</th><th>ชื่อ</th><th>แผนก</th><th>อุปกรณ์ใหม่</th><th>ขอเมื่อ</th><th></th></tr></thead><tbody>${visible.map(item => `<tr><td><input type="checkbox" data-device-pick="${safeHtml(item.id)}" ${picked.has(item.id) ? "checked" : ""} aria-label="เลือก ${safeHtml(item.userCode || item.userName || "")}"></td><td>${safeHtml(item.userCode || "-")}</td><td>${safeHtml(item.userName || "-")}</td><td>${safeHtml(item.department || "ไม่ระบุแผนก")}</td><td>${safeHtml(item.deviceLabel || "-")}</td><td>${safeHtml(item.requestedAt ? formatBangkok(item.requestedAt) : "-")}</td><td><div class="button-pair"><button type="button" class="primary-button" data-device-decision="Approved" data-request-id="${safeHtml(item.id)}">อนุมัติ</button><button type="button" class="secondary" data-device-decision="Rejected" data-request-id="${safeHtml(item.id)}">ปฏิเสธ</button></div></td></tr>`).join("")}</tbody></table>`;
-}
-
-function decideDeviceChange(button) {
-    const request = (state.deviceChangeRequests || []).find(item => item.id === button.dataset.requestId);
-    if (!request) return;
-    const approve = button.dataset.deviceDecision === "Approved";
-    const who = `${request.userCode ? `${request.userCode} ` : ""}${request.userName || ""}`.trim();
-    const message = approve
-        ? `อนุมัติให้ ${who} ใช้อุปกรณ์ใหม่ลงเวลา?\n\n${request.deviceLabel || ""}\nเครื่องเดิมของเขาจะใช้ลงเวลาไม่ได้อีก`
-        : `ปฏิเสธคำขอเปลี่ยนอุปกรณ์ของ ${who}?`;
-    if (!window.confirm(message)) return;
-    return runAction(button, async () => {
-        await api("/api/attendance/device-change/decide", { requestId: request.id, decision: button.dataset.deviceDecision });
-        toast(approve ? `อนุมัติแล้ว ให้ ${who} กดยืนยัน PIN บนเครื่องใหม่อีกครั้ง` : `ปฏิเสธคำขอของ ${who} แล้ว`);
-        await loadDeviceChangeRequests();
-    });
-}
-
-// Approve or reject every ticked request that is on screen, in one save.
-function decideDeviceChangeBulk(button) {
-    const picked = state.deviceChangePicked || new Set();
-    const chosen = visibleDeviceChangeRequests().filter(item => picked.has(item.id));
-    if (!chosen.length) { toast("ยังไม่ได้เลือกคำขอ"); return; }
-    const approve = button.dataset.deviceBulk === "Approved";
-    const people = new Set(chosen.map(item => item.userId)).size;
-    const message = approve
-        ? `อนุมัติเปลี่ยนอุปกรณ์ ${chosen.length} คำขอ (${people} คน)?\n\nเครื่องเดิมของทุกคนที่เลือกจะใช้ลงเวลาไม่ได้อีก${people < chosen.length ? "\nคนที่มีหลายคำขอ ระบบจะอนุมัติเครื่องล่าสุดให้" : ""}`
-        : `ปฏิเสธคำขอเปลี่ยนอุปกรณ์ ${chosen.length} คำขอ?`;
-    if (!window.confirm(message)) return;
-    return runAction(button, async () => {
-        const result = await api("/api/attendance/device-change/decide-many", { requestIds: chosen.map(item => item.id), decision: button.dataset.deviceBulk });
-        const failed = result.failed || [];
-        state.deviceChangePicked = new Set(failed.map(item => item.id));
-        const closedOlder = approve ? (result.done || []).filter(item => item.status === "Rejected").length : 0;
-        toast(`${approve ? "อนุมัติ" : "ปฏิเสธ"}แล้ว ${(result.done || []).filter(item => item.status === button.dataset.deviceBulk).length} คำขอ${closedOlder ? ` · ปิดคำขอเก่าที่ซ้ำ ${closedOlder} คำขอ` : ""}${failed.length ? ` · ทำไม่ได้ ${failed.length} คำขอ: ${failed.map(item => `${item.userName || item.id} (${item.error})`).join(", ")}` : ""}`);
-        await loadDeviceChangeRequests();
-    });
+    const { events = [], sharedDevices = [] } = state.deviceEvents || {};
+    const who = item => safeHtml(`${item.userCode ? `${item.userCode} ` : ""}${item.userName || ""}`.trim());
+    const changes = events.filter(item => item.action === "AttendanceDeviceChanged").length;
+    summary.textContent = `เครื่องที่ใช้ร่วมกันตอนนี้ ${sharedDevices.length} เครื่อง · เปลี่ยนเครื่องใน 30 วัน ${changes} ครั้ง`;
+    const shared = sharedDevices.length ? `<h4>เครื่องที่ใช้ลงเวลาร่วมกันหลายคน</h4>
+      <table><thead><tr><th>เครื่อง</th><th>พนักงาน</th><th>ใช้ล่าสุด</th></tr></thead><tbody>${sharedDevices.map(device => `<tr class="device-shared"><td>${safeHtml(device.deviceLabel)}</td><td>${device.people.map(who).join("<br>")}</td><td>${safeHtml(formatBangkok(device.lastUsedAt))}</td></tr>`).join("")}</tbody></table>` : "";
+    const rows = events.map(item => {
+        const detail = item.action === "AttendanceDeviceChanged" ? `${safeHtml(item.previousDeviceLabel || "เครื่องเดิม")} → ${safeHtml(item.deviceLabel)}`
+            : item.action === "AttendanceSharedDeviceUsed" ? `${safeHtml(item.deviceLabel)} · ใช้ร่วมกับ ${item.others.map(who).join(", ")}`
+            : safeHtml(item.deviceLabel || item.reason || "");
+        return `<tr${item.action === "AttendanceSharedDeviceUsed" ? ' class="device-shared"' : ""}><td>${safeHtml(formatBangkok(item.at))}</td><td>${who(item)}</td><td>${safeHtml(item.department || "")}</td><td>${DEVICE_EVENT_LABEL[item.action] || safeHtml(item.action)}</td><td>${detail}</td></tr>`;
+    }).join("");
+    list.innerHTML = `${shared}<h4>ประวัติ 30 วันล่าสุด</h4>${rows ? `<table><thead><tr><th>เวลา</th><th>พนักงาน</th><th>แผนก</th><th>เหตุการณ์</th><th>รายละเอียด</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>ยังไม่มีประวัติ</p>"}`;
 }
 
 /* ══════════ เปิดให้พนักงานเข้าใช้: โหมดเห็นเฉพาะ HR + ออก PIN ชั่วคราว (Admin) ══════════ */

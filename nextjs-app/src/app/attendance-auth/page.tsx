@@ -1,12 +1,11 @@
 "use client";
 
-import {useEffect, useState} from "react";
+import {useState} from "react";
 import styles from "./styles.module.css";
 
 const DEVICE_KEY="scdAttendanceDeviceToken";
 const SESSION_KEY="scdTransportMobileSession";
 type LoginResult={token?:string;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
-type ChangeRequest={id:string;userId:string;userName:string;deviceLabel:string;requestedAt:string};
 
 function deviceToken(){
  let value=localStorage.getItem(DEVICE_KEY)||"";
@@ -20,13 +19,7 @@ function deviceLabel(){
 }
 
 export default function AttendanceAuthPage(){
- const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [requests,setRequests]=useState<ChangeRequest[]>([]);const [canApprove,setCanApprove]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);
- async function loadRequests(){
-  const token=localStorage.getItem(SESSION_KEY);if(!token)return;
-  const response=await fetch("/api/attendance/device-change/requests",{headers:{Authorization:`Bearer ${token}`}});
-  if(!response.ok)return;const data=await response.json();setRequests(data.requests||[]);setCanApprove(true);
- }
- useEffect(()=>{const timer=window.setTimeout(()=>void loadRequests().catch(()=>undefined),0);return()=>window.clearTimeout(timer);},[]);
+ const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);
  async function begin(event:React.FormEvent){
   event.preventDefault();setBusy(true);setStatus("กำลังตรวจสอบ PIN และอุปกรณ์…");
   try{
@@ -49,15 +42,10 @@ export default function AttendanceAuthPage(){
   event.preventDefault();if(!/^\d{6}$/.test(nextPin)){setStatus("PIN ต้องเป็นตัวเลข 6 หลัก");return;}if(nextPin!==confirmPin){setStatus("PIN ทั้งสองช่องไม่ตรงกัน");return;}if(!pending?.token){setStatus("Session หมดอายุ กรุณาเข้าสู่ระบบใหม่");return;}setBusy(true);setStatus("กำลังบันทึกรหัสเดียวสำหรับทุกระบบ…");
   try{const response=await fetch("/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${pending.token}`},body:JSON.stringify({password:nextPin})});const data=await response.json();if(!response.ok)throw new Error(data.error||"บันทึก PIN ไม่สำเร็จ");localStorage.setItem("scdTransportMobileAuth","ok");localStorage.setItem("smartLogisticsMobileUser",pending.user?.id||"");if(pending.user)localStorage.setItem("smartLogisticsMobileUserProfile",JSON.stringify({...pending.user,mustChangePin:false,mustChangePassword:false,status:pending.user.status||"Active"}));setStatus("ตั้ง PIN สำเร็จ กำลังเปิดหน้าลงเวลา…");location.replace("/legacy/mobile.html?view=attendance&verified=device");}catch(error){setStatus(error instanceof Error?error.message:"บันทึก PIN ไม่สำเร็จ");}finally{setBusy(false);}
  }
- async function decide(requestId:string,decision:"Approved"|"Rejected"){
-  const token=localStorage.getItem(SESSION_KEY);if(!token)return;setBusy(true);
-  try{const response=await fetch("/api/attendance/device-change/decide",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({requestId,decision})});const data=await response.json();if(!response.ok)throw new Error(data.error||"บันทึกผลไม่ได้");setStatus(decision==="Approved"?"อนุมัติเปลี่ยนอุปกรณ์แล้ว":"ปฏิเสธคำขอแล้ว");await loadRequests();}catch(error){setStatus(error instanceof Error?error.message:"บันทึกผลไม่ได้");}finally{setBusy(false);}
- }
  return <main className={styles.page}><section className={styles.card}>
   <div className={styles.brand}>SCD</div><h1>ลงเวลาพนักงาน</h1><p>QR นี้ใช้เปิดระบบเท่านั้น กรอกรหัสพนักงานและ PIN เพื่อยืนยันอุปกรณ์ประจำตัว</p>
   {!pending?<form onSubmit={begin} className={styles.form}><label>รหัสพนักงาน / Username<input value={login} onChange={e=>setLogin(e.target.value)} autoComplete="username" required placeholder="สแกนบัตรหรือพิมพ์รหัส"/></label><label>PIN ตัวเลข 6 หลัก<span className={styles.pinWrap}><input value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="current-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังตรวจสอบ…":"ยืนยัน PIN และเข้าหน้าลงเวลา"}</button><a href="/legacy/mobile.html">กลับศูนย์รวมพนักงาน</a></form>:<form onSubmit={saveCredential} className={styles.form}><h2>ตั้ง PIN ครั้งแรก</h2><p>PIN ใหม่นี้ใช้ชุดเดียวกันทั้งระบบงาน ทะเบียนบุคลากร และการลงเวลา</p><label>PIN ใหม่ 6 หลัก<span className={styles.pinWrap}><input value={nextPin} onChange={e=>setNextPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><label>ยืนยัน PIN ใหม่<span className={styles.pinWrap}><input value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังบันทึก…":"บันทึก PIN และเข้าใช้งาน"}</button></form>}
-  <p className={styles.status} role="status">{status}</p><small>อุปกรณ์แรกจะถูกผูกกับบัญชีนี้อัตโนมัติ หากเปลี่ยนโทรศัพท์ต้องรอหัวหน้าหรือ Admin อนุมัติ</small>
-  {canApprove&&<div className={styles.approvals}><h2>คำขอเปลี่ยนอุปกรณ์ ({requests.length})</h2>{requests.length===0?<p>ไม่มีคำขอรออนุมัติ</p>:requests.map(item=><div className={styles.request} key={item.id}><div><b>{item.userName}</b><br/><span>{item.deviceLabel}</span></div><div><button disabled={busy} onClick={()=>decide(item.id,"Approved")}>อนุมัติ</button><button className={styles.reject} disabled={busy} onClick={()=>decide(item.id,"Rejected")}>ปฏิเสธ</button></div></div>)}</div>}
+  <p className={styles.status} role="status">{status}</p><small>อุปกรณ์ที่ใช้ยืนยันจะถูกผูกกับบัญชีนี้อัตโนมัติ เปลี่ยนโทรศัพท์ได้เองโดยยืนยัน PIN บนเครื่องใหม่ ระบบบันทึกการเปลี่ยนเครื่องไว้ให้หัวหน้าตรวจ</small>
  </section></main>;
 }
 

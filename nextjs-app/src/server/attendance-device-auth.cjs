@@ -6,7 +6,8 @@ const fail = (message, statusCode = 422, code = 'DEVICE_AUTH_ERROR', detail = {}
     throw Object.assign(new Error(message), { statusCode, code, ...detail });
 };
 const sha = value => crypto.createHash('sha256').update(String(value || '')).digest('hex');
-const APPROVER_ROLES = new Set(['Admin', 'Executive', 'HR_Manager', 'WH3_TeamLeader', 'Team_Transport']);
+// Who can read the device log (changes and phones shared by several people).
+const DEVICE_LOG_ROLES = new Set(['Admin', 'Executive', 'HR_Manager', 'WH3_TeamLeader', 'Team_Transport']);
 
 function pinHash(pin) {
     const salt = crypto.randomBytes(16), derived = crypto.scryptSync(String(pin), salt, 64);
@@ -136,27 +137,13 @@ function activeBindings(db) {
     return db.attendanceDeviceBindings.filter(item => item.status === 'Active');
 }
 
-function pendingRequest(db, userId, hash) {
-    return (db.attendanceDeviceChangeRequests || []).find(item => item.userId === userId && item.requestedDeviceHash === hash && item.status === 'Pending');
-}
-
-function requestDeviceChange(db, user, hash, label, at) {
-    db.attendanceDeviceChangeRequests ||= [];
-    let request = pendingRequest(db, user.id, hash);
-    if (!request) {
-        request = {
-            id: `DEVREQ-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-            userId: user.id,
-            userName: user.name,
-            requestedDeviceHash: hash,
-            deviceLabel: clean(label || 'อุปกรณ์ใหม่', 120),
-            status: 'Pending',
-            requestedAt: at
-        };
-        db.attendanceDeviceChangeRequests.push(request);
-        audit(db, user.id, 'AttendanceDeviceChangeRequested', { requestId: request.id, deviceLabel: request.deviceLabel }, at);
+// Device changes need no approval any more: they are logged instead, and a
+// phone used by more than one employee is reported (see legacy-api).  Requests
+// left over from the old approval flow are closed when the person signs in.
+function closeOldRequests(db, userId, at) {
+    for (const item of db.attendanceDeviceChangeRequests || []) {
+        if (item.userId === userId && item.status === 'Pending') Object.assign(item, { status: 'Superseded', decidedAt: at, note: 'เปลี่ยนเครื่องได้เองโดยไม่ต้องอนุมัติแล้ว' });
     }
-    return request;
 }
 
 function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched }) {
@@ -172,18 +159,15 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched
         fail('ข้อมูลยืนยันไม่ถูกต้อง', 401, 'AUTH_FAILED');
     }
     const hash = deviceHash(deviceToken), bindings = activeBindings(db);
-    const ownedByDevice = bindings.find(item => item.deviceHash === hash);
-    if (ownedByDevice && ownedByDevice.userId !== user.id) {
-        recordAttempt(db, user.id, 'Failed', 'DeviceOwnedByAnotherEmployee', at);
-        fail('อุปกรณ์นี้ผูกกับพนักงานคนอื่นอยู่แล้ว กรุณาติดต่อ Admin', 409, 'DEVICE_ALREADY_BOUND');
-    }
-    let binding = bindings.find(item => item.userId === user.id);
-    if (binding && binding.deviceHash !== hash) {
-        const request = requestDeviceChange(db, user, hash, deviceLabel, at);
-        fail('พบการเปลี่ยนอุปกรณ์ ส่งคำขอให้หัวหน้าอนุมัติแล้ว', 423, 'DEVICE_CHANGE_APPROVAL_REQUIRED', { requestId: request.id });
-    }
+    let binding = bindings.find(item => item.userId === user.id && item.deviceHash === hash);
+    const previous = binding ? null : bindings.find(item => item.userId === user.id) || null;
     const created = !binding;
     if (!binding) {
+        // New phone for this person: the old one stops working for attendance.
+        for (const old of bindings.filter(item => item.userId === user.id)) {
+            Object.assign(old, { status: 'Replaced', replacedAt: at, replacedBy: user.id, replacedReason: 'SelfDeviceChange' });
+        }
+        closeOldRequests(db, user.id, at);
         binding = {
             id: `DEVBIND-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
             userId: user.id,
@@ -194,11 +178,15 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched
             registeredBy: user.id
         };
         db.attendanceDeviceBindings.push(binding);
-        audit(db, user.id, 'AttendanceDeviceRegistered', { bindingId: binding.id, deviceLabel: binding.deviceLabel }, at);
+        if (previous) audit(db, user.id, 'AttendanceDeviceChanged', { employeeId: user.id, bindingId: binding.id, deviceLabel: binding.deviceLabel, previousBindingId: previous.id, previousDeviceLabel: previous.deviceLabel || '' }, at);
+        else audit(db, user.id, 'AttendanceDeviceRegistered', { employeeId: user.id, bindingId: binding.id, deviceLabel: binding.deviceLabel }, at);
     }
+    // The same phone is also the active device of other employees: allowed, logged and reported.
+    const sharedWith = [...new Set(activeBindings(db).filter(item => item.deviceHash === hash && item.userId !== user.id).map(item => item.userId))];
+    if (sharedWith.length) audit(db, user.id, 'AttendanceSharedDeviceUsed', { employeeId: user.id, bindingId: binding.id, deviceLabel: binding.deviceLabel, otherEmployeeIds: sharedWith }, at);
     binding.lastUsedAt = at;
     recordAttempt(db, user.id, 'Passed', 'DeviceVerified', at);
-    return { user, binding, created };
+    return { user, binding, created, changedFrom: previous ? { bindingId: previous.id, deviceLabel: previous.deviceLabel || '' } : null, sharedWith };
 }
 
 function verifySession(db, session, userId, deviceToken) {
@@ -207,80 +195,39 @@ function verifySession(db, session, userId, deviceToken) {
     }
     const hash = deviceHash(deviceToken);
     const binding = activeBindings(db).find(item => item.id === session.deviceBindingId && item.userId === userId && item.deviceHash === hash);
-    if (!binding) fail('อุปกรณ์ไม่ตรงกับที่ลงทะเบียน กรุณาขออนุมัติเปลี่ยนเครื่อง', 423, 'DEVICE_BINDING_MISMATCH');
+    if (!binding) fail('อุปกรณ์ไม่ตรงกับที่ลงทะเบียน กรุณายืนยัน PIN บนเครื่องนี้อีกครั้ง', 423, 'DEVICE_BINDING_MISMATCH');
     binding.lastUsedAt = new Date().toISOString();
     return binding;
 }
 
-function listRequests(db, actor) {
-    if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์ดูคำขอเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
+const DEVICE_EVENTS = new Set(['AttendanceDeviceRegistered', 'AttendanceDeviceChanged', 'AttendanceSharedDeviceUsed', 'AttendanceDeviceBindingReset']);
+
+// Device log for supervisors and Admin: events of the last `days` days, newest
+// first, and every phone that is currently the active device of 2+ people.
+// Device fingerprints never leave the server.
+function listDeviceEvents(db, actor, { now = Date.now(), days = 30 } = {}) {
+    if (!actor || !DEVICE_LOG_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์ดูประวัติอุปกรณ์ลงเวลา', 403, 'FORBIDDEN');
     const profiles = db.hr?.employeeProfiles || {};
-    const userOf = id => (db.users || []).find(user => user.id === id) || {};
-    // Same department source as the personnel directory, so the filter matches it.
+    const userOf = id => (db.users || []).find(user => user.id === id) || { id };
     const departmentOf = user => clean((profiles[user.id] || profiles[user.employeeId] || profiles[user.code] || {}).department || user.department || '', 120) || 'ไม่ระบุแผนก';
-    return (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending').map(item => {
-        const user = userOf(item.userId);
-        return { ...publicRequest(item), userCode: user.code || '', department: departmentOf(user) };
-    });
-}
-
-// Decide many requests in one save.  Each one is checked on its own: one that
-// cannot be approved (device already bound to someone else, already decided)
-// is reported back and does not stop the rest.  When the same person has more
-// than one pending request in the batch, only the newest is approved and the
-// older ones are closed, so the person ends up on their latest phone.
-function decideRequests(db, actor, requestIds, decision, note, at) {
-    if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์อนุมัติเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
-    if (!['Approved', 'Rejected'].includes(decision)) fail('ผลการอนุมัติไม่ถูกต้อง', 422, 'DECISION_INVALID');
-    const ids = [...new Set((Array.isArray(requestIds) ? requestIds : []).map(String))].slice(0, 500);
-    if (!ids.length) fail('ยังไม่ได้เลือกคำขอ', 422, 'NO_REQUESTS');
-    const pending = (db.attendanceDeviceChangeRequests || []).filter(item => item.status === 'Pending');
-    const picked = ids.map(id => pending.find(item => item.id === id)).filter(Boolean);
-    const newestFor = new Map();
-    for (const item of picked) {
-        const current = newestFor.get(item.userId);
-        if (!current || String(item.requestedAt || '') > String(current.requestedAt || '')) newestFor.set(item.userId, item);
-    }
-    const done = [], failed = [];
-    for (const id of ids) {
-        const item = picked.find(entry => entry.id === id);
-        if (!item) { failed.push({ id, error: 'ไม่พบคำขอที่รออนุมัติ' }); continue; }
-        const older = decision === 'Approved' && newestFor.get(item.userId) !== item;
-        try {
-            done.push(decideRequest(db, actor, id, older ? 'Rejected' : decision, older ? 'มีคำขอใหม่กว่าจากคนเดียวกัน อนุมัติเครื่องล่าสุดแทน' : note, at));
-        } catch (error) { failed.push({ id, userName: item.userName, error: error.message, code: error.code }); }
-    }
-    return { done, failed };
-}
-
-function publicRequest(item) {
-    return { id: item.id, userId: item.userId, userName: item.userName, deviceLabel: item.deviceLabel, status: item.status, requestedAt: item.requestedAt, decidedAt: item.decidedAt, decidedBy: item.decidedBy, note: item.note };
-}
-
-function decideRequest(db, actor, requestId, decision, note, at) {
-    if (!actor || !APPROVER_ROLES.has(actor.role)) fail('ไม่มีสิทธิ์อนุมัติเปลี่ยนอุปกรณ์', 403, 'FORBIDDEN');
-    const request = (db.attendanceDeviceChangeRequests || []).find(item => item.id === requestId && item.status === 'Pending');
-    if (!request) fail('ไม่พบคำขอที่รออนุมัติ', 404, 'REQUEST_NOT_FOUND');
-    if (!['Approved', 'Rejected'].includes(decision)) fail('ผลการอนุมัติไม่ถูกต้อง', 422, 'DECISION_INVALID');
-    if (decision === 'Approved') {
-        const conflict = activeBindings(db).find(item => item.deviceHash === request.requestedDeviceHash && item.userId !== request.userId);
-        if (conflict) fail('อุปกรณ์นี้ถูกผูกกับพนักงานอื่นแล้ว', 409, 'DEVICE_ALREADY_BOUND');
-        for (const binding of activeBindings(db).filter(item => item.userId === request.userId)) {
-            binding.status = 'Replaced'; binding.replacedAt = at; binding.replacedBy = actor.id;
-        }
-        db.attendanceDeviceBindings.push({
-            id: `DEVBIND-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-            userId: request.userId,
-            deviceHash: request.requestedDeviceHash,
-            deviceLabel: request.deviceLabel,
-            status: 'Active',
-            registeredAt: at,
-            registeredBy: actor.id
+    const person = id => { const user = userOf(id); return { userId: id, userCode: user.code || '', userName: user.name || id, department: departmentOf(user) }; };
+    const since = now - days * 24 * 60 * 60 * 1000;
+    const events = (db.hr?.auditLogs || [])
+        .filter(item => DEVICE_EVENTS.has(item.action) && Date.parse(item.at) >= since)
+        .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+        .slice(0, 500)
+        .map(item => {
+            const detail = item.detail || {};
+            return { id: item.id, action: item.action, at: item.at, ...person(detail.employeeId || item.actorId), deviceLabel: detail.deviceLabel || '', previousDeviceLabel: detail.previousDeviceLabel || '', reason: detail.reason || '', others: (detail.otherEmployeeIds || []).map(person) };
         });
-    }
-    Object.assign(request, { status: decision, decidedAt: at, decidedBy: actor.id, note: clean(note, 500) });
-    audit(db, actor.id, `AttendanceDeviceChange${decision}`, { requestId, employeeId: request.userId, note: request.note }, at);
-    return publicRequest(request);
+    const groups = new Map();
+    for (const binding of activeBindings(db)) groups.set(binding.deviceHash, [...(groups.get(binding.deviceHash) || []), binding]);
+    const sharedDevices = [...groups.values()].filter(list => new Set(list.map(item => item.userId)).size > 1).map(list => ({
+        deviceLabel: list[0].deviceLabel || '',
+        lastUsedAt: list.map(item => item.lastUsedAt || item.registeredAt || '').sort().at(-1) || '',
+        people: [...new Set(list.map(item => item.userId))].map(person)
+    })).sort((a, b) => String(b.lastUsedAt).localeCompare(String(a.lastUsedAt)));
+    return { events, sharedDevices };
 }
 
 function resetBinding(db, actor, userId, reason, at) {
@@ -297,4 +244,4 @@ function audit(db, actorId, action, detail, at) {
     db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, actorId, action, detail, at });
 }
 
-module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listRequests, decideRequest, decideRequests, resetBinding, deviceHash };
+module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listDeviceEvents, resetBinding, deviceHash, DEVICE_LOG_ROLES };
