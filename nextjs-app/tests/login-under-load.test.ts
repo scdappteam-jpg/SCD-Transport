@@ -152,7 +152,7 @@ test('device sign-in reports a new binding once, and honours an async PIN result
   assert.equal(first.created, true);
   const again = auth.authenticate(db, {login: 'SCD1', pin: 'ignored', pinMatched: true, deviceToken: PHONE, at: new Date().toISOString()});
   assert.equal(again.created, false);
-  assert.throws(() => auth.authenticate(db, {login: 'SCD1', pin: '482913', pinMatched: false, deviceToken: PHONE, at: new Date().toISOString()}), /ข้อมูลยืนยันไม่ถูกต้อง/);
+  assert.throws(() => auth.authenticate(db, {login: 'SCD1', pin: '482913', pinMatched: false, deviceToken: PHONE, at: new Date().toISOString()}), /กรุณาใส่รหัสที่คุณตั้งไว้/);
 });
 
 test('device sign-in does not wait behind other saves or photo uploads', () => {
