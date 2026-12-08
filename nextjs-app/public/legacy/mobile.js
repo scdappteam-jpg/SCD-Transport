@@ -3106,6 +3106,15 @@ function stopAttCamera() {
     attState.stream = null;
 }
 
+// What the check-in camera asks for. Staff at a site must show the front of the
+// warehouse behind them, so a reviewer can tell the photo was taken there
+// (a fake-location app can move the GPS, not the background). Drivers start
+// on the road and are not tied to a site.
+function attSelfieHint(user, title) {
+    if (user?.role === "Driver") return "ถ่ายรูปหน้าตัวเองให้ชัด แล้วกดปุ่มแดงเพื่อ" + title;
+    return "⚠ ต้องถ่ายให้เห็นหน้าคุณ และเห็นหน้าคลังด้านหลังเท่านั้น · รูปที่ไม่เห็นหน้าคลังจะถูกตรวจสอบ แล้วกดปุ่มแดงเพื่อ" + title;
+}
+
 // Front-camera selfie with name, code, Bangkok time and GPS burned in.
 // HR compares it with the register photo later. Returns null when cancelled.
 async function takeAttSelfie(kind) {
@@ -3113,7 +3122,7 @@ async function takeAttSelfie(kind) {
     const title = kind === "checkout" ? "เช็คเอาท์" : "เช็คอิน";
     if (!window.LivePhoto?.capture) throw new Error("เปิดกล้องไม่ได้ กรุณาปิดแล้วเปิดหน้าลงเวลาใหม่");
     try {
-        const file = await window.LivePhoto.capture({ title, facing: "user", extraLines: [ [ user.code, user.name ].filter(Boolean).join(" ") ], hint: "ถ่ายรูปหน้าตัวเองให้ชัด แล้วกดปุ่มแดงเพื่อ" + title });
+        const file = await window.LivePhoto.capture({ title, facing: "user", extraLines: [ [ user.code, user.name ].filter(Boolean).join(" ") ], hint: attSelfieHint(user, title) });
         const photo = await new Promise((resolve, reject) => {
             const reader = new FileReader;
             reader.onload = () => resolve(String(reader.result || ""));

@@ -49,7 +49,8 @@
             cancel.type = "button";
             const shutter = el("button", "flex:0 0 76px;width:76px;height:76px;min-width:76px;min-height:76px;max-width:76px;padding:0;border-radius:50%;border:6px solid #fff;background:#ef4444");
             shutter.type = "button"; shutter.setAttribute("aria-label", "ถ่ายรูป"); shutter.disabled = true;
-            const status = el("div", "color:#fff;font:14px Kanit,sans-serif;text-align:center;padding:8px 16px", "กำลังเปิดกล้อง…");
+            const status = el("div", "color:#fff;font:15px/1.6 Kanit,sans-serif;text-align:center;padding:10px 16px", "กำลังเปิดกล้อง…");
+            if (/^⚠/.test(hint)) { status.style.background = "#b45309"; status.style.fontWeight = "600"; }
             const readyText = hint || (selfie ? "ให้เห็นหน้าชัด ๆ แล้วกดปุ่มแดง" : "กดปุ่มแดงเพื่อถ่าย");
             bar.append(cancel, shutter, el("span", "flex:0 0 88px;width:88px"));
             overlay.append(head, video, status, bar);

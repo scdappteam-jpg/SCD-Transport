@@ -823,3 +823,12 @@ body.hr-only .top-links a[href="/cargo-import"] { display: none !important; }
 .rc-status.warn { background: #fef3c7; color: #92400e; }
 .rc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 6px; }
 .rc-actions label { display: grid; gap: 4px; font-size: 13px; flex: 1 1 260px; }
+
+/* Suspicious check-ins */
+.spoof-flag { display: inline-block; font-size: 12px; line-height: 1.5; padding: 2px 8px; margin: 2px 0; border-radius: 999px; background: #fef3c7; color: #92400e; }
+tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
+.spoof-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.spoof-actions button { min-height: 36px; }
+.spoof-fake { color: #991b1b; }
+.spoof-normal { color: #166534; }
+.spoof-fake-btn { color: #991b1b; border-color: #fca5a5; }

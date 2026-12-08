@@ -31,7 +31,7 @@ const CATEGORIES = [
     { key: "warehouse", label: "คลังสินค้า", kinds: ["WH-PickList", "WH-Hold", "XRay-Rescan", "PairScan-Mismatch", "WH-CountCorrection", "WH-NewInvoice"] },
     { key: "import", label: "ไฟล์แผนงานจากอีเมล", prefix: "Import-" },
     { key: "consol", label: "แผน Consol", prefix: "ConsolPlan-" },
-    { key: "people", label: "บุคลากรและรหัส PIN", kinds: ["PinReset-Request"] }
+    { key: "people", label: "บุคลากรและรหัส PIN", kinds: ["PinReset-Request", "Attendance-Suspicious"] }
 ];
 
 function categoryOf(kind) {
