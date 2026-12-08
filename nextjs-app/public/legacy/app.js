@@ -8023,6 +8023,11 @@ function renderStaff() {
         devicePanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
         if (!devicePanel.hidden && !state.deviceEventsLoaded) loadDeviceEvents();
     }
+    const spoofPanel = $("#spoofPanel");
+    if (spoofPanel) {
+        spoofPanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
+        if (!spoofPanel.hidden && !state.spoofLoaded) loadSpoofList();
+    }
     const users = state.personnelDirectoryLoaded ? state.personnelDirectory : [];
     if (!state.personnelDirectoryLoaded) {
         $("#staffTotal").textContent = state.personnelDirectoryLoading ? "…" : "0";
@@ -11299,6 +11304,11 @@ function bindEvents() {
     $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
     $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceEvents());
     $("#pinResetRefreshBtn")?.addEventListener("click", () => loadPinResetRequests());
+    $("#spoofRefreshBtn")?.addEventListener("click", () => loadSpoofList());
+    $("#spoofList")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-spoof-result]");
+        if (button) reviewSpoof(button);
+    });
     $("#pinResetList")?.addEventListener("click", event => {
         const button = event.target.closest("[data-pin-reset-user]");
         if (!button) return;
@@ -14345,6 +14355,52 @@ function renderPinResetRequests() {
       <td>${safeHtml(formatBangkok(item.requestedAt))}${item.repeatCount ? `<small> · กดซ้ำ ${item.repeatCount} ครั้ง</small>` : ""}</td>
       <td>${item.inactive ? "<small>บัญชีปิดใช้งาน</small>" : `<button type="button" class="ghost-button" data-pin-reset-user="${safeHtml(item.userId)}">รีเซ็ต PIN</button>`}</td>
     </tr>`).join("")}</tbody></table>` : "";
+}
+
+// Check-ins whose position looks like a fake-location app. Flags never block;
+// the reviewer looks at the selfie background and marks normal or fake.
+async function loadSpoofList() {
+    state.spoofLoaded = true;
+    const summary = $("#spoofSummary"), list = $("#spoofList");
+    if (!summary || !list) return;
+    try {
+        state.spoofItems = (await api("/api/attendance/suspicious?days=60", null, "GET")).items || [];
+        renderSpoofList();
+    } catch (error) {
+        state.spoofLoaded = false;
+        summary.textContent = error.message || "โหลดไม่สำเร็จ";
+        list.innerHTML = "";
+    }
+}
+
+function renderSpoofList() {
+    const summary = $("#spoofSummary"), list = $("#spoofList");
+    if (!summary || !list) return;
+    const items = state.spoofItems || [];
+    const open = items.filter(item => !item.review);
+    summary.textContent = items.length ? `60 วันล่าสุด: รอตรวจ ${open.length} รายการ · ตรวจแล้ว ${items.length - open.length} — ดูพื้นหลังเซลฟี่ว่าใช่ที่ทำงานหรือไม่` : "60 วันล่าสุดไม่พบการลงเวลาที่น่าสงสัย";
+    const reviewText = item => item.review ? `<b class="spoof-${item.review.result}">${item.review.result === "fake" ? "ปลอมตำแหน่ง" : "ปกติ"}</b>${item.review.note ? `<small> · ${safeHtml(item.review.note)}</small>` : ""}` : `<div class="spoof-actions"><button type="button" class="ghost-button" data-spoof-result="normal" data-spoof-id="${safeHtml(item.id)}">ปกติ</button><button type="button" class="ghost-button spoof-fake-btn" data-spoof-result="fake" data-spoof-id="${safeHtml(item.id)}">ปลอมตำแหน่ง</button></div>`;
+    list.innerHTML = items.length ? `<table><thead><tr><th>พนักงาน</th><th>ลงเวลาเข้า</th><th>สิ่งที่พบ</th><th>เซลฟี่</th><th>ผลตรวจ</th></tr></thead><tbody>${items.map(item => `<tr class="${item.high ? "spoof-high" : ""}">
+      <td><strong>${safeHtml(item.code)}</strong> ${safeHtml(item.name)}</td>
+      <td>${safeHtml(formatBangkok(item.checkInTime))}<small> · ${safeHtml(item.locationName || "-")} ห่าง ${item.distanceMeters ?? "-"} ม.</small></td>
+      <td>${item.labels.map(label => `<span class="spoof-flag">${safeHtml(label)}</span>`).join(" ")}</td>
+      <td>${item.checkInPhoto ? `<a href="${safeHtml(item.checkInPhoto)}" target="_blank" rel="noreferrer">ดูรูป</a>` : "-"}</td>
+      <td>${reviewText(item)}</td>
+    </tr>`).join("")}</tbody></table>` : "";
+}
+
+async function reviewSpoof(button) {
+    const result = button.dataset.spoofResult;
+    let note = "";
+    if (result === "fake") {
+        note = await scdPrompt({ title: "ยืนยันว่าปลอมตำแหน่ง", note: "บันทึกนี้ใช้เป็นหลักฐานทางวินัย ให้ระบุสิ่งที่เห็น", label: "หลักฐาน", placeholder: "เช่น พื้นหลังเซลฟี่เป็นบ้าน ไม่ใช่คลัง", okText: "บันทึก" });
+        if (note === null) return;
+    }
+    await runAction(button, async () => {
+        await api("/api/attendance/suspicious/review", { recordId: button.dataset.spoofId, result, note });
+        toast(result === "fake" ? "บันทึกว่าปลอมตำแหน่งแล้ว" : "บันทึกว่าปกติแล้ว");
+        await loadSpoofList();
+    });
 }
 
 async function loadDeviceEvents() {
