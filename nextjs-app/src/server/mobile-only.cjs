@@ -8,6 +8,7 @@ const deviceAuth = require('./attendance-device-auth.cjs');
 const PATHS = new Set([
     '/api/warehouse/inbound-control',
     '/api/inbound/receive-counts',
+    '/api/inbound/count-correction',
     '/api/inbound/piece-scan',
     '/api/warehouse/quality/tag',
     '/api/warehouse/quality/scan',

@@ -54,12 +54,14 @@ test('apply: no plan in units -> the driver count becomes what WH3 receives', ()
     assert.equal(single.packageType, 'Bundle');
 });
 
-test('apply: a plan in units is kept, the driver count is stored beside it', () => {
+test('apply: WH3 receives against the driver count; the earlier plan is kept for reference', () => {
     const job: Job = { houseNumber: 'A', packageType: 'Carton', pieceCount: 10 };
-    units.apply(job, { PLT: 1 }, 'T');
-    assert.equal(job.packageType, 'Carton');
-    assert.equal(job.packageCounts, undefined);
-    assert.deepEqual(job.pickupReceivedCounts, { PLT: 1 });
+    units.apply(job, { PLT: 1, CTN: 4 }, 'T');
+    assert.deepEqual(job.packageCounts, { PLT: 1, CTN: 4 });
+    assert.deepEqual(job.packageCountsBeforePickup, { CTN: 10 });
+    assert.equal(job.packageType, 'Mixed');
+    units.apply(job, { PLT: 1, CTN: 5 }, 'T2');
+    assert.deepEqual(job.packageCountsBeforePickup, { CTN: 10 }, 'a second pickup save keeps the first plan');
     const split: Job = { houseNumber: 'S', splitLegs: [{}, {}] };
     units.apply(split, { CTN: 4 }, 'T');
     assert.equal(split.packageCounts, undefined);
@@ -98,7 +100,8 @@ test('pickup complete: a unit mismatch without reason is refused and nothing is 
     assert.equal(JSON.stringify(d.jobs[0]), before);
     const ok = await route(d, 'complete', { ...valid(), countMismatchReason: 'ลูกค้าส่งไม่ครบ', pickupUnitCounts: [{ houseNumber: house, counts: { PLT: 1 } }] });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
-    assert.deepEqual(d.jobs[0].packageCounts, { PLT: 2 });
+    assert.deepEqual(d.jobs[0].packageCounts, { PLT: 1 });
+    assert.deepEqual(d.jobs[0].packageCountsBeforePickup, { PLT: 2 });
 });
 
 test('driver form: per-House unit boxes replace the round-wide package type', () => {

@@ -28,7 +28,7 @@ function text(alert) {
 const CATEGORIES = [
     { key: "transport", label: "รถและการขนส่ง", kinds: ["EI-Step1", "EI-Airport", "EI-Step2", "TruckLink-Arrived", "EI-Terminal"] },
     { key: "documents", label: "เอกสารและ Shipping / EI", kinds: ["EI-DocsComplete", "Permit-Rejected", "Customs-Return"] },
-    { key: "warehouse", label: "คลังสินค้า", kinds: ["WH-PickList", "WH-Hold", "XRay-Rescan", "PairScan-Mismatch"] },
+    { key: "warehouse", label: "คลังสินค้า", kinds: ["WH-PickList", "WH-Hold", "XRay-Rescan", "PairScan-Mismatch", "WH-CountCorrection", "WH-NewInvoice"] },
     { key: "import", label: "ไฟล์แผนงานจากอีเมล", prefix: "Import-" },
     { key: "consol", label: "แผน Consol", prefix: "ConsolPlan-" },
     { key: "people", label: "บุคลากรและรหัส PIN", kinds: ["PinReset-Request"] }

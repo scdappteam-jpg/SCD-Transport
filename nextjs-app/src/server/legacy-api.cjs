@@ -78,6 +78,7 @@ const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
 const pinResetRequest = require("./pin-reset-request.cjs");
+const receiptCorrection = require("./receipt-count-correction.cjs");
 const staffAccess = require("./staff-access.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -4554,6 +4555,64 @@ async function handleApi(req, res, pathname) {
             }
             return sendJson(res,200,result);
         } catch (error) {return sendJson(res,error.statusCode || 503,{error:error.message});}
+    }
+    // WH3 count correction: WH3 asks with the invoice, CS/Admin approve or ask for a new invoice.
+    if (req.method === "GET" && pathname === "/api/inbound/count-corrections") {
+        try { return sendJson(res, 200, { items: receiptCorrection.list(db, sessionUser(db, req)) }); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
+    if (req.method === "POST" && ["/api/inbound/count-correction", "/api/inbound/count-correction/review", "/api/inbound/count-correction/invoice"].includes(pathname)) {
+        await refreshDbIfSharedStateChanged();
+        db = readDb();
+        const actor = requireSessionRole(db, req, [ ...new Set([ ...receiptCorrection.REQUESTERS, ...receiptCorrection.REVIEWERS ]) ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์จัดการคำขอแก้ยอดรับ" });
+        const payload = await parseBody(req);
+        const at = nowIso();
+        try {
+            const job = findJob(db, payload.houseNumber);
+            if (!job) return sendJson(res, 404, { error: "ไม่พบเลข House นี้" });
+            const invoices = () => {
+                const files = Array.isArray(payload.invoiceFiles) ? payload.invoiceFiles.slice(0, 5) : [];
+                return saveBase64Files(db, { houseNumber: job.houseNumber, fileType: "ReceiptCorrectionInvoice", files });
+            };
+            let item, kind;
+            if (pathname.endsWith("/review")) {
+                item = receiptCorrection.review(job, payload, actor, at);
+                kind = payload.decision === "approve" ? "approve" : "new-invoice";
+                if (kind === "approve") {
+                    // The corrected count is what WH3 counted: record it as the WH3 receipt.
+                    const previousRevision = job.inboundReceipt?.revision || 0;
+                    inboundReceipts.receiveCounts(job, { counts: { ...item.counts }, expectedRevision: previousRevision, requestId: item.id, reason: `อนุมัติแก้ยอดรับ: ${item.reason}` }, item.requestedBy);
+                    if (job.qaApproval) { job.qaApproval = null; job.inboundReceipt.qaInvalidatedAt = at; }
+                    if (job.inboundHold?.state === "Open" && job.inboundHold.kind === "Over") job.inboundHold = { ...job.inboundHold, state: "Resolved", decision: "Resume", decisionReason: "อนุมัติแก้ยอดรับตามอินวอย", decidedBy: actor.id, decidedAt: at };
+                }
+            } else if (pathname.endsWith("/invoice")) {
+                if (receiptCorrection.OPEN.includes(job.receiptCorrection?.status) === false) return sendJson(res, 409, { error: "ไม่มีคำขอแก้ยอดที่รอดำเนินการ" });
+                item = receiptCorrection.addInvoice(job, actor, at, invoices());
+                kind = "invoice";
+            } else {
+                if (!receiptCorrection.REQUESTERS.includes(actor.role)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์แจ้งแก้ยอดรับ" });
+                workflowIntegrity.inbound(job, "receipt");
+                if (!payload.invoiceFiles?.length) return sendJson(res, 422, { error: "กรุณาแนบอินวอยอย่างน้อย 1 ไฟล์" });
+                item = receiptCorrection.request(job, payload, actor, at, invoices());
+                kind = "request";
+            }
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: `ReceiptCorrection-${item.status}`, note: item.reason });
+            if (kind === "request" || kind === "invoice") {
+                for (const reviewer of (db.users || []).filter(user => [ "CS", "Admin" ].includes(user.role) && user.status !== "Inactive")) {
+                    createHrNotification(db, { recipientUserId: reviewer.id, title: kind === "request" ? "WH3 แจ้งแก้ยอดรับ รอตรวจอินวอย" : "แนบอินวอยใหม่แล้ว รอตรวจ", body: `House ${job.houseNumber}: ยอดคนขับ ${receiptCorrection.label(item.plannedBefore)} → WH3 ${receiptCorrection.label(item.counts)} ตรวจที่ CS Queue › คำขอแก้ยอดรับ`, kind: "ReceiptCorrection" });
+                }
+            }
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+            if (kind === "request" || kind === "new-invoice") {
+                const alert = { kind: kind === "request" ? "WH-CountCorrection" : "WH-NewInvoice", severity: "warning", title: kind === "request" ? "WH3 แจ้งแก้ยอดรับ" : "ขออินวอยใหม่", message: receiptCorrection.notifyText(job, item, kind) };
+                telegramNotify.send(alert, telegramNotify.effectiveEnv(db)).catch(() => {});
+            }
+            return sendJson(res, 200, { ok: true, correction: item, job: normalizeJob(job) });
+        } catch (error) {
+            return sendJson(res, error.statusCode || 409, { error: error.message });
+        }
     }
     if (req.method === "POST" && ["/api/inbound/receive-counts", "/api/inbound/receipts/preview"].includes(pathname)) {
         await refreshDbIfSharedStateChanged();

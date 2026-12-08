@@ -1076,7 +1076,8 @@ function updateInboundInfo() {
     FlightUI.sync(job);
     const receiptPanel = $("#inboundReceiptPanel");
     if (receiptPanel) {
-        receiptPanel.innerHTML = job ? ReceiptUI.panel(state.dashboard?.jobs || [], job, true, state.dashboard?.receiptMasters || []) : "";
+        receiptPanel.innerHTML = job ? ReceiptUI.panel(state.dashboard?.jobs || [], job, true, state.dashboard?.receiptMasters || []) + (window.ReceiptCorrection ? ReceiptCorrection.wh(job) : "") : "";
+        window.ReceiptCorrection?.bindWh(receiptPanel, { api, refresh, toast, runAction });
         receiptPanel.querySelector('[data-receipt-save]')?.addEventListener('click', event => runAction(event.currentTarget, async () => {
             const result = await api('/api/inbound/receive-counts', ReceiptUI.payload(receiptPanel));
             if (result.queued) return toast('เก็บคำขอไว้รอ Sync ยังไม่ยืนยันยอดรับ');
