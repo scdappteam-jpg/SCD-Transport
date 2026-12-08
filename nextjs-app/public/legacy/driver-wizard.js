@@ -8,7 +8,7 @@
     { key: 'pick', title: 'เลือกงานวันนี้', hint: 'แตะงานที่จะไปรับ แล้วกด เริ่มงานนี้' },
     { key: 'depart', title: 'ออกรถไปจุดรับ', hint: 'ตรวจจุดรับ แล้วกด เริ่มออกรถ ระบบบันทึกเวลาและ GPS' },
     { key: 'arrive', title: 'ถึงจุดรับสินค้า', hint: 'ถึงหน้าคลังลูกค้าแล้ว กดปุ่มแล้วถ่ายรูปหน้าคลัง 1 รูป' },
-    { key: 'count', title: 'นับสินค้า', hint: 'ใส่จำนวนที่รับจริงและประเภทแพ็ค' },
+    { key: 'count', title: 'นับสินค้า', hint: 'นับพาเลท / กล่อง / มัด ของแต่ละ House' },
     { key: 'check', title: 'ตรวจสินค้า 10 ข้อ', hint: 'ติ๊กให้ครบทุกข้อ แล้วใส่ชื่อผู้ตรวจและผู้รับของ' },
     { key: 'photos', title: 'ถ่ายรูปหลักฐาน', hint: 'ถ่ายให้ครบ 3 อย่าง: สินค้า, ใบ Cargo, ปิดประตูท้ายรถ' },
     { key: 'confirm', title: 'ยืนยันรับสินค้า', hint: 'ตรวจสรุปด้านล่าง แล้วกดโหลดขึ้นรถ ต่อด้วยยืนยันรับ' },
@@ -82,6 +82,11 @@
   function simulated() { try { return state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible(); } catch (e) { return false; } }
   function photosReady() { return simulated() || (hasFiles('productImages') && hasFiles('cargoImages') && hasFiles('doorClosedImages')); }
   function checksDone() { return document.querySelectorAll('.pickup-check').length > 0 && document.querySelectorAll('.pickup-check:checked').length === document.querySelectorAll('.pickup-check').length; }
+  // Every House row has at least one pallet / carton / bundle counted.
+  function unitsCounted() {
+    var rows = []; try { rows = pickupRowsFromInputs(); } catch (e) {}
+    return rows.length > 0 && rows.every(function (r) { return r.counts && Object.keys(r.counts).length > 0; });
+  }
   function namesReady() {
     return ['driverInspectorName', 'driverReceiverName'].every(function (id) { return String(($(id) || {}).value || '').trim() !== ''; });
   }
@@ -89,7 +94,7 @@
   function localState() {
     var f = flags();
     return {
-      count: f.count && String(($('driverPieceCount') || {}).value || '').trim() !== '',
+      count: f.count && unitsCounted(),
       check: f.check && checksDone() && namesReady(),
       photos: f.photos && photosReady(),
       airportSkipped: f.airportSkipped
@@ -176,13 +181,11 @@
 
     var count = step('count');
     take(count, 'driverGroupSummary');
-    take(count, 'driverPieceCount', 'จำนวนที่รับจริง (ชิ้น/กล่อง)');
     take(count, 'driverSplitNotice');
     var addBtn = $('addDriverPickupItem');
     if (addBtn) take(count, addBtn.closest('.field-head'));
     take(count, 'driverPickupItemRows');
     take(count, 'pickupCountMismatch');
-    take(count, 'driverPackageType', 'ประเภทแพ็ค');
 
     var check = step('check');
     take(check, document.querySelector('#tab-pickup .checklist-card'));
@@ -292,8 +295,8 @@
     var count = function (id) { var e = $(id); return e && e.files ? e.files.length : 0; };
     items.push(['House', selectedJobs().map(function (x) { return x.houseNumber; }).join(', ')]);
     items.push(['ลูกค้า', ($('driverCustomerName') || {}).value || j.customerName || '-']);
-    var pack = $('driverPackageType'), packText = pack && pack.selectedOptions && pack.selectedOptions[0] ? pack.selectedOptions[0].textContent : (pack && pack.value) || '';
-    items.push(['จำนวน', (($('driverPieceCount') || {}).value || '-') + (packText ? ' · ' + packText : '')]);
+    var rows = []; try { rows = pickupRowsFromInputs(); } catch (e) {}
+    items.push(['จำนวน', rows.map(function (r) { var t = ''; try { t = pickupUnitLabel(r.counts); } catch (e) {} return r.houseNumber + ': ' + (t || '-'); }).join(' · ') || '-']);
     items.push(['ตรวจ 10 ข้อ', document.querySelectorAll('.pickup-check:checked').length + '/' + document.querySelectorAll('.pickup-check').length]);
     items.push(['รูป', simulated() ? 'ข้อมูลจำลอง SIT' : 'สินค้า ' + count('productImages') + ' · ใบ Cargo ' + count('cargoImages') + ' · ปิดประตู ' + count('doorClosedImages')]);
     items.push(['ผู้ตรวจ / ผู้รับ', (($('driverInspectorName') || {}).value || '-') + ' / ' + (($('driverReceiverName') || {}).value || '-')]);
@@ -311,8 +314,8 @@
       case 'depart': return ['เริ่มออกรถ', 'startPickupRouteBtn'];
       case 'arrive': return ['📷 ถึงจุดรับแล้ว · ถ่ายรูป', 'checkInBtn'];
       case 'count': return ['จำนวนถูกต้อง ไปต่อ →', function () { try { syncPickupItemsText(); } catch (e) {}
-        if (!String($('driverPieceCount').value || '').trim()) return why('ใส่จำนวนที่รับจริงก่อน');
         if (!String(($('driverPickupItems') || {}).value || '').trim()) return why('ต้องมีรายการ House อย่างน้อย 1 แถว');
+        if (!unitsCounted()) return why('กรอกจำนวน พาเลท / กล่อง / มัด ให้ครบทุก House');
         var mismatch = []; try { mismatch = pickupCountMismatches(); } catch (e) {}
         if (mismatch.length && String(($('pickupCountMismatchReason') || {}).value || '').trim().length < 3) return why('จำนวนไม่ตรงแผน กรอกเหตุผลก่อน');
         setFlag('count', true); }];

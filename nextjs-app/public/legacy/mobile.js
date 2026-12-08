@@ -1422,6 +1422,8 @@ function syncPickupItemsText() {
     if (!target) return "";
     const rows = pickupRowsFromInputs();
     target.value = rows.map(row => `${row.houseNumber},${row.destination},${row.carton}`).join("\n");
+    const pieceCount = $("#driverPieceCount");
+    if (pieceCount) pieceCount.value = rows.reduce((sum, row) => sum + Number(row.carton || 0), 0) || "";
     rows.forEach(row => {
         const job = findJob(row.houseNumber);
         const plan = pickupPlannedUnits(job);
@@ -1562,7 +1564,6 @@ function applyDriverJob(houseNumber) {
     $("#driverCustomerName").value = job.customerName || "";
     $("#driverVehiclePlate").value = job.vehiclePlate || "";
     $("#driverStartPlace").value = job.pickupLocation || job.startPlace || "";
-    $("#driverPieceCount").value = job.pieceCount || "";
     $("#driverEndPlace").value = "";
     $("#driverStickerColor").value = job.stickerColor || "";
     $("#driverCustomerName").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
@@ -1574,9 +1575,6 @@ function applyDriverJob(houseNumber) {
         return { ...pickupRowValues(item), destination: saved?.destination || item.destination || item.routeType || "WH3" };
     });
     rows.forEach(row => addPickupItemRow(row));
-    if (isGroup) {
-        $("#driverPieceCount").value = selectedJobs.reduce((sum, item) => sum + Number(item.pieceCount || 0), 0) || "";
-    }
     $("#driverEndPlace").value = computedEndPlace() || "คำนวณจากปลายทางของแต่ละ House";
     updatePickupFlowNotice(job);
     renderSplitNotice(selectedJobs);

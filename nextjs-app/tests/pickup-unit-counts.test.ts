@@ -105,8 +105,17 @@ test('driver form: per-House unit boxes replace the round-wide package type', ()
     const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
     const js = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
     assert.doesNotMatch(html, /id="driverPackageType"/);
-    assert.match(html, /pickupunits=20261208/);
+    assert.match(html, /pickupunits=20261208b/);
     assert.match(js, /pickupUnitCounts: pickupUnitCountsPayload\(\)/);
     assert.match(js, /\[ "PLT", "พาเลท" \], \[ "CTN", "กล่อง" \], \[ "BUNDLE", "มัด" \]/);
     assert.doesNotMatch(js, /driverPackageType/);
+});
+
+test('step-by-step driver screen: the count step checks unit boxes, not the old single count', () => {
+    const wizard = readFileSync(new URL('../public/legacy/driver-wizard.js', import.meta.url), 'utf8');
+    const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
+    assert.doesNotMatch(wizard, /driverPackageType|ใส่จำนวนที่รับจริงก่อน/);
+    assert.match(wizard, /if \(!unitsCounted\(\)\) return why\('กรอกจำนวน พาเลท \/ กล่อง \/ มัด ให้ครบทุก House'\)/);
+    assert.match(html, /<input id="driverPieceCount" type="hidden">/);
+    assert.match(html, /driver-wizard\.js\?v=20261208-units/);
 });
