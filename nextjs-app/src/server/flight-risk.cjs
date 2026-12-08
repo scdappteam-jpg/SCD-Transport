@@ -12,7 +12,12 @@ const usableTime = value => {
 function derive(job, now = Date.now()) {
     const flightNo = String(job.flightNo || '').trim().toUpperCase();
     const match = flightNo.match(/^[A-Z]{1,3}[-\s]*([0-9]{3,4})(?![0-9])/);
-    const etd = usableTime(job.flightTime), cutoff = usableTime(job.cargoCutoffAt);
+    const etd = usableTime(job.flightTime);
+    // A cargo cutoff belongs to its flight: within 48 hours before the ETD.
+    // A cutoff days before the current ETD (or after it) is left over from an
+    // earlier flight or from the pickup file, so it is ignored.
+    const rawCutoff = usableTime(job.cargoCutoffAt);
+    const cutoff = rawCutoff !== null && etd !== null && (rawCutoff < etd - 48 * 3600000 || rawCutoff > etd) ? null : rawCutoff;
     const slaDue = etd === null ? null : etd - 14 * 3600000;
     const cutoffDue = cutoff === null ? null : cutoff - 3600000;
     const due = slaDue === null ? cutoffDue : cutoffDue === null ? slaDue : Math.min(slaDue, cutoffDue);

@@ -72,3 +72,15 @@ test('route is wired', () => {
     assert.match(api, /pathname === "\/api\/admin\/close-departed-jobs"/);
     assert.match(api, /closeDeparted\.close\(db, actor, payload, nowIso\(\)\)/);
 });
+
+test('flight risk ignores a cutoff left over from an earlier flight', () => {
+    const job = { houseNumber: 'H3', status: 'Pending', flightNo: 'SK974', flightTime: hours(100), cargoCutoffAt: hours(-200) };
+    const r = risk.derive(job, nowMs);
+    assert.equal(r.flightRiskStatus, 'OnTrack');
+    assert.equal(r.effectiveAirportDueAt, new Date(Date.parse(hours(100)) - 14 * 3600000).toISOString());
+    // a real cutoff within 48h of the flight still counts (and is earlier than ETD-14h here)
+    const real = risk.derive({ ...job, cargoCutoffAt: hours(80) }, nowMs);
+    assert.equal(real.effectiveAirportDueAt, new Date(Date.parse(hours(80)) - 3600000).toISOString());
+    // cutoff after the ETD is ignored too
+    assert.equal(risk.derive({ ...job, cargoCutoffAt: hours(101) }, nowMs).effectiveAirportDueAt, r.effectiveAirportDueAt);
+});
