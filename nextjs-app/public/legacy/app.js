@@ -3416,7 +3416,7 @@ function renderProcessControlStrip() {
         icon: "message-square-plus",
         tone: "warn",
         view: "cs-queue",
-        hintTh: "มาจาก Line / Email",
+        hintTh: "มาจาก Line/Email",
         hintEn: "Line / Email source"
     }, {
         th: "รอ CS อนุมัติ",
@@ -3434,7 +3434,7 @@ function renderProcessControlStrip() {
         icon: "paperclip",
         tone: "warn",
         view: "cs-queue",
-        hintTh: "แนบ Line / Email",
+        hintTh: "แนบ Line/Email",
         hintEn: "Attach Line / Email"
     }, {
         th: "หลังรอบสุดท้าย",
@@ -3452,7 +3452,7 @@ function renderProcessControlStrip() {
         icon: "file-check-2",
         tone: "ok",
         view: "orders",
-        hintTh: "ใบชั่ง / Security / Airline / Permit",
+        hintTh: "ใบชั่ง/Security/Airline/Permit",
         hintEn: "Weight / Security / Airline / Permit"
     }, {
         th: "เอกสาร WH3 ค้าง",
@@ -7900,7 +7900,7 @@ function renderTimelineLegacyUnused() {
     $("#pickupItemsInfo").textContent = Array.isArray(job.pickupItems) && job.pickupItems.length ? `${job.pickupItems.length} rows` : "-";
     $("#packageInfo").textContent = job.packageType || "-";
     $("#stickerInfo").textContent = job.stickerColor || "-";
-    const steps = [ [ "Pickup", "รับสินค้าจากลูกค้า / Cargo picked up", PICKUP_DONE_STATUSES.includes(job.status) ], [ "Load Cargo", localizeText("ตรวจ 10 รายการ แปะ Sticker ถ้าจำเป็น / Check 10 items & attach sticker"), LOAD_DONE_STATUSES.includes(job.status) ], [ "Inbound Receive", "รับเข้าคลัง WH3 และจัดตำแหน่ง / Received at WH3", InboundReceipts.house(job).complete ], [ "Document Check", "ตรวจเอกสาร Permit / Cargo Transfer / Lithium", Boolean(job.documentValidated || job.inboundDocStatus || job.eiApproved) ], [ "X-Ray", "ตรวจ X-Ray ก่อนเข้าถาดโหลด / Terminal security scan", job.xrayStatus === "Passed" ], [ "Loading Detail", localizeText("รวม flight และอัปโหลด Loading Detail / Upload Loading Detail"), Boolean(job.loadingDetailUploaded) ], [ "Billing", "สร้างเอกสารวางบิล / Invoice generated", job.status === "Billed" ] ];
+    const steps = [ [ "Pickup", "รับสินค้าจากลูกค้า / Cargo picked up", PICKUP_DONE_STATUSES.includes(job.status) ], [ "Load Cargo", localizeText("ตรวจ 10 รายการ แปะ Sticker ถ้าจำเป็น / Check 10 items & attach sticker"), LOAD_DONE_STATUSES.includes(job.status) ], [ "Inbound Receive", "รับเข้าคลัง WH3 และจัดตำแหน่ง / Received at WH3", InboundReceipts.house(job).complete ], [ "Document Check", "ตรวจเอกสาร Permit/Cargo Transfer/Lithium", Boolean(job.documentValidated || job.inboundDocStatus || job.eiApproved) ], [ "X-Ray", "ตรวจ X-Ray ก่อนเข้าถาดโหลด / Terminal security scan", job.xrayStatus === "Passed" ], [ "Loading Detail", localizeText("รวม flight และอัปโหลด Loading Detail / Upload Loading Detail"), Boolean(job.loadingDetailUploaded) ], [ "Billing", "สร้างเอกสารวางบิล / Invoice generated", job.status === "Billed" ] ];
     $("#timelineList").innerHTML = steps.map((step, index) => `\n    <div class="timeline-item ${step[2] ? "done" : index === 0 ? "active" : ""}">\n      <span>${step[2] ? "✓" : index + 1}</span>\n      <div>\n        <strong>${step[0]}</strong>\n        <p>${step[1]}</p>\n        <small>${step[2] ? "Completed" : "Pending"}</small>\n      </div>\n    </div>\n  `).join("");
     const lpRows = state.loadPlan?.rows || [];
     const inPlan = lpRows.some(r => r.houseNumber === job.houseNumber);
@@ -12457,7 +12457,7 @@ function bindEvents() {
             dimension: $("#terminalDimension").value.trim(),
             packing: true
         });
-        toast("Packing / Consolidation แล้ว");
+        toast("Packing/Consolidation แล้ว");
     }));
     $("#loadingBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         if (!$("#trayNumber").value.trim()) throw new Error("กรุณากรอกเลข ULD หรือ Pallet ก่อนกด Close Complete");
@@ -13470,7 +13470,7 @@ function renderTransportImportFallback(wrap) {
     const controls = document.createElement("div");
     controls.id = "transportImportFallback";
     controls.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap";
-    controls.innerHTML = `<input id="transportCsvFile" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onchange="prepareTransportImportFile(this.files[0])"><button type="button" class="secondary" onclick="document.getElementById('transportCsvFile').click()">เลือกไฟล์ CSV / Excel</button><button type="button" onclick="openEmergencyJobForm()">+ เพิ่มงานด่วน</button>`;
+    controls.innerHTML = `<input id="transportCsvFile" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onchange="prepareTransportImportFile(this.files[0])"><button type="button" class="secondary" onclick="document.getElementById('transportCsvFile').click()">เลือกไฟล์ CSV/Excel</button><button type="button" onclick="openEmergencyJobForm()">+ เพิ่มงานด่วน</button>`;
     actions.appendChild(controls);
 }
 
