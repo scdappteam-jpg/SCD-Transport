@@ -15662,6 +15662,15 @@ async function closeStaleJobs() {
 
 
 /* ══════════ แถบเตือนเมื่อข้อมูลยังไม่ถูกซิงก์ขึ้นฐานข้อมูลกลาง ══════════ */
+// A one-off timeout is retried by the server within 60 s and needs no one's attention:
+// warn only once sync has been failing for 3 minutes. An older server without
+// failingForMs keeps the old behaviour (warn at once).
+const DB_SYNC_WARN_AFTER_MS = 3 * 60 * 1000;
+function dbSyncShouldWarn(sync) {
+    if (!sync || sync.ok !== false) return false;
+    return typeof sync.failingForMs !== "number" || sync.failingForMs >= DB_SYNC_WARN_AFTER_MS;
+}
+
 async function dbSyncBanner() {
     try {
         const res = await fetch(apiUrl("/api/admin/db-health"), { cache: "no-store" });
@@ -15669,7 +15678,7 @@ async function dbSyncBanner() {
         const data = await res.json();
         const sync = data.sync || {};
         let bar = document.getElementById("dbSyncBar");
-        if (sync.ok !== false) { if (bar) bar.remove(); return; }
+        if (!dbSyncShouldWarn(sync)) { if (bar) bar.remove(); return; }
         if (!bar) {
             bar = document.createElement("div");
             bar.id = "dbSyncBar";

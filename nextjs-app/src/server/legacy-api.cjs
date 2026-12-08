@@ -886,6 +886,7 @@ const supabaseHealth = {
     lastError: null,
     hint: "",
     pendingWrites: 0,
+    failingSince: null,
     retrying: false
 };
 
@@ -904,10 +905,14 @@ function markSupabaseOk() {
     supabaseHealth.lastError = null;
     supabaseHealth.hint = "";
     supabaseHealth.pendingWrites = 0;
+    supabaseHealth.failingSince = null;
 }
 
 function markSupabaseFailed(err) {
     supabaseHealth.ok = false;
+    // When this run of failures began: a one-off timeout that the 60 s retry
+    // fixes should not alarm everyone, a failure that lasts should.
+    if (!supabaseHealth.failingSince) supabaseHealth.failingSince = nowIso();
     supabaseHealth.lastErrorAt = nowIso();
     supabaseHealth.lastError = String((err && err.message) || err).slice(0, 300);
     supabaseHealth.hint = describeSupabaseError(supabaseHealth.lastError);
@@ -4865,7 +4870,9 @@ async function handleApi(req, res, pathname) {
                 lastErrorAt: supabaseHealth.lastErrorAt,
                 lastError: supabaseHealth.lastError,
                 hint: supabaseHealth.hint,
-                pendingWrites: supabaseHealth.pendingWrites
+                pendingWrites: supabaseHealth.pendingWrites,
+                failingSince: supabaseHealth.failingSince,
+                failingForMs: supabaseHealth.failingSince ? Math.max(0, Date.now() - Date.parse(supabaseHealth.failingSince)) : 0
             },
             mirror: mirrorHealth(),
             runtime: summarizeDb(db)
