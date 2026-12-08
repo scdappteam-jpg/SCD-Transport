@@ -25,6 +25,9 @@ function derive(job, now = Date.now()) {
     if (INACTIVE_STATUSES.has(job.status)) { status = 'Inactive'; reason = 'Job is cancelled or completed'; }
     else if (TERMINAL_STATUSES.has(job.status)) { status = 'TerminalReached'; reason = 'Cargo has reached the terminal workflow'; }
     else if (receipts.house(job).complete) { status = 'WH3Received'; reason = 'Confirmed receipt matches every planned unit'; }
+    // The flight (or, without an ETD, the cargo cutoff) is already behind us:
+    // nothing can still be saved, so it is no longer a flight risk.
+    else if ((etd ?? cutoff) !== null && (etd ?? cutoff) < now) { status = 'FlightDeparted'; reason = 'เลยเวลาบินแล้ว'; }
     const iso = value => value === null ? '' : new Date(value).toISOString();
     return { flightNumberDigits: match ? match[1].length : null, slaProfile: etd === null && cutoff !== null ? 'CARGO_CUTOFF' : 'WH3_14H', slaHoursBeforeFlight: 14, mustNotMissFlight: mustNotMiss, airportDueAt: iso(slaDue === null ? due : slaDue), effectiveAirportDueAt: iso(due), wh3DueAt: iso(due), minutesToAirportDue: minutes, flightRiskStatus: status, flightRiskReason: reason };
 }
@@ -50,4 +53,6 @@ function refresh(db, { now = Date.now(), formatTime = value => value } = {}) {
     }
     return changed;
 }
-module.exports = { derive, refresh, ALERT_STATUSES, ...core };
+// When this flight (or cutoff) left; null when the job has neither.
+function departedAt(job) { const t = usableTime(job.flightTime) ?? usableTime(job.cargoCutoffAt); return t; }
+module.exports = { derive, refresh, departedAt, ALERT_STATUSES, ...core };
