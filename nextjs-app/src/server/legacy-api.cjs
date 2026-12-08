@@ -8304,12 +8304,9 @@ async function handleApi(req, res, pathname) {
             updatedAt: nowIso()
         };
         writeDb(db);
-        return sendJson(res, 200, {
-            ok: true,
-            user: publicUser(user),
-            users: publicUsers(db),
-            dashboard: buildDashboard(db)
-        });
+        // Only the saved account: rebuilding the whole dashboard (every job)
+        // and every user here made one staff save take 30 s to 3 min.
+        return sendJson(res, 200, { ok: true, user: publicUser(user) });
     }
     if (req.method === "POST" && pathname === "/api/alerts/dismiss") {
         const payload = await parseBody(req);
