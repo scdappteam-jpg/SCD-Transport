@@ -10491,6 +10491,40 @@ document.addEventListener("submit", event => {
     });
 });
 
+// Admin cancels one job before pickup (wrong order, duplicate, test job).
+const ADMIN_CANCEL_BEFORE_PICKUP = [ "Pending", "PendingCSApproval", "CSApproved", "ConfirmedByPlan", "CSRejected", "Rejected", "Assigned", "PickupStarted", "EnRouteToPickup" ];
+function renderAdminCancel(job) {
+    const box = $("#orderAdminCancel");
+    if (!box) return;
+    const allowed = [ "Admin", "Executive" ].includes(currentWebUser()?.role || "");
+    if (job?.status === "Cancelled" && job.cancelledFromStatus) {
+        box.hidden = false;
+        box.innerHTML = `<div class="ship-doc-head"><h3>ยกเลิกงานแล้ว</h3><span class="ship-doc-pill">ยกเลิกแล้ว</span></div>
+          <small>เหตุผล: ${safeHtml(job.cancelReason || "-")} · ${safeHtml(job.cancelledBy || "-")} · ${safeHtml(formatBangkok(job.cancelledAt))}</small>`;
+        return;
+    }
+    box.hidden = !(job && allowed && ADMIN_CANCEL_BEFORE_PICKUP.includes(job.status));
+    if (box.hidden) return;
+    box.innerHTML = `<div class="ship-doc-head"><h3>ยกเลิกงานนี้</h3></div>
+      <small>ใช้ได้ก่อนคนขับรับสินค้าเท่านั้น เช่น เปิดงานผิด งานซ้ำ ลูกค้ายกเลิก หรืองานทดสอบ · ยกเลิกแล้วย้อนกลับไม่ได้</small>
+      <form class="admin-cancel-form lithium-form" data-house="${safeHtml(job.houseNumber)}">
+        <label>เหตุผล<input name="reason" required minlength="5" placeholder="เช่น ลูกค้าแจ้งยกเลิกทางอีเมล"></label>
+        <div class="ship-doc-actions"><button type="submit" class="ghost-button danger">ยกเลิกงาน</button></div>
+      </form>`;
+}
+document.addEventListener("submit", event => {
+    const form = event.target.closest?.(".admin-cancel-form");
+    if (!form) return;
+    event.preventDefault();
+    runAction(event.submitter, async () => {
+        const reason = form.querySelector('input[name="reason"]').value.trim();
+        if (!await showWhConfirm(`ยืนยันยกเลิก House ${form.dataset.house}? ยกเลิกแล้วย้อนกลับไม่ได้`)) return;
+        await api("/api/admin/cancel-job", { houseNumber: form.dataset.house, reason });
+        toast(`ยกเลิก House ${form.dataset.house} แล้ว`);
+        await refresh();
+    });
+});
+
 // Master / Flight change (SRS 5.3): QA scans House (top) + Master (bottom).
 function pairScanNeeded(job) {
     const clean = value => String(value || "").replace(/[\s-]/g, "").toUpperCase();
@@ -10723,6 +10757,7 @@ function renderTimeline() {
     renderTruckLink(job);
     renderPairScan(job);
     renderCustomsReturn(job);
+    renderAdminCancel(job);
     renderAirlineRulesCard(job);
     renderJobContactsCard(job);
     markJobSeen(job);
