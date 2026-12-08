@@ -2751,6 +2751,25 @@ async function loadAttendanceZones() {
     } catch (e) {}
 }
 
+// Attendance location: satellite GPS first; if it cannot get a fix in time
+// (inside buildings, under the warehouse roof) fall back to Wi-Fi/cell
+// location, which Android answers in a few seconds. Permission errors stop at once.
+// fresh=true (check-in/out submit): never reuse a stored reading.
+function attendancePosition(fresh = false) {
+    const ask = options => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options));
+    return ask({ enableHighAccuracy: true, maximumAge: fresh ? 0 : 30000, timeout: 15000 })
+        .catch(error => {
+            if (error && error.code === 1) throw error;
+            return ask({ enableHighAccuracy: false, maximumAge: fresh ? 0 : 120000, timeout: 20000 });
+        });
+}
+
+// Message and fix steps for each geolocation error code.
+function attendanceGpsProblem(error) {
+    if (error && error.code === 1) return { message: "ยังไม่ได้อนุญาตให้เว็บนี้ใช้ตำแหน่ง", kind: "permission" };
+    return { message: "จับสัญญาณตำแหน่งไม่ได้ (มักเกิดในอาคารหรือใต้หลังคา) เปิดตำแหน่งของเครื่องและ Wi‑Fi ไว้ ขยับไปที่โล่งหรือใกล้ประตู แล้วกดเปิด GPS อีกครั้ง", kind: "signal" };
+}
+
 function setupAttendanceGps() {
     const gpsText = $("#attGpsText");
     const gpsIcon = $("#attGpsIcon");
@@ -2759,31 +2778,32 @@ function setupAttendanceGps() {
         renderAttendanceGeofenceError("อุปกรณ์นี้ไม่รองรับ GPS");
         return;
     }
-    navigator.geolocation.getCurrentPosition(pos => {
+    if (gpsText) gpsText.textContent = "กำลังหาตำแหน่ง…";
+    attendancePosition().then(pos => {
         attState.gpsLat = pos.coords.latitude;
         attState.gpsLon = pos.coords.longitude;
-        if (gpsText) gpsText.textContent = pos.coords.latitude.toFixed(5) + ", " + pos.coords.longitude.toFixed(5);
+        if (gpsText) gpsText.textContent = pos.coords.latitude.toFixed(5) + ", " + pos.coords.longitude.toFixed(5) + (pos.coords.accuracy ? ` (±${Math.round(pos.coords.accuracy)} ม.)` : "");
         if (gpsIcon) gpsIcon.textContent = "✓";
         const gpsButton = $("#attOpenGpsBtn");
         if (gpsButton) gpsButton.hidden = true;
         updateAttendanceGeofenceStatus(pos.coords.latitude, pos.coords.longitude);
     }, err => {
-        if (gpsText) gpsText.textContent = "ไม่สามารถระบุตำแหน่ง: " + err.message;
+        const problem = attendanceGpsProblem(err);
+        if (gpsText) gpsText.textContent = problem.kind === "permission" ? "ยังไม่ได้รับสิทธิ์ตำแหน่ง" : "ยังจับสัญญาณตำแหน่งไม่ได้";
         if (gpsIcon) gpsIcon.textContent = "⚠";
-        renderAttendanceGeofenceError("ยังไม่ได้รับพิกัด กรุณาเปิดสิทธิ์ GPS แล้วลองใหม่");
-    }, {
-        enableHighAccuracy: true,
-        timeout: 1e4
+        renderAttendanceGeofenceError(problem.message, problem.kind);
     });
 }
 
-function renderAttendanceGeofenceError(message) {
+function renderAttendanceGeofenceError(message, kind = "permission") {
     const status = $("#attGeofenceStatus");
     const button = $("#attCheckinBtn");
     const gpsButton = $("#attOpenGpsBtn");
     if (status) {
         status.className = "att-geofence-status outside";
-        status.innerHTML = `<strong>ยังเช็กอินไม่ได้</strong><span>${escapeHtmlMobile(message)}</span><small>iPhone: การตั้งค่า › ความเป็นส่วนตัวและความปลอดภัย › บริการหาตำแหน่งที่ตั้ง › Safari Websites › ขณะใช้งาน<br>Android: แตะไอคอนข้างที่อยู่เว็บไซต์ › สิทธิ์ › ตำแหน่ง › อนุญาต</small>`;
+        status.innerHTML = `<strong>ยังเช็กอินไม่ได้</strong><span>${escapeHtmlMobile(message)}</span>${kind === "signal"
+            ? "<small>Android: ปัดแถบด้านบนลง › เปิด “ตำแหน่ง” · การตั้งค่า › ตำแหน่ง › บริการตำแหน่ง › เปิด “ความแม่นยำของตำแหน่ง Google” และ “การสแกน Wi‑Fi”<br>iPhone: เปิด Wi‑Fi ไว้ และออกไปใกล้ประตูหรือที่โล่ง</small>"
+            : kind === "none" ? "" : "<small>iPhone: การตั้งค่า › ความเป็นส่วนตัวและความปลอดภัย › บริการหาตำแหน่งที่ตั้ง › Safari Websites › ขณะใช้งาน<br>Android: แตะไอคอนข้างที่อยู่เว็บไซต์ › สิทธิ์ › ตำแหน่ง › อนุญาต</small>"}`;
     }
     if (button) {
         button.disabled = true;
@@ -2824,7 +2844,7 @@ async function updateAttendanceGeofenceStatus(latitude, longitude) {
         if (gpsButton) gpsButton.hidden = true;
         return result;
     } catch (error) {
-        renderAttendanceGeofenceError(error.message || "ตรวจพื้นที่ไม่สำเร็จ");
+        renderAttendanceGeofenceError(error.message || "ตรวจพื้นที่ไม่สำเร็จ", "none");
         return null;
     }
 }
@@ -2889,11 +2909,11 @@ async function sendAttendanceLocation(position) {
 
 function captureAttendanceTrackingPosition() {
     if (!navigator.geolocation || !attState.currentRecord) return;
-    navigator.geolocation.getCurrentPosition(sendAttendanceLocation, error => {
+    attendancePosition().then(sendAttendanceLocation, error => {
         renderAttendanceTracking(true, "GPS ขาดสัญญาณ · ตำแหน่งล่าสุดยังแสดงในระบบ");
         const gpsButton = $("#attOpenGpsBtn");
         if (gpsButton && error.code === 1) gpsButton.hidden = false;
-    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 2e4 });
+    });
 }
 
 function startAttendanceLocationTracking(record, force = false) {
@@ -2947,15 +2967,11 @@ function refreshGpsForAtt() {
     attState.gpsLon = null;
     return new Promise((resolve, reject) => {
         if (!navigator.geolocation) return reject(new Error("อุปกรณ์ไม่รองรับ GPS"));
-        navigator.geolocation.getCurrentPosition(pos => {
+        attendancePosition(true).then(pos => {
             attState.gpsLat = pos.coords.latitude;
             attState.gpsLon = pos.coords.longitude;
             resolve({ gpsLat: pos.coords.latitude, gpsLon: pos.coords.longitude, accuracy: pos.coords.accuracy });
-        }, () => reject(new Error("ระบุตำแหน่งไม่ได้ กรุณาเปิดสิทธิ์ GPS แล้วลองอีกครั้ง")), {
-            enableHighAccuracy: true,
-            maximumAge: 0,
-            timeout: 1e4
-        });
+        }, error => reject(new Error(attendanceGpsProblem(error).message)));
     });
 }
 
