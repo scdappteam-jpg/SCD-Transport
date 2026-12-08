@@ -68,3 +68,11 @@ test('Thai-only phone labels with " / " are kept whole by the TH/EN switch', () 
         for (const line of lines) assert.match(line, /data-no-i18n/, text);
     }
 });
+
+test('desktop: Thai-only text lists English names with "/" so the TH/EN switch keeps it whole', () => {
+    const html = readFileSync(new URL('../public/legacy/index.html', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
+    // app.js localizeText keeps one side of "ไทย / English": "มาจาก Line / Email" became "มาจาก Line".
+    for (const text of ['Consol Planning/Pickup Report', 'วางข้อมูลจาก Email/Flight Feed']) assert.ok(html.includes(text), text);
+    for (const text of ['มาจาก Line/Email', 'แนบ Line/Email', 'ใบชั่ง/Security/Airline/Permit', 'ตรวจเอกสาร Permit/Cargo Transfer/Lithium', 'Packing/Consolidation แล้ว', 'เลือกไฟล์ CSV/Excel']) assert.ok(app.includes(text), text);
+});
