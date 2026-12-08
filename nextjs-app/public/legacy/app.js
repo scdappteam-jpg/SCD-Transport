@@ -3923,7 +3923,8 @@ const TELEGRAM_GROUP_HINT = {
     documents: "เอกสาร Shipping ครบ · EI ตีกลับใบตรวจปล่อย · ยกเลิกหลังผ่านศุลกากร",
     warehouse: "ใบ Cargo Transfer ให้ WH หาสินค้า · สินค้าถูกพัก · Re-X-Ray · สแกนไม่ตรงแผน",
     import: "งานใหม่ · ไฟล์เปลี่ยนงาน · House หายจากไฟล์ · ไฟล์อาจไม่ครบ",
-    consol: "แผน Consol พร้อมดู · Master ใหม่ · ได้เลข Master · เปลี่ยนไฟลท์"
+    consol: "แผน Consol พร้อมดู · Master ใหม่ · ได้เลข Master · เปลี่ยนไฟลท์",
+    people: "พนักงานกดลืมรหัส PIN ขอให้แอดมินรีเซ็ต"
 };
 
 async function toggleTelegramGroup(input) {

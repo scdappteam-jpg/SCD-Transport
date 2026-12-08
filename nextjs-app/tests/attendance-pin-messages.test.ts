@@ -55,3 +55,18 @@ test('personnel page has the forgot-PIN request panel for Admin',()=>{
  assert.match(html,/id="pinResetPanel"[^>]*hidden/);assert.match(html,/pinreq=20261208/);
  assert.match(app,/\/api\/admin\/pin-reset-requests/);assert.match(app,/pinPanel\.hidden = currentWebUser\(\)\?\.role !== "Admin"/);
 });
+
+test('forgot-PIN request also goes to the Admin Telegram group, in its own switchable group, without any PIN',async()=>{
+ const telegram=require('../src/server/telegram-notify.cjs');
+ assert.equal(telegram.categoryOf('PinReset-Request'),'people');
+ const d=db(false),user=d.users[0],first=reqs.request(d,{user,at});
+ const message=reqs.telegramText(user,first);
+ assert.match(message,/SCD1 One กดลืมรหัส/);assert.match(message,/หน้าบุคลากร/);assert.doesNotMatch(message,/\d{6}/);
+ const sent:any[]=[];const fetchImpl=async(_url:string,init:any)=>{sent.push(JSON.parse(init.body));return {ok:true};};
+ const env={TELEGRAM_BOT_TOKEN:'1:x',TELEGRAM_CHAT_ID:'-100123'};
+ assert.equal(await telegram.send({kind:'PinReset-Request',title:'คำขอรีเซ็ตรหัส PIN',message},env,fetchImpl),'Sent');
+ assert.equal(sent[0].chat_id,'-100123');
+ assert.equal(await telegram.send({kind:'PinReset-Request',message},{...env,TELEGRAM_MUTED_CATEGORIES:'people'},fetchImpl),'MutedCategory');
+ const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
+ assert.match(api,/kind: "PinReset-Request"[\s\S]{0,200}telegramNotify\.send\(telegramAlert, telegramNotify\.effectiveEnv\(db\)\)\.catch/);
+});

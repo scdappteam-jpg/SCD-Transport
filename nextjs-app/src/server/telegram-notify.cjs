@@ -30,7 +30,8 @@ const CATEGORIES = [
     { key: "documents", label: "เอกสารและ Shipping / EI", kinds: ["EI-DocsComplete", "Permit-Rejected", "Customs-Return"] },
     { key: "warehouse", label: "คลังสินค้า", kinds: ["WH-PickList", "WH-Hold", "XRay-Rescan", "PairScan-Mismatch"] },
     { key: "import", label: "ไฟล์แผนงานจากอีเมล", prefix: "Import-" },
-    { key: "consol", label: "แผน Consol", prefix: "ConsolPlan-" }
+    { key: "consol", label: "แผน Consol", prefix: "ConsolPlan-" },
+    { key: "people", label: "บุคลากรและรหัส PIN", kinds: ["PinReset-Request"] }
 ];
 
 function categoryOf(kind) {
