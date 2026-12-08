@@ -7978,8 +7978,8 @@ function renderStaffDetail(user) {
     if (resetPin) resetPin.hidden = currentWebUser()?.role !== "Admin" || user.id === currentWebUser()?.id || user.active === false;
 }
 
-async function resetStaffPin(button) {
-    const user = (state.personnelDirectory || []).find(person => person.id === state.selectedStaffId);
+async function resetStaffPin(button, requested = null) {
+    const user = requested || (state.personnelDirectory || []).find(person => person.id === state.selectedStaffId);
     if (!user) return toast("กรุณาเลือกพนักงานก่อน");
     const label = `${user.code || user.id} ${user.name || ""}`.trim();
     const pin = await scdPrompt({
@@ -7996,6 +7996,7 @@ async function resetStaffPin(button) {
         const result = await api("/api/admin/users/reset-pin", { userId: user.id, pin: value });
         toast(`รีเซ็ต PIN ของ ${result.code || label} แล้ว — ต้องตั้ง PIN ใหม่เมื่อเข้าสู่ระบบ${result.sessionsEnded ? ` (ออกจากระบบ ${result.sessionsEnded} เครื่อง)` : ""}`);
     });
+    if (currentWebUser()?.role === "Admin") loadPinResetRequests();
 }
 
 function renderStaff() {
@@ -8005,6 +8006,11 @@ function renderStaff() {
     if (accessPanel) {
         accessPanel.hidden = currentWebUser()?.role !== "Admin";
         if (!accessPanel.hidden && !state.staffAccessLoaded) loadStaffAccess();
+    }
+    const pinPanel = $("#pinResetPanel");
+    if (pinPanel) {
+        pinPanel.hidden = currentWebUser()?.role !== "Admin";
+        if (!pinPanel.hidden && !state.pinResetLoaded) loadPinResetRequests();
     }
     const devicePanel = $("#deviceChangePanel");
     if (devicePanel) {
@@ -11286,6 +11292,13 @@ function bindEvents() {
     $("#staffHrOnlyToggle")?.addEventListener("change", event => setStaffHrOnly(event.currentTarget));
     $("#staffIssuePinsBtn")?.addEventListener("click", () => openIssuePins());
     $("#deviceChangeRefreshBtn")?.addEventListener("click", () => loadDeviceEvents());
+    $("#pinResetRefreshBtn")?.addEventListener("click", () => loadPinResetRequests());
+    $("#pinResetList")?.addEventListener("click", event => {
+        const button = event.target.closest("[data-pin-reset-user]");
+        if (!button) return;
+        const item = (state.pinResetRequests || []).find(row => row.userId === button.dataset.pinResetUser);
+        if (item) resetStaffPin(button, { id: item.userId, code: item.code, name: item.name });
+    });
     $("#telegramSettingsForm")?.addEventListener("submit", saveTelegramSettings);
     $("#telegramTestBtn")?.addEventListener("click", event => testTelegramSettings(event.currentTarget));
     $("#telegramClearBtn")?.addEventListener("click", event => clearTelegramSettings(event.currentTarget));
@@ -14272,6 +14285,34 @@ async function dockRemoveQueue(house) {
 // Same roles the server accepts in attendance-device-auth.cjs (DEVICE_LOG_ROLES).
 const DEVICE_LOG_ROLES = new Set(["Admin", "Executive", "HR_Manager", "WH3_TeamLeader", "Team_Transport"]);
 const DEVICE_EVENT_LABEL = { AttendanceDeviceRegistered: "ผูกเครื่องครั้งแรก", AttendanceDeviceChanged: "เปลี่ยนเครื่อง", AttendanceSharedDeviceUsed: "เข้าซ้ำเครื่อง", AttendanceDeviceBindingReset: "Admin ปลดเครื่อง" };
+
+// Forgot-PIN requests from the attendance sign-in page (Admin only).
+async function loadPinResetRequests() {
+    state.pinResetLoaded = true;
+    const summary = $("#pinResetSummary");
+    if (!summary) return;
+    try {
+        state.pinResetRequests = (await api("/api/admin/pin-reset-requests", null, "GET")).items || [];
+        renderPinResetRequests();
+    } catch (error) {
+        state.pinResetLoaded = false;
+        summary.textContent = error.message || "โหลดคำขอไม่สำเร็จ";
+        $("#pinResetList").innerHTML = "";
+    }
+}
+
+function renderPinResetRequests() {
+    const summary = $("#pinResetSummary"), list = $("#pinResetList");
+    if (!summary || !list) return;
+    const items = state.pinResetRequests || [];
+    summary.textContent = items.length ? `รอรีเซ็ต ${items.length} คน — กดรีเซ็ต PIN แล้วแจ้งรหัสชั่วคราวให้เจ้าตัว` : "ไม่มีคำขอค้าง";
+    list.innerHTML = items.length ? `<table><thead><tr><th>พนักงาน</th><th>แผนก</th><th>ขอเมื่อ</th><th></th></tr></thead><tbody>${items.map(item => `<tr>
+      <td><strong>${safeHtml(item.code)}</strong> ${safeHtml(item.name)}</td>
+      <td>${safeHtml(item.department || "-")}</td>
+      <td>${safeHtml(formatBangkok(item.requestedAt))}${item.repeatCount ? `<small> · กดซ้ำ ${item.repeatCount} ครั้ง</small>` : ""}</td>
+      <td>${item.inactive ? "<small>บัญชีปิดใช้งาน</small>" : `<button type="button" class="ghost-button" data-pin-reset-user="${safeHtml(item.userId)}">รีเซ็ต PIN</button>`}</td>
+    </tr>`).join("")}</tbody></table>` : "";
+}
 
 async function loadDeviceEvents() {
     state.deviceEventsLoaded = true;

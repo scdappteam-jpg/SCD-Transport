@@ -4194,6 +4194,10 @@ async function handleApi(req, res, pathname) {
         if(!actor)return sendJson(res,401,{error:"กรุณาเข้าสู่ระบบใหม่"});
         return sendJson(res,200,{user:{id:actor.id,code:actor.code,name:actor.name,role:actor.role,hrOnly:staffAccess.isLimited(db,actor),mustChangePassword:actor.mustChangePassword===true,mustChangePin:actor.mustChangePin===true}});
     }
+    if (req.method === "GET" && pathname === "/api/admin/pin-reset-requests") {
+        try { return sendJson(res, 200, { items: pinResetRequest.listOpen(db, sessionUser(db, req)) }); }
+        catch (error) { return sendJson(res, Number(error.statusCode) || 403, { error: error.message, code: error.code }); }
+    }
     if (req.method === "GET" && pathname === "/api/attendance/device-events") {
         try { return sendJson(res,200,attendanceDeviceAuth.listDeviceEvents(db,sessionUser(db,req))); }
         catch(error){return sendJson(res,Number(error.statusCode)||403,{error:error.message,code:error.code});}
