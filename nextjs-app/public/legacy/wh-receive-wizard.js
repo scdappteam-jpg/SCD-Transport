@@ -126,7 +126,7 @@
   function take(box, id, label) {
     var node = typeof id === 'string' ? $(id) : id;
     if (!node) return null;
-    if (label) box.appendChild(el('label', { for: node.id || '', class: 'ww-l' }, esc(label)));
+    if (label) box.appendChild(el('label', { for: node.id || '', class: 'ww-l', 'data-no-i18n': '' }, esc(label)));
     // Sections lose their tab role, so the old tab menu cannot hide them again.
     if (node.removeAttribute) node.removeAttribute('data-operation-section');
     box.appendChild(node);
@@ -139,24 +139,26 @@
     built = true;
     var style = el('style', { id: 'wwStyle' }); style.textContent = css; document.head.appendChild(style);
     var rootEl = el('div', { id: 'wwRoot' });
-    rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK"></div><h2 class="ww-title" id="wwTitle"></h2>' +
-      '<p class="ww-hint" id="wwHint"></p><div id="wwHouse"></div><div id="wwBlock" class="ww-block" hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" hidden></p>' +
-      '<button type="button" class="ww-go" id="wwGo"></button><div class="ww-sub"><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
-      '<button type="button" class="ww-full" id="wwFull">เปิดเมนูเต็ม (ย้าย Location / แบบเดิม)</button>';
+    // The wizard writes Thai only. data-no-i18n keeps mobile.js's TH/EN switch from cutting its text at " / "
+    // (it treats "ไทย / English" as two languages). Controls moved in from the old form keep the switch.
+    rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK" data-no-i18n></div><h2 class="ww-title" id="wwTitle" data-no-i18n></h2>' +
+      '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" data-no-i18n hidden></p>' +
+      '<button type="button" class="ww-go" id="wwGo" data-no-i18n></button><div class="ww-sub" data-no-i18n><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
+      '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (ย้าย Location / แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('wwBody');
     var step = function (key) { var s = el('div', { class: 'ww-step', 'data-step': key, hidden: '' }); body.appendChild(s); return s; };
 
     var scan = step('scan');
     var row = el('div', { class: 'scan-input-row' });
-    scan.appendChild(el('label', { for: 'scanHouse', class: 'ww-l' }, 'เลข House'));
+    scan.appendChild(el('label', { for: 'scanHouse', class: 'ww-l', 'data-no-i18n': '' }, 'เลข House'));
     take(row, 'scanHouse'); take(row, 'cameraScanBtn');
     scan.appendChild(row);
     take(scan, 'scanHouseFile');
     var keep = el('div', { hidden: '' });
     take(keep, 'confirmInboundHouseBtn');
     scan.appendChild(keep);
-    scan.appendChild(el('div', { id: 'wwJobs' }));
+    scan.appendChild(el('div', { id: 'wwJobs', 'data-no-i18n': '' }));
 
     var docs = step('docs');
     take(docs, 'inboundDocStatus', 'เอกสาร Invoice / PO');
@@ -165,7 +167,7 @@
     var docKeep = el('div', { hidden: '' }); take(docKeep, 'docCheckBtn'); take(docKeep, 'openInboundBtn'); docs.appendChild(docKeep);
 
     var open = step('open');
-    open.appendChild(el('div', { id: 'wwOpenInfo' }));
+    open.appendChild(el('div', { id: 'wwOpenInfo', 'data-no-i18n': '' }));
     var ei = $('inboundEiConfirmed');
     if (ei) { var eiLabel = ei.closest('label'); var eiBox = el('div', { id: 'wwEi' }); take(eiBox, eiLabel || ei); open.appendChild(eiBox); }
 
@@ -175,13 +177,13 @@
     var inspKeep = el('div', { hidden: '' }); take(inspKeep, 'mInspectBtn'); inspect.appendChild(inspKeep);
 
     var count = step('count');
-    count.appendChild(el('p', { id: 'wwDriver', class: 'ww-driver' }));
+    count.appendChild(el('p', { id: 'wwDriver', class: 'ww-driver', 'data-no-i18n': '' }));
     take(count, 'inboundReceiptPanel');
-    var scanMore = el('details', {}, '<summary>สแกนนับรายกล่อง / พาเลท (ไม่บังคับ)</summary>');
+    var scanMore = el('details', {}, '<summary data-no-i18n>สแกนนับรายกล่อง / พาเลท (ไม่บังคับ)</summary>');
     take(scanMore, 'mPieceCard');
     count.appendChild(scanMore);
 
-    step('qa').appendChild(el('div', { id: 'wwQa' }));
+    step('qa').appendChild(el('div', { id: 'wwQa', 'data-no-i18n': '' }));
 
     var put = step('putaway');
     take(put, 'scanLocation', 'Location');
@@ -189,7 +191,7 @@
     var counts = $('inboundPallets') && $('inboundPallets').closest('div');
     if (counts) take(put, counts);
     take(put, 'dimensionText', 'ขนาด (ถ้ามี)');
-    var more = el('details', {}, '<summary>ชนิด Track / Flight เปลี่ยน</summary>');
+    var more = el('details', {}, '<summary data-no-i18n>ชนิด Track / Flight เปลี่ยน</summary>');
     take(more, 'trackType', 'Track Type');
     take(more, 'flightChanged', 'Flight เปลี่ยนหรือไม่');
     take(more, 'flightChangeFields');
@@ -199,11 +201,11 @@
     var putKeep = el('div', { hidden: '' }); take(putKeep, 'twinScanBtn'); put.appendChild(putKeep);
 
     var close = step('close');
-    close.appendChild(el('div', { id: 'wwCloseInfo' }));
+    close.appendChild(el('div', { id: 'wwCloseInfo', 'data-no-i18n': '' }));
     take(close, 'inboundEvidenceFiles', 'แนบใบ Cargo Pickup Form / หลักฐาน EI');
     var closeKeep = el('div', { hidden: '' }); take(closeKeep, 'closeInboundBtn'); close.appendChild(closeKeep);
 
-    step('done').appendChild(el('div', { id: 'wwDone' }));
+    step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
 
     $('wwGo').addEventListener('click', onGo);
     $('wwBackBtn').addEventListener('click', onBack);
