@@ -1228,20 +1228,45 @@ function sendJson(res, status, payload) {
     // EI accounts linked to customers only ever receive those customers' data.
     if (res?.scdEiScope) payload = eiScope.filterPayload(payload, res.scdEiScope, res.scdEiDb);
     const body = JSON.stringify(payload);
-    res.writeHead(status, {
+    const headers = {
         "Content-Type": "application/json; charset=utf-8",
         "Cache-Control": "no-store",
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization, X-SCD-Mobile-Compact"
-    });
+    };
+    // nginx in front does not compress JSON, so /api/bootstrap went out as
+    // ~11 MB of plain text (13-24 s per page refresh).  Job JSON repeats the
+    // same keys and labels thousands of times and gzips about 20:1.  The
+    // compression runs on libuv's thread pool so it does not block other
+    // requests.
+    if (res?.scdAcceptsGzip && Buffer.byteLength(body) >= JSON_GZIP_MIN_BYTES) {
+        zlib.gzip(body, { level: 6 }, (error, compressed) => {
+            if (error) {
+                res.writeHead(status, headers);
+                return res.end(body);
+            }
+            res.writeHead(status, { ...headers, "Content-Encoding": "gzip", "Vary": "Accept-Encoding", "Content-Length": compressed.length });
+            res.end(compressed);
+        });
+        return;
+    }
+    res.writeHead(status, headers);
     res.end(body);
 }
 
-// The desktop screens still consume a full dashboard after mutations.  Mobile
-// already follows each successful mutation with its smaller role-scoped
-// bootstrap, so returning the full production dataset here turns a one-field
-// update into a multi-megabyte response and makes buttons appear frozen.
+const JSON_GZIP_MIN_BYTES = 2048;
+
+function acceptsGzip(req) {
+    return /\bgzip\b/i.test(String(req?.headers?.["accept-encoding"] || ""));
+}
+
+// Save endpoints used to return the full dashboard (every job).  Both the
+// desktop (runAction -> refresh) and Mobile reload their bootstrap after a
+// successful save and send X-SCD-Mobile-Compact: 1, so for them building and
+// sending the production dataset again only turns a one-field update into a
+// multi-megabyte response and makes buttons appear frozen.  Callers without
+// the header (older cached clients) still get the full dashboard.
 function mutationDashboard(req, db) {
     return String(req.headers["x-scd-mobile-compact"] || "") === "1" ? {} : {
         dashboard: buildDashboard(db)
@@ -3953,6 +3978,7 @@ function billingDocumentStatus(db, job) {
 const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/device/login", "/api/auth/test-mode"]);
 
 async function handleApi(req, res, pathname) {
+    if (res && acceptsGzip(req)) res.scdAcceptsGzip = true;
     // A Render request can be served by a warm worker whose in-memory cache
     // predates a write made by another worker.  A few mutations below refresh
     // this reference before retrying a lookup from the shared source of truth.
@@ -4936,7 +4962,7 @@ async function handleApi(req, res, pathname) {
             ok: true,
             removedJobs: removed.jobs,
             removed,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/admin/delete-job") {
@@ -4997,7 +5023,7 @@ async function handleApi(req, res, pathname) {
             houseNumber,
             removedJobs: removed.jobs,
             removed,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/admin/purge-old-jobs") {
@@ -5108,7 +5134,7 @@ async function handleApi(req, res, pathname) {
             keptJobs: keepJobs.length,
             removedJobs: removed.jobs,
             removed,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "GET" && pathname === "/api/process/config") {
@@ -5932,7 +5958,7 @@ async function handleApi(req, res, pathname) {
         job.updatedAt = nowIso();
         await createAlert(db, `${editing ? "แก้ไข" : "เพิ่ม"}งานด่วนรอ CS อนุมัติ: ${job.houseNumber}`, "warning");
         writeDb(db);
-        return sendJson(res, 200, { ok: true, editing: editing, job: normalizeJob(job), dashboard: buildDashboard(db) });
+        return sendJson(res, 200, { ok: true, editing: editing, job: normalizeJob(job), ...mutationDashboard(req, db) });
     }
     if (req.method === "POST" && pathname === "/api/admin/job") {
         const payload = await parseBody(req);
@@ -5953,7 +5979,7 @@ async function handleApi(req, res, pathname) {
                 ok: true,
                 pendingCs: true,
                 job: normalizeJob(job),
-                dashboard: buildDashboard(db)
+                ...mutationDashboard(req, db)
             });
         }
         job.cargoIssuedAt = job.cargoIssuedAt || nowIso();
@@ -5962,7 +5988,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && ["/api/admin/cargo-issue-plan", "/api/admin/cargo-issue-plan/preview"].includes(pathname)) {
@@ -5977,7 +6003,7 @@ async function handleApi(req, res, pathname) {
             for (const job of result.jobs) logActivity(db, { userId: actor.id, houseNumber: job.houseNumber, activityType: "CargoIssued", driverId: job.driverId, vehiclePlate: job.vehiclePlate, requestId: payload.requestId });
             writeDb(db);
         }
-        return sendJson(res, 200, { ok: true, ...result, jobs: result.jobs.map(normalizeJob), ...preview ? {} : { dashboard: buildDashboard(db) } });
+        return sendJson(res, 200, { ok: true, ...result, jobs: result.jobs.map(normalizeJob), ...preview ? {} : { ...mutationDashboard(req, db) } });
     }
     if (req.method === "POST" && pathname === "/api/admin/job-batch") {
         const payload = await parseBody(req);
@@ -6040,7 +6066,7 @@ async function handleApi(req, res, pathname) {
             pendingCs: pendingCsJobs.length > 0,
             pendingCsHouses: pendingCsJobs.map(j => j.houseNumber),
             jobs: jobs.map(normalizeJob),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/admin/issue-cargo") {
@@ -6064,7 +6090,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/admin/import-flight") {
@@ -6123,7 +6149,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             imported: imported.length,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "GET" && pathname === "/api/import/consol-plan") {
@@ -6210,7 +6236,7 @@ async function handleApi(req, res, pathname) {
                 autoMerge: autoMerge,
                 changes: result.changes,
                 history: history,
-                dashboard: buildDashboard(db)
+                ...mutationDashboard(req, db)
             });
         }
         if (kind === "pickup") {
@@ -6233,7 +6259,7 @@ async function handleApi(req, res, pathname) {
                 changes: result.changes,
                 autoMerge: autoMerge,
                 history: history,
-                dashboard: buildDashboard(db)
+                ...mutationDashboard(req, db)
             });
         }
         return sendJson(res, 422, {
@@ -6291,7 +6317,7 @@ async function handleApi(req, res, pathname) {
             notIssued: result.notIssued,
             autoMerge: autoMerge,
             history: history,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/dock/partial-unload") {
@@ -7227,7 +7253,7 @@ async function handleApi(req, res, pathname) {
             ok: true,
             step: step,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/validate") {
@@ -7400,7 +7426,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             jobs: jobs.map(normalizeJob),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/picking") {
@@ -7516,7 +7542,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/aot-booking") {
@@ -7608,7 +7634,7 @@ async function handleApi(req, res, pathname) {
                 ok: true,
                 idempotent: true,
                 job: normalizeJob(job),
-                dashboard: buildDashboard(db)
+                ...mutationDashboard(req, db)
             });
         }
         let timing;
@@ -7660,7 +7686,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/weigh-start") {
@@ -7749,7 +7775,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             job: normalizeJob(job),
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/xray") {
@@ -7793,7 +7819,7 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, {
             ok: true,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/outbound/loading-detail") {
@@ -7808,7 +7834,7 @@ async function handleApi(req, res, pathname) {
         let flightJobs;
         try { flightJobs = shippingGuards.loading(db, job, payload); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
-        if (flightJobs.every(item => item.loadingDetailUploaded && item.terminalClosedAt)) return sendJson(res, 200, { ok: true, idempotent: true, dashboard: buildDashboard(db) });
+        if (flightJobs.every(item => item.loadingDetailUploaded && item.terminalClosedAt)) return sendJson(res, 200, { ok: true, idempotent: true, ...mutationDashboard(req, db) });
         // SRS 4.5.1: Close Complete needs the ULD / pallet number seen in the photo.
         const uldNumber = String(payload.uldNumber || payload.trayNumber || "").trim().slice(0, 80);
         if (!uldNumber) return sendJson(res, 422, { error: "กรุณากรอกเลข ULD หรือ Pallet ที่เห็นในรูป ก่อนกด Close Complete" });
@@ -7865,7 +7891,7 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, {
             ok: true,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/billing/review-batch") {
@@ -7902,7 +7928,7 @@ async function handleApi(req, res, pathname) {
             ok: !documentProblems.length,
             reviewed: jobs.length - documentProblems.length,
             documentProblems: documentProblems,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/billing/generate-batch") {
@@ -7958,7 +7984,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             bill: bill,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/billing/refresh-document") {
@@ -8023,7 +8049,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             bill: bill,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/admin/close-departed-jobs") {
@@ -8076,7 +8102,7 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         for (const job of jobs) logActivity(db, { houseNumber: job.houseNumber, userId: job.physicalDocMatch.by, activityType: job.physicalDocMatch.matched ? "PhysicalDocMatched" : "PhysicalDocMismatch", note: job.physicalDocMatch.note });
         writeDb(db);
-        return sendJson(res, 200, { ok: true, jobs: jobs.map(normalizeJob), dashboard: buildDashboard(db) });
+        return sendJson(res, 200, { ok: true, jobs: jobs.map(normalizeJob), ...mutationDashboard(req, db) });
     }
     if (req.method === "POST" && pathname === "/api/billing/review") {
         const payload = await parseBody(req);
@@ -8114,7 +8140,7 @@ async function handleApi(req, res, pathname) {
             ok: true,
             job: normalizeJob(job),
             docs: docs,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/billing/send-email") {
@@ -8134,7 +8160,7 @@ async function handleApi(req, res, pathname) {
             error: "ไม่พบ Invoice นี้"
         });
         try {
-            if (billingClose.emailPlan(bill)) return sendJson(res, 200, { ok: true, idempotent: true, bill, dashboard: buildDashboard(db) });
+            if (billingClose.emailPlan(bill)) return sendJson(res, 200, { ok: true, idempotent: true, bill, ...mutationDashboard(req, db) });
         } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         const emailAttachments = saveBase64Files(db, {
             houseNumber: bill.houseNumber,
@@ -8162,7 +8188,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             bill: bill,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/billing/mark-billed") {
@@ -8172,7 +8198,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         // Refresh even when a warm worker has an older Draft for this invoice.
         const closedBill = db.billing.find(item => item.id === payload.invoiceId && item.status === "Billed");
-        if (closedBill) return sendJson(res, 200, { ok: true, bill: closedBill, dashboard: buildDashboard(db) });
+        if (closedBill) return sendJson(res, 200, { ok: true, bill: closedBill, ...mutationDashboard(req, db) });
         if (sharedStateEnabled()) {
             await loadDbFromSupabase();
             db = readDb();
@@ -8196,7 +8222,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             bill: bill,
-            dashboard: buildDashboard(db)
+            ...mutationDashboard(req, db)
         });
     }
     if (req.method === "POST" && pathname === "/api/customers/upsert") {
@@ -8231,7 +8257,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             ok: true,
             customer: customer,
-            dashboard: buildDashboard(db),
+            ...mutationDashboard(req, db),
             customers: db.customers
         });
     }
