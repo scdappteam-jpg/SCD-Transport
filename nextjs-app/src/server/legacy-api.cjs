@@ -94,6 +94,7 @@ const freeSlots = require("./free-slots.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
 const dockPlanning = require("./dock-planning.cjs");
+const dockReadiness = require("./dock-readiness.cjs");
 const dockAutoDispatch = require('./dock-auto-dispatch.cjs');
 const dockDisplay = require('./dock-display.cjs');
 const dockVehicleGroup = require('./dock-vehicle-group.cjs');
@@ -555,7 +556,9 @@ function dockBoard(db) {
             customerName: job ? job.customerName : item.customerName || "",
             pieceCount: job ? job.pieceCount : item.pieceCount || "",
             packageCounts: shippingPresentation.packageCounts(dockVehicleGroup.forHouses(db,dockVehicleGroup.houses(item))),
-            suggestedBayId: (dockSuggestBay(db, job) || {}).id || ""
+            suggestedBayId: (dockSuggestBay(db, job) || {}).id || "",
+            // Why this entry cannot be called to a bay yet (empty = ready).
+            notReadyReasons: item.queueType === "Outbound" ? [] : dockReadiness.blockers(db, item)
         };
     });
     const waitMinutes = queue.map(item => {
