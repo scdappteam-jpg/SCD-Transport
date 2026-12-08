@@ -4161,6 +4161,9 @@ async function handleApi(req, res, pathname) {
             }
             writeDb(db);
             if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+            // Also to the Admin Telegram group; the phone never waits for Telegram.
+            const telegramAlert = { kind: "PinReset-Request", severity: "warning", title: "คำขอรีเซ็ตรหัส PIN", message: pinResetRequest.telegramText(user, result) };
+            telegramNotify.send(telegramAlert, telegramNotify.effectiveEnv(db)).catch(() => {});
         }
         return sendJson(res, 200, { ok: true, message: result.message });
     }

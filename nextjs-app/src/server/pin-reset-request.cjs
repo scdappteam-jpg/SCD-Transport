@@ -49,4 +49,11 @@ function listOpen(db, actor) {
         .sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
 }
 
-module.exports = { request, closeFor, listOpen, ANSWER };
+// Telegram text: who asked and what the Admin should do. Never a PIN.
+function telegramText(user, result) {
+    const who = `${user.code || ''} ${user.name || ''}`.trim() || user.id;
+    const again = result && result.renotify ? ` (กดซ้ำ ${result.request.repeatCount} ครั้ง)` : '';
+    return `${who} กดลืมรหัส${again}\nรีเซ็ตได้ที่ หน้าบุคลากร › คำขอลืมรหัส PIN แล้วแจ้งรหัสชั่วคราวให้เจ้าตัวโดยตรง`;
+}
+
+module.exports = { request, closeFor, listOpen, telegramText, ANSWER };

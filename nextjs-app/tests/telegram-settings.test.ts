@@ -136,8 +136,8 @@ test('alerts use the saved settings; the API and page are wired for Admin only',
 
 test('every alert kind sent by the server belongs to an alert group',()=>{
   const sources=['legacy-api.cjs','srs-alerts.cjs','import-watch.cjs','consol-plan.cjs'].map(f=>readFileSync(new URL('../src/server/'+f,import.meta.url),'utf8')).join('\n');
-  const kinds=[...new Set([...sources.matchAll(/kind: ?["']((?:EI|WH|XRay|PairScan|Permit|TruckLink|Customs|Import|ConsolPlan)-[A-Za-z0-9]+)["']/g)].map(m=>m[1]))];
-  assert.equal(kinds.length,21,`found ${kinds.length} kinds`);
+  const kinds=[...new Set([...sources.matchAll(/kind: ?["']((?:EI|WH|XRay|PairScan|Permit|TruckLink|Customs|Import|ConsolPlan|PinReset)-[A-Za-z0-9]+)["']/g)].map(m=>m[1]))];
+  assert.equal(kinds.length,22,`found ${kinds.length} kinds`);
   for(const kind of kinds) assert.notEqual(telegram.categoryOf(kind),'',`${kind} has no group`);
   assert.equal(telegram.categoryOf(''),'');
 });
