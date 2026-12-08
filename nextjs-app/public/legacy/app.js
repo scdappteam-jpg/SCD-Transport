@@ -11382,8 +11382,9 @@ function bindEvents() {
                 lineUserId: $("#staffLineId").value.trim(),
                 status: $("#staffStatus").value
             });
-            state.users = data.users;
-            state.dashboard = data.dashboard;
+            // The server returns only the saved account; put it in the list here.
+            const users = state.users || [];
+            state.users = users.some(user => user.id === data.user.id) ? users.map(user => user.id === data.user.id ? data.user : user) : [...users, data.user];
             state.selectedStaffId = data.user.id;
             closeStaffEditor();
             toast("บันทึกพนักงานแล้ว / Staff saved");
