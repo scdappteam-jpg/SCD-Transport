@@ -79,6 +79,7 @@ const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
 const pinResetRequest = require("./pin-reset-request.cjs");
 const receiptCorrection = require("./receipt-count-correction.cjs");
+const attendanceSpoof = require("./attendance-spoof-flags.cjs");
 const staffAccess = require("./staff-access.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -4236,6 +4237,23 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/admin/pin-reset-requests") {
         try { return sendJson(res, 200, { items: pinResetRequest.listOpen(db, sessionUser(db, req)) }); }
         catch (error) { return sendJson(res, Number(error.statusCode) || 403, { error: error.message, code: error.code }); }
+    }
+    // Check-ins whose position looks like a fake-location app (attendance-spoof-flags.cjs).
+    if (req.method === "GET" && pathname === "/api/attendance/suspicious") {
+        try { return sendJson(res, 200, { items: attendanceSpoof.list(db, sessionUser(db, req), { days: new URL(req.url, "http://x").searchParams.get("days") }), labels: attendanceSpoof.LABELS }); }
+        catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
+    }
+    if (req.method === "POST" && pathname === "/api/attendance/suspicious/review") {
+        await refreshDbIfSharedStateChanged();
+        db = readDb();
+        const payload = await parseBody(req);
+        try {
+            const actor = sessionUser(db, req);
+            const result = attendanceSpoof.review(db, actor, payload, nowIso());
+            hrWorkflows.audit(db, actor, "/api/attendance/suspicious/review", { recordId: payload.recordId, result: result.result }, result.at);
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, review: result });
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
     }
     if (req.method === "GET" && pathname === "/api/attendance/device-events") {
         try { return sendJson(res,200,attendanceDeviceAuth.listDeviceEvents(db,sessionUser(db,req))); }
@@ -10456,9 +10474,15 @@ async function handleApi(req, res, pathname) {
         record.locationTrackingStartedAt = isSimulation ? null : checkInAt;
         record.locationTrackingStoppedAt = null;
         record.locationTrackingStopReason = "";
+        record.spoofFlags = isSimulation ? [] : attendanceSpoof.forNewCheckIn(db, record);
         db.attendance.push(record);
         if (!isSimulation) hrWorkflows.audit(db, sessionUser(db, req), "/api/attendance/location-tracking", { employeeId: userId, action: "started_checkin" }, checkInAt);
         writeDb(db);
+        if (record.spoofFlags.some(flag => attendanceSpoof.HIGH.has(flag))) {
+            // The phone never waits for Telegram.
+            const alert = { kind: "Attendance-Suspicious", severity: "warning", title: "ลงเวลาด้วยพิกัดที่น่าสงสัย", message: attendanceSpoof.telegramText(user, record, record.spoofFlags) };
+            try { telegramNotify.send(alert, telegramNotify.effectiveEnv(db)).catch(() => {}); } catch (_) { /* a saved check-in never fails on the alert */ }
+        }
         return sendJson(res, 200, {
             ok: true,
             record: record
