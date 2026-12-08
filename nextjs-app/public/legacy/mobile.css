@@ -1346,3 +1346,28 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .mi-edit-actions button{min-height:46px;border-radius:10px}
 .mi-edit-actions [data-mi-cancel]{border:1px solid #cbd5e1;background:#fff;color:#475569}
 .mi-edit-actions .fo-primary-btn{margin:0!important}
+
+/* Pickup counts per House: pallet / carton / bundle */
+.pickup-units {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.pickup-unit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.pickup-unit input {
+  min-height: 44px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.pickup-plan {
+  color: #4a5568;
+  font-size: 13px;
+  line-height: 1.5;
+}

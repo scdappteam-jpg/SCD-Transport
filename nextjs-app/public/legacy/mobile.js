@@ -1374,12 +1374,39 @@ async function submitReleaseDocuments() {
     showMobileActionModal("ได้รับใบตรวจปล่อยครบแล้ว", `บันทึกหลักฐานแยกครบ ${count} House และส่งรถเข้าคิวรอเข้าล็อกแล้ว งานคนขับยังไม่จบจนกว่าจะลงสินค้าครบ`);
 }
 
+// Pickup units per House. Codes match receipt-core, so WH3 receives the same units.
+const PICKUP_UNITS = [ [ "PLT", "พาเลท" ], [ "CTN", "กล่อง" ], [ "BUNDLE", "มัด" ] ];
+
+// The plan of a House in pickup units, or null when it is unknown, in other
+// units (Mixed, pieces) or split over several trucks.
+function pickupPlannedUnits(job) {
+    if (!job || (Array.isArray(job.splitLegs) && job.splitLegs.length > 1)) return null;
+    const plan = window.InboundReceipts?.planned?.(job);
+    if (!plan?.known) return null;
+    return Object.keys(plan.counts).every(unit => PICKUP_UNITS.some(([code]) => code === unit)) ? plan.counts : null;
+}
+
+function pickupUnitLabel(counts) {
+    return PICKUP_UNITS.filter(([code]) => counts[code]).map(([code, name]) => `${counts[code]} ${name}`).join(" + ");
+}
+
+// Row values for a House: what the driver already counted, else the plan.
+function pickupRowValues(item) {
+    return {
+        houseNumber: item.houseNumber,
+        destination: item.destination || item.routeType || "WH3",
+        counts: item.pickupReceivedCounts || pickupPlannedUnits(item) || {}
+    };
+}
+
 function addPickupItemRow(values = {}) {
     const list = $("#driverPickupItemRows");
     if (!list) return;
     const row = document.createElement("div");
     row.className = "pickup-item-row";
-    row.innerHTML = `\n    <input class="pickup-house" placeholder="House Number" value="${values.houseNumber || ""}">\n    <select class="pickup-destination">\n      <option value="WH3">WH3 เข้าคลัง</option>\n      <option value="TG">TG ส่งออก</option>\n      <option value="TGINT">TGINT ส่งออก</option>\n      <option value="BFS">BFS ส่งออก</option>\n    </select>\n    <input class="pickup-carton" placeholder="จำนวนรับ (หน่วยหลัก)" value="${values.carton || ""}">\n    <button class="remove-row" type="button" aria-label="Remove row">×</button>\n  `;
+    const counts = values.counts || {};
+    const unitInputs = PICKUP_UNITS.map(([code, name]) => `<label class="pickup-unit"><span>${name}</span><input class="pickup-unit-count" data-unit="${code}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${counts[code] ?? ""}"></label>`).join("");
+    row.innerHTML = `\n    <input class="pickup-house" placeholder="House Number" value="${escapeHtmlMobile(values.houseNumber || "")}">\n    <select class="pickup-destination">\n      <option value="WH3">WH3 เข้าคลัง</option>\n      <option value="TG">TG ส่งออก</option>\n      <option value="TGINT">TGINT ส่งออก</option>\n      <option value="BFS">BFS ส่งออก</option>\n    </select>\n    <div class="pickup-units" role="group" aria-label="จำนวนรับแยกหน่วย">${unitInputs}</div>\n    <small class="pickup-plan"></small>\n    <button class="remove-row" type="button" aria-label="ลบแถว">×</button>\n  `;
     list.appendChild(row);
     row.querySelector(".pickup-destination").value = values.destination || "WH3";
     row.querySelector(".remove-row").addEventListener("click", () => {
@@ -1395,6 +1422,12 @@ function syncPickupItemsText() {
     if (!target) return "";
     const rows = pickupRowsFromInputs();
     target.value = rows.map(row => `${row.houseNumber},${row.destination},${row.carton}`).join("\n");
+    rows.forEach(row => {
+        const job = findJob(row.houseNumber);
+        const plan = pickupPlannedUnits(job);
+        const hint = row.element?.querySelector(".pickup-plan");
+        if (hint) hint.textContent = plan ? `แผน ${pickupUnitLabel(plan)}` : job ? "ยังไม่มีแผนแยกหน่วย · กรอกตามที่รับจริง" : "";
+    });
     const endPlace = $("#driverEndPlace");
     if (endPlace) endPlace.value = computedEndPlaceFromRows(rows) || "คำนวณจากปลายทางของแต่ละ House";
     renderPickupCountMismatch(rows);
@@ -1405,11 +1438,10 @@ function syncPickupItemsText() {
 // reason, so the field appears as soon as a count differs.
 function pickupCountMismatches(rows = pickupRowsFromInputs()) {
     return rows.map(row => {
-        const job = findJob(row.houseNumber);
-        const planned = Number(job?.plannedPieceCount ?? job?.pieceCount);
-        const received = Number(row.carton);
-        if (!job || !(planned > 0) || String(row.carton).trim() === "" || !Number.isFinite(received)) return null;
-        return received === planned ? null : { houseNumber: row.houseNumber, planned, received };
+        const plan = pickupPlannedUnits(findJob(row.houseNumber));
+        if (!plan || !Object.keys(row.counts).length) return null;
+        const same = [ ...new Set([ ...Object.keys(plan), ...Object.keys(row.counts) ]) ].every(unit => (plan[unit] || 0) === (row.counts[unit] || 0));
+        return same ? null : { houseNumber: row.houseNumber, planned: plan, received: row.counts };
     }).filter(Boolean);
 }
 
@@ -1419,22 +1451,41 @@ function renderPickupCountMismatch(rows) {
     const list = pickupCountMismatches(rows);
     box.hidden = !list.length;
     const ul = $("#pickupCountMismatchList");
-    if (ul) ul.innerHTML = list.map(m => {
-        const diff = m.received - m.planned;
-        return `<li><b>${escapeHtmlMobile(m.houseNumber)}</b> แผน ${m.planned} · รับจริง ${m.received} <span class="${diff < 0 ? "short" : "over"}">(${diff > 0 ? "+" : ""}${diff})</span></li>`;
-    }).join("");
+    if (ul) ul.innerHTML = list.map(m => `<li><b>${escapeHtmlMobile(m.houseNumber)}</b> แผน ${escapeHtmlMobile(pickupUnitLabel(m.planned))} · รับจริง ${escapeHtmlMobile(pickupUnitLabel(m.received) || "0")}</li>`).join("");
 }
 
 function pickupRowsFromInputs() {
     return $$("#driverPickupItemRows .pickup-item-row").map(row => {
         const houseNumber = row.querySelector(".pickup-house").value.trim();
         const destination = row.querySelector(".pickup-destination").value;
-        const carton = row.querySelector(".pickup-carton").value.trim();
+        const counts = {};
+        row.querySelectorAll(".pickup-unit-count").forEach(input => {
+            const n = Number(input.value);
+            if (input.value.trim() !== "" && Number.isInteger(n) && n > 0) counts[input.dataset.unit] = n;
+        });
+        const carton = Object.values(counts).reduce((sum, n) => sum + n, 0);
         return houseNumber ? {
             houseNumber: houseNumber,
             destination: destination,
-            carton: carton
+            counts: counts,
+            carton: carton ? String(carton) : "",
+            element: row
         } : null;
+    }).filter(Boolean);
+}
+
+// Per-House unit counts for /api/pickup/complete, for the Houses of this
+// pickup. Boxes are sent as typed so the server can say which one is wrong.
+function pickupUnitCountsPayload() {
+    const houses = pickupHouseNumbers();
+    return $$("#driverPickupItemRows .pickup-item-row").map(row => {
+        const houseNumber = row.querySelector(".pickup-house").value.trim();
+        if (!houses.includes(houseNumber)) return null;
+        const counts = {};
+        row.querySelectorAll(".pickup-unit-count").forEach(input => {
+            if (input.value.trim() !== "") counts[input.dataset.unit] = input.value.trim();
+        });
+        return { houseNumber, counts };
     }).filter(Boolean);
 }
 
@@ -1512,18 +1563,16 @@ function applyDriverJob(houseNumber) {
     $("#driverVehiclePlate").value = job.vehiclePlate || "";
     $("#driverStartPlace").value = job.pickupLocation || job.startPlace || "";
     $("#driverPieceCount").value = job.pieceCount || "";
-    $("#driverPackageType").value = job.packageType || "Carton";
     $("#driverEndPlace").value = "";
     $("#driverStickerColor").value = job.stickerColor || "";
     $("#driverCustomerName").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     $("#driverStartPlace").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     $("#driverVehiclePlate").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     clearPickupItemRows();
-    const rows = selectedJobs.flatMap(item => Array.isArray(item.pickupItems) && item.pickupItems.length ? item.pickupItems : [ {
-        houseNumber: item.houseNumber,
-        destination: item.destination || item.routeType || "WH3",
-        carton: item.pieceCount || ""
-    } ]);
+    const rows = selectedJobs.map(item => {
+        const saved = Array.isArray(item.pickupItems) ? item.pickupItems.find(entry => entry.houseNumber === item.houseNumber) : null;
+        return { ...pickupRowValues(item), destination: saved?.destination || item.destination || item.routeType || "WH3" };
+    });
     rows.forEach(row => addPickupItemRow(row));
     if (isGroup) {
         $("#driverPieceCount").value = selectedJobs.reduce((sum, item) => sum + Number(item.pieceCount || 0), 0) || "";
@@ -2099,7 +2148,7 @@ function bindEvents() {
             checklist: checkedPickupItems(),
             pieceCount: $("#driverPieceCount").value,
             pickupItems: syncPickupItemsText(),
-            packageType: $("#driverPackageType").value,
+            pickupUnitCounts: pickupUnitCountsPayload(),
             inspectorName: $("#driverInspectorName").value.trim(),
             receiverName: $("#driverReceiverName").value.trim(),
             endPlace: computedEndPlace(),
