@@ -354,19 +354,19 @@ test('HR notifications require exact recipient regardless of claimed role', () =
 });
 
 const mobileSource = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
-const gpsFunction = mobileSource.slice(mobileSource.indexOf('function refreshGpsForAtt()'), mobileSource.indexOf('function handleAttPhotoFile('));
+const gpsFunction = mobileSource.slice(mobileSource.indexOf('function attendancePosition('), mobileSource.indexOf('function setupAttendanceGps(')) + mobileSource.slice(mobileSource.indexOf('function refreshGpsForAtt()'), mobileSource.indexOf('function handleAttPhotoFile('));
 const checkinFunction = mobileSource.slice(mobileSource.indexOf('async function submitAttCheckin()'), mobileSource.indexOf('async function submitSimulatedAttCheckin()'));
 const checkoutFunction = mobileSource.slice(mobileSource.indexOf('async function submitAttCheckout()'), mobileSource.indexOf('function showAttResult('));
 
 test('mobile waits for fresh GPS on both actions and never submits stale GPS after denial', async () => {
     for (const action of ['submitAttCheckin', 'submitAttCheckout']) {
         for (const success of [true, false]) {
-            const callbacks: { ok?: (position: unknown) => void; error?: () => void } = {};
+            const callbacks: { ok?: (position: unknown) => void; error?: (error: unknown) => void } = {};
             const calls: Record<string, unknown>[] = [];
             const state = { gpsLat: 99, gpsLon: 99, photoBase64: 'photo', currentRecord: {} };
             const context = vm.createContext({
                 attState: state,
-                navigator: { geolocation: { getCurrentPosition: (ok: (position: unknown) => void, error: () => void, options: Record<string, unknown>) => {
+                navigator: { geolocation: { getCurrentPosition: (ok: (position: unknown) => void, error: (error: unknown) => void, options: Record<string, unknown>) => {
                     callbacks.ok = ok; callbacks.error = error;
                     assert.equal(options.maximumAge, 0);
                     assert.equal(options.enableHighAccuracy, true);
@@ -385,7 +385,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
             assert.equal(calls.length, 0);
             assert.equal(state.gpsLat, null);
             if (success) callbacks.ok?.({ coords: { latitude: 13.7, longitude: 100.5 } });
-            else callbacks.error?.();
+            else callbacks.error?.({ code: 1 });
             await pending;
             assert.equal(calls.length, success ? 1 : 0);
             if (success) {
