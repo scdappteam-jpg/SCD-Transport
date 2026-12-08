@@ -14100,7 +14100,8 @@ function _renderDockHtml() {
             return '<div class="dock-q"><div class="dock-q-n">' + (q.queueNumber || q.position) + '</div>' +
               '<div class="dock-q-t"><b>' + safeHtml(q.houseNumber) + ' · ' + safeHtml(q.customerName || "-") + '</b>' +
               '<span>' + safeHtml(q.vehiclePlate || "ไม่ระบุทะเบียน") + (q.driverName ? " · " + safeHtml(q.driverName) : "") +
-              (q.suggestedBayId ? " · แนะนำ " + safeHtml(q.suggestedBayId) : "") + '</span></div>' +
+              (q.suggestedBayId ? " · แนะนำ " + safeHtml(q.suggestedBayId) : "") + '</span>' +
+              ((q.notReadyReasons || []).length ? '<small class="dock-q-why">เรียกเข้าท่าไม่ได้: ' + q.notReadyReasons.map(safeHtml).join(" · ") + '</small>' : "") + '</div>' +
               '<button type="button" class="dock-btn" onclick="dockAssign(\'' + safeHtml(q.houseNumber) + '\')">จัดช่อง</button>' +
               (['Admin','WH3_TeamLeader'].includes(currentWebUser()?.role)?'<button type="button" class="dock-btn ghost" data-house="'+safeHtml(q.houseNumber)+'" onclick="dockPauseAuto(this.dataset.house,'+!q.autoDispatchPaused+')">'+(q.autoDispatchPaused?'คืนเข้าคิวอัตโนมัติ':'พักคิว')+'</button>':'') +
               (q.emergency ? '<span class="dock-emergency-tag" title="' + safeHtml(q.emergencyReason || "") + '">ฉุกเฉิน</span>' : (['Admin','Team_Transport','WH3_TeamLeader'].includes(currentWebUser()?.role) ? '<button type="button" class="dock-btn danger" data-house="' + safeHtml(q.houseNumber) + '" onclick="dockEmergency(this.dataset.house)">แทรกคิวฉุกเฉิน</button>' : '')) +
