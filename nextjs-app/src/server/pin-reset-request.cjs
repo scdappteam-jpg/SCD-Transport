@@ -36,4 +36,17 @@ function closeFor(db, userId, actorId, at) {
     }
 }
 
-module.exports = { request, closeFor, ANSWER };
+// Admin list of open requests, newest first, with the person's current name.
+function listOpen(db, actor) {
+    if (!actor || actor.role !== 'Admin') throw Object.assign(new Error('เฉพาะ Admin เท่านั้น'), { statusCode: 403, code: 'FORBIDDEN' });
+    const users = new Map((db.users || []).map(user => [user.id, user]));
+    return (db.pinResetRequests || [])
+        .filter(item => item.status === 'Pending')
+        .map(item => {
+            const user = users.get(item.userId) || {};
+            return { id: item.id, userId: item.userId, code: user.code || item.code || '', name: user.name || '', department: user.department || '', requestedAt: item.requestedAt, repeatCount: item.repeatCount || 0, inactive: user.status === 'Inactive' };
+        })
+        .sort((a, b) => String(b.requestedAt).localeCompare(String(a.requestedAt)));
+}
+
+module.exports = { request, closeFor, listOpen, ANSWER };
