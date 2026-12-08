@@ -58,3 +58,13 @@ test('the TH/EN switch does not cut the WH3 screen text at " / "', () => {
     assert.match(src, /class: 'ww-l', 'data-no-i18n'/, 'step labels opt out');
     assert.doesNotMatch(src, /<summary>/, 'folded headings opt out');
 });
+
+test('Thai-only phone labels with " / " are kept whole by the TH/EN switch', () => {
+    const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
+    // Not "English / ไทย" pairs: the switch would keep only one half ("F / Master ตรงสินค้า", "เลือกโซน").
+    for (const text of ['House / F / Master ตรงสินค้า', 'สแกนรายกล่อง / พาเลท', 'บาร์โค้ดกล่อง / พาเลท', '3. WD / สินค้าพิเศษ Checklist', 'เลือกโซน / ดูความจุ', 'ทะเบียนรถ / คนขับ / รุ่นรถ / ชนิดรถ', 'รูปถ่าย Pallet / Tray / Lot', 'เช็คอิน / เช็คเอาต์', 'เปิด GPS / ตรวจสิทธิ์ตำแหน่ง']) {
+        const lines = html.split('\n').filter(line => line.includes(text));
+        assert.ok(lines.length, text);
+        for (const line of lines) assert.match(line, /data-no-i18n/, text);
+    }
+});

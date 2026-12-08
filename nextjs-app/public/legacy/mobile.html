@@ -336,7 +336,7 @@
         <section class="inbound-step operation-section" id="mInspectCard" data-operation-section="inbound-scan">
           <h3>ตรวจสภาพและเลขอ้างอิง</h3>
           <p class="step-note">ใช้ House จากช่องสแกนด้านบน ติ๊กให้ครบทุกข้อแล้วบันทึก</p>
-          <label><input class="m-inspect-check" type="checkbox" value="references"> House / F / Master ตรงสินค้า</label>
+          <label data-no-i18n><input class="m-inspect-check" type="checkbox" value="references"> House / F / Master ตรงสินค้า</label>
           <label><input class="m-inspect-check" type="checkbox" value="invoice"> Invoice ตรงงาน</label>
           <label><input class="m-inspect-check" type="checkbox" value="packing"> หีบห่อและประเภทสินค้าถูกต้อง</label>
           <label><input class="m-inspect-check" type="checkbox" value="condition"> ตรวจสภาพแล้ว ไม่มีข้อผิดปกติที่ยังไม่ตัดสินใจ</label>
@@ -345,11 +345,11 @@
         </section>
 
         <section class="inbound-step operation-section" id="mPieceCard" data-operation-section="inbound-scan">
-          <h3>สแกนรายกล่อง / พาเลท</h3>
+          <h3 data-no-i18n>สแกนรายกล่อง / พาเลท</h3>
           <div id="mPieces" class="m-pieces"><p class="step-note">สแกน House ด้านบนก่อน แล้วกดโหลดยอดสแกน</p></div>
           <label for="mPieceUnit">หน่วย</label>
           <select id="mPieceUnit"><option value="CTN">CTN</option></select>
-          <label for="mPieceCode">บาร์โค้ดกล่อง / พาเลท</label>
+          <label data-no-i18n for="mPieceCode">บาร์โค้ดกล่อง / พาเลท</label>
           <input id="mPieceCode" autocomplete="off" inputmode="text" placeholder="ยิงบาร์โค้ดแล้วกด Enter">
           <div class="button-row two">
             <button id="mPieceCameraBtn" type="button" class="soft">สแกนด้วยกล้อง</button>
@@ -390,7 +390,7 @@
         </section>
 
         <section class="inbound-step operation-section" id="wdInboundCard" data-operation-section="inbound-scan">
-          <h3>3. WD / สินค้าพิเศษ Checklist</h3>
+          <h3 data-no-i18n>3. WD / สินค้าพิเศษ Checklist</h3>
           <p class="step-note" style="color:#d97706;font-weight:600">⚠ กรอก Scan สินค้า WD/พิเศษ — ต้องตรวจครบก่อนรับเข้าคลัง</p>
           <label><input class="inbound-wd-check" type="checkbox" value="house_tag"> House Tag ตรงกับเอกสาร / House Tag matched</label>
           <label><input class="inbound-wd-check" type="checkbox" value="sticker"> Sticker สีตรงตามประเภทสินค้า / Sticker color matched</label>
@@ -410,7 +410,7 @@
           <input id="dimensionText" autocomplete="off" placeholder="เช่น 120 x 120 x 80 cm">
         <label>Location ID</label>
         <input id="scanLocation" inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด Location หรือกด เลือกโซน">
-        <button id="putawayFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
+        <button data-no-i18n id="putawayFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
           <label style="font-size:12px;font-weight:600">จำนวนพาเลท
             <input id="inboundPallets" type="number" min="0" value="0" inputmode="numeric" style="margin-top:4px;width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:15px">
@@ -427,7 +427,7 @@
           <p class="step-note">สแกน House ด้านบนก่อน ถ้าระบบพบข้อมูลแล้ว กรอกหรือยิง Location ใหม่แล้วกดย้ายได้เลย</p>
           <label>Location ใหม่ / New Location</label>
           <input id="moveLocationId" inputmode="text" autocomplete="off" placeholder="เช่น B-02">
-          <button id="moveFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
+          <button data-no-i18n id="moveFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
           <label for="moveCartonCode">ยิงบาร์โค้ดกล่องที่ย้าย (อย่างน้อย 1 กล่อง)</label>
           <input id="moveCartonCode" autocomplete="off" inputmode="text" placeholder="ยิงบาร์โค้ดกล่องแล้วกด Enter">
           <div class="button-row two">
@@ -504,7 +504,7 @@
             <option value="TGINT">TG Inter (TG International Terminal)</option>
             <option value="BFS">BFS (Bangkok Flight Services)</option>
           </select>
-          <label>ทะเบียนรถ / คนขับ / รุ่นรถ / ชนิดรถ</label>
+          <label data-no-i18n>ทะเบียนรถ / คนขับ / รุ่นรถ / ชนิดรถ</label>
           <input id="aotVehiclePlate" autocomplete="off" placeholder="ทะเบียนรถ">
           <input id="aotDriverName" autocomplete="off" placeholder="ชื่อคนขับ">
           <input id="aotVehicleModel" autocomplete="off" placeholder="รุ่นรถ">
@@ -571,7 +571,7 @@
           <p class="step-note">จัดทำ Loading Detail <strong>2 ใบ</strong> · ถ่ายรูป Pallet/Tray/Lot ก่อนอัปโหลด</p>
           <label>Tray / Pallet / Lot Number</label>
           <input id="trayNumber" autocomplete="off" placeholder="เลข ULD หรือ Pallet (ต้องกรอก)" required>
-          <label>รูปถ่าย Pallet / Tray / Lot (ใช้ยืนยัน Confirm)</label>
+          <label data-no-i18n>รูปถ่าย Pallet / Tray / Lot (ใช้ยืนยัน Confirm)</label>
           <input id="palletPhoto" type="file" accept="image/*" capture="environment" multiple="multiple">
           <label>Loading Detail ใบที่ 1 (สำเนาเก็บ)</label>
           <input id="loadingImage" type="file" accept="image/*,application/pdf" capture="environment">
@@ -701,7 +701,7 @@
           <div class="bubble">ถ่ายรูปเพื่อยืนยันตัวตน ระบบบันทึก GPS + เวลาอัตโนมัติ</div>
         </div>
         <div class="guided-module-head">
-          <h2>เช็คอิน / เช็คเอาต์</h2>
+          <h2 data-no-i18n>เช็คอิน / เช็คเอาต์</h2>
           <div id="attStatusBadge" class="att-status-badge att-status-out">ยังไม่ได้เช็คอิน</div>
         </div>
 
@@ -758,7 +758,7 @@
           <strong>กำลังตรวจพื้นที่เช็กอิน</strong>
           <span>กรุณาอนุญาต GPS เพื่อตรวจระยะห่างจากจุดลงเวลา</span>
         </div>
-        <button id="attOpenGpsBtn" type="button" class="att-open-gps-btn" hidden>เปิด GPS / ตรวจสิทธิ์ตำแหน่ง</button>
+        <button data-no-i18n id="attOpenGpsBtn" type="button" class="att-open-gps-btn" hidden>เปิด GPS / ตรวจสิทธิ์ตำแหน่ง</button>
         <div id="attTrackingStatus" class="att-tracking-status" hidden>
           <span class="att-tracking-pulse" aria-hidden="true"></span>
           <div><strong>กำลังแชร์ตำแหน่งกับ SCD</strong><small id="attTrackingDetail">อัปเดตทุก 5 นาที หรือเมื่อเคลื่อนที่ 50 เมตร</small></div>
