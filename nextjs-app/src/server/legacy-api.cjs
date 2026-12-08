@@ -76,6 +76,7 @@ const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
+const pinResetRequest = require("./pin-reset-request.cjs");
 const staffAccess = require("./staff-access.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -4147,6 +4148,22 @@ async function handleApi(req, res, pathname) {
             return sendJson(res,200,{ok:true,token,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
         }catch(error){if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
+    if (req.method === "POST" && pathname === "/api/auth/device/forgot-pin") {
+        // No session here: the answer never says whether the code exists.
+        const payload = await parseBody(req);
+        const user = attendanceDeviceAuth.findUser(db, payload.login);
+        const at = nowIso();
+        const result = pinResetRequest.request(db, { user, at });
+        if (result.created || result.renotify) {
+            const label = `${user.code || ""} ${user.name || ""}`.trim();
+            for (const admin of (db.users || []).filter(item => item.role === "Admin" && item.status !== "Inactive" && item.id !== user.id)) {
+                createHrNotification(db, { recipientUserId: admin.id, title: "มีคำขอรีเซ็ตรหัส PIN", body: `${label} กดลืมรหัส กรุณารีเซ็ต PIN ที่หน้าบุคลากร แล้วแจ้งรหัสชั่วคราวให้เจ้าตัว`, request: result.request, kind: "pin-reset" });
+            }
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+        }
+        return sendJson(res, 200, { ok: true, message: result.message });
+    }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
     // Public: tile provider for the maps, loaded by a <script> tag before sign-in.
     if (req.method === "GET" && pathname === "/api/map-config.js") {
@@ -4194,6 +4211,7 @@ async function handleApi(req, res, pathname) {
             // Accounts signed in through Supabase Auth must get the same temporary PIN there, or login would still use the old one.
             await updateSupabaseAuthPassword(target, pin);
             const result = adminPinReset.apply(db, { actor, target, pin, reason: payload.reason, at: nowIso() });
+            pinResetRequest.closeFor(db, target.id, actor.id, nowIso());
             writeDb(db);
             if (sharedStateEnabled()) {
                 dbCache = db;

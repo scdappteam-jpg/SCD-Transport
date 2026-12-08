@@ -6,3 +6,4 @@
 .pinWrap{position:relative;display:block}.pinWrap input{width:100%;box-sizing:border-box;padding-right:56px}
 .form .pinEye{position:absolute;right:6px;top:50%;transform:translateY(-50%);min-height:0;width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:10px;color:#52657e;background:transparent}
 .form .pinEye:hover,.form .pinEye[aria-pressed="true"]{color:#0b4ea2;background:#eef4fb}
+.form .forgot{min-height:44px;color:#0b4ea2;background:#fff;border:1px solid #cbd8e8;font-weight:700}

@@ -156,7 +156,10 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched
     const pinOk = typeof pinMatched === 'boolean' ? pinMatched : Boolean(user.pinHash && pinMatches(pin, user.pinHash));
     if (!user.pinHash || !pinOk) {
         recordAttempt(db, user.id, 'Failed', 'PinMismatch', at);
-        fail('ข้อมูลยืนยันไม่ถูกต้อง', 401, 'AUTH_FAILED');
+        // Still on the PIN Admin gave out: say it is the first-time PIN that is
+        // wrong. Own PIN already set: point to it and to the forgot-PIN button.
+        if (user.mustChangePin === true) fail('คุณกรอกรหัสครั้งแรกผิด กรุณาใส่รหัสครั้งแรกที่ได้รับจากแอดมิน', 401, 'INITIAL_PIN_WRONG');
+        fail('กรุณาใส่รหัสที่คุณตั้งไว้ ถ้าลืมรหัส ให้กด "ลืมรหัส" เพื่อขอรีเซ็ตรหัสจากแอดมิน', 401, 'PIN_WRONG');
     }
     const hash = deviceHash(deviceToken), bindings = activeBindings(db);
     let binding = bindings.find(item => item.userId === user.id && item.deviceHash === hash);
