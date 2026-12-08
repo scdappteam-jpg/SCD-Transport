@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { STEPS, stepFor, blocker, ROLES } = require('../public/legacy/wh-receive-wizard.js');
+
+const arrived = { houseNumber: 'H1', arrivedWh3At: '2026-12-08T01:00:00Z', releaseDocumentReceivedAt: '2026-12-08T01:10:00Z' };
+const opened = { ...arrived, inboundDocStatus: 'Found', inboundDocumentCheckedAt: '2026-12-08T01:20:00Z', inboundOpenedAt: '2026-12-08T01:30:00Z' };
+const inspected = { ...opened, inboundInspection: { checkedAt: '2026-12-08T01:40:00Z' } };
+
+test('WH3 receiving walks the same order the server enforces', () => {
+    assert.deepEqual(STEPS.map((s: { key: string }) => s.key), ['scan', 'docs', 'open', 'inspect', 'count', 'qa', 'putaway', 'close', 'done']);
+    assert.equal(stepFor({}), 'scan');
+    assert.equal(stepFor({ job: arrived }), 'docs');
+    assert.equal(stepFor({ job: { ...arrived, inboundDocStatus: 'Missing', inboundDocumentCheckedAt: '2026-12-08T01:20:00Z' } }), 'open');
+    assert.equal(stepFor({ job: opened }), 'inspect');
+    assert.equal(stepFor({ job: inspected }), 'count');
+    assert.equal(stepFor({ job: inspected, receiptComplete: true }), 'qa');
+    assert.equal(stepFor({ job: inspected, receiptComplete: true, qaApproved: true }), 'putaway');
+    assert.equal(stepFor({ job: { ...inspected, warehouseLocation: 'A-01' }, receiptComplete: true, qaApproved: true }), 'close');
+    assert.equal(stepFor({ job: { ...inspected, locationId: 'A-01', inboundClosedAt: '2026-12-08T03:00:00Z' } }), 'done');
+});
+
+test('documents saved again after opening send the House back to "open"', () => {
+    assert.equal(stepFor({ job: { ...inspected, inboundDocumentCheckedAt: '2026-12-08T02:00:00Z' }, receiptComplete: true }), 'open');
+});
+
+test('blockers explain why a step cannot run yet; a hold stops only moving and closing', () => {
+    assert.match(blocker({ houseNumber: 'H1' }, 'docs'), /ถึง WH3/);
+    assert.match(blocker({ ...arrived, releaseDocumentReceivedAt: '' }, 'docs'), /ใบตรวจปล่อย/);
+    assert.equal(blocker({ ...arrived, releaseDocumentReceivedAt: '', shipmentSource: 'CustomerDirect' }, 'docs'), '');
+    const held = { ...inspected, inboundHold: { state: 'Open', reason: 'ยอดเกิน' } };
+    assert.equal(blocker(held, 'count'), '');
+    assert.match(blocker(held, 'putaway'), /ยอดเกิน/);
+    assert.match(blocker(held, 'close'), /ยอดเกิน/);
+    assert.match(blocker({ ...arrived, csRejected: true }, 'docs'), /CS/);
+});
+
+test('the WH3 screen is wired into the phone page for warehouse roles and presses the existing buttons', () => {
+    const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
+    const src = readFileSync(new URL('../public/legacy/wh-receive-wizard.js', import.meta.url), 'utf8');
+    assert.ok(html.indexOf('wh-receive-wizard.js?v=') > html.indexOf('mobile-quality.js?v='), 'loads after mobile.js and mobile-quality.js');
+    assert.deepEqual(ROLES, ['WH_Staff', 'WH3_TeamLeader']);
+    for (const id of ['confirmInboundHouseBtn', 'docCheckBtn', 'openInboundBtn', 'mInspectBtn', 'inboundReceiptPanel', 'mqFindBtn', 'twinScanBtn', 'closeInboundBtn'])
+        assert.match(src, new RegExp(`'${id}'`), id);
+    assert.match(src, /\/api\/warehouse\/quality\?query=/, 'reads tag / QA state');
+    assert.match(src, /scdWhWizardOff/, 'old full menu stays reachable');
+    assert.match(src, /\$\('trackType'\)\.value = j\.trackType/, 'put-away keeps the House Track type');
+});
