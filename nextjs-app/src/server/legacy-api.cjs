@@ -50,6 +50,7 @@ const sharedStateMemory = require("./shared-state-memory.cjs");
 const authTestMode = require("./auth-test-mode.cjs");
 const csDispatch = require("./cs-dispatch.cjs");
 const pickupFlow = require("./pickup-flow.cjs");
+const pickupUnitCounts = require("./pickup-unit-counts.cjs");
 const pickupCountCheck = require("./pickup-count-check.cjs");
 const splitLegs = require("./split-legs.cjs");
 const srsAlerts = require("./srs-alerts.cjs");
@@ -6650,8 +6651,14 @@ async function handleApi(req, res, pathname) {
         if (jobs.some(item => !item.checkInAt)) return sendJson(res, 409, {
             error: "ต้องเช็กอินถึงจุดรับก่อนยืนยันรับสินค้า"
         });
-        let countCheck;
-        try { countCheck = pickupCountCheck.check(jobs, normalizePickupItems(payload.pickupItems || ""), payload.countMismatchReason); }
+        let countCheck, unitCounts = null;
+        try {
+            // New phones send counts per House per unit (pallet / carton / bundle);
+            // older ones send one number per House.
+            unitCounts = pickupUnitCounts.normalize(payload.pickupUnitCounts, [...new Set(jobs.map(item => item.houseNumber))]);
+            countCheck = unitCounts ? pickupUnitCounts.check(jobs, unitCounts, payload.countMismatchReason)
+                : pickupCountCheck.check(jobs, normalizePickupItems(payload.pickupItems || ""), payload.countMismatchReason);
+        }
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (!Array.isArray(payload.productImages) || !payload.productImages.length) {
             return sendJson(res, 422, {
@@ -6731,7 +6738,7 @@ async function handleApi(req, res, pathname) {
                 pickupCountMismatch: (() => { const m = countCheck.mismatches.find(x => x.houseNumber === item.houseNumber); return m ? { planned: m.planned, received: m.received, diff: m.diff, reason: countCheck.reason, reportedAt: completedAt } : null; })(),
                 pickupCompletionFingerprint: flow.fingerprint,
                 pickupItems: ownRows.length ? ownRows : normalizePickupItems(item.pickupItems || ""),
-                packageType: payload.packageType || item.packageType,
+                packageType: unitCounts ? item.packageType : (payload.packageType || item.packageType),
                 inspectorName: payload.inspectorName || item.inspectorName,
                 receiverName: payload.receiverName || item.receiverName,
                 endPlace: "WH3",
@@ -6746,6 +6753,7 @@ async function handleApi(req, res, pathname) {
                 returningWh3At: completedAt,
                 updatedAt: nowIso()
             });
+            if (unitCounts) pickupUnitCounts.apply(item, unitCounts.get(item.houseNumber), completedAt);
         }
         try { await srsAlerts.leftFactory(db, createAlert, jobs, payload, completedAt); } catch (error) { console.warn("EI step 1 alert failed", error.message); }
         splitLegs.syncTouched(jobs);
