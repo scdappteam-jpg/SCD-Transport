@@ -68,6 +68,7 @@ const importSchedule = require("./import-schedule.cjs");
 const pairScan = require("./pair-scan.cjs");
 const billingMatch = require("./billing-match.cjs");
 const customsReturn = require("./customs-return.cjs");
+const adminCancel = require("./admin-cancel.cjs");
 const shippingDocStatus = require("./shipping-doc-status.cjs");
 const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
@@ -7979,6 +7980,16 @@ async function handleApi(req, res, pathname) {
             bill: bill,
             dashboard: buildDashboard(db)
         });
+    }
+    if (req.method === "POST" && pathname === "/api/admin/cancel-job") {
+        const payload = await parseBody(req);
+        const actor = sessionUser(db, req);
+        let result;
+        try { result = adminCancel.cancel(db, actor, payload, nowIso()); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        logActivity(db, { houseNumber: result.job.houseNumber, userId: actor.id, activityType: "JobCancelledByAdmin", note: `${result.previousStatus} → Cancelled · ${result.job.cancelReason}` });
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, job: normalizeJob(result.job) });
     }
     if (req.method === "POST" && pathname === "/api/jobs/customs-cancel") {
         const payload = await parseBody(req);
