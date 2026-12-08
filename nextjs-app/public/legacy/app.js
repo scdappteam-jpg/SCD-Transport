@@ -825,6 +825,10 @@ async function api(path, payload, method) {
         if (m !== "GET" && m !== "HEAD") {
             const requestPayload = payload && typeof payload === "object" && !Array.isArray(payload) && !payload.userId ? { ...payload, userId: currentWebUser()?.id || "" } : payload;
             opts.body = JSON.stringify(requestPayload);
+            // runAction() reloads /api/bootstrap after every save, so the full
+            // dashboard a save would otherwise return (every job, ~11 MB) is
+            // never read.  Ask for the short response, as Mobile already does.
+            opts.headers["X-SCD-Mobile-Compact"] = "1";
         }
         const res = await fetch(apiUrl(path), opts);
         return await parseApiResponse(res, path);

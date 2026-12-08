@@ -41,7 +41,7 @@ function harness() {
         sendImportAlerts: async () => {},
         sendConsolPlanAlerts: async () => {},
         createAlert: async () => { effects.alerts++; },
-        buildDashboard: () => ({}),
+        buildDashboard: () => ({}), mutationDashboard: () => ({}),
         writeDb: () => { effects.writes++; },
         nowIso: () => at,
     });
