@@ -69,6 +69,7 @@ const pairScan = require("./pair-scan.cjs");
 const billingMatch = require("./billing-match.cjs");
 const customsReturn = require("./customs-return.cjs");
 const adminCancel = require("./admin-cancel.cjs");
+const closeDeparted = require("./close-departed.cjs");
 const shippingDocStatus = require("./shipping-doc-status.cjs");
 const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
@@ -7980,6 +7981,18 @@ async function handleApi(req, res, pathname) {
             bill: bill,
             dashboard: buildDashboard(db)
         });
+    }
+    if (req.method === "POST" && pathname === "/api/admin/close-departed-jobs") {
+        const payload = await parseBody(req);
+        const actor = sessionUser(db, req);
+        let result;
+        try { result = closeDeparted.close(db, actor, payload, nowIso()); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        if (!result.dryRun && result.count) {
+            logActivity(db, { userId: actor.id, activityType: "DepartedJobsClosed", note: `${result.count} ใบงาน เลยเวลาบินแล้ว ส่งออกนอกระบบ · ${JSON.stringify(result.byStatus)}` });
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, ...result });
     }
     if (req.method === "POST" && pathname === "/api/admin/cancel-job") {
         const payload = await parseBody(req);
