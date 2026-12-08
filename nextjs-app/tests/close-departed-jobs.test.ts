@@ -27,7 +27,8 @@ test('flight risk: Breached until the flight leaves, then FlightDeparted (no ale
     assert.equal(risk.derive({ ...left, status: 'XRayPassed' }, nowMs).flightRiskStatus, 'TerminalReached');
 });
 
-const db = () => ({
+type Job = Record<string, unknown> & { houseNumber: string; status: string };
+const db = (): { jobs: Job[]; alerts: { houseNumber: string }[] } => ({
     jobs: [
         { houseNumber: 'OLD-1', status: 'Pending', flightTime: hours(-30) },
         { houseNumber: 'OLD-2', status: 'CSApproved', cargoCutoffAt: hours(-5) },
@@ -51,13 +52,13 @@ test('close-departed: closes as Completed with a reason, keeps everything else',
     const d = db();
     const r = closeDeparted.close(d, admin, { confirmCount: 2 }, NOW);
     assert.equal(r.count, 2);
-    const by = Object.fromEntries(d.jobs.map((j: { houseNumber: string; status: string }) => [j.houseNumber, j]));
+    const by: Record<string, Job> = Object.fromEntries(d.jobs.map(j => [j.houseNumber, j]));
     assert.equal(by['OLD-1'].status, 'Completed');
     assert.equal(by['OLD-1'].closedFromStatus, 'Pending');
     assert.equal(by['OLD-1'].completedReason, 'เลยเวลาบินแล้ว ส่งออกนอกระบบ');
     assert.equal(by['OLD-2'].status, 'Completed');
     for (const h of ['OLD-DRIVER', 'OLD-DOCK', 'FUTURE', 'NO-TIME']) assert.notEqual(by[h].status, 'Completed', h);
-    assert.deepEqual(d.alerts.map((a: { houseNumber: string }) => a.houseNumber), ['FUTURE']);
+    assert.deepEqual(d.alerts.map(a => a.houseNumber), ['FUTURE']);
 });
 
 test('close-departed: Admin only, and refuses a stale count', () => {
