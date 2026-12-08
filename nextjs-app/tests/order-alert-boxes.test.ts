@@ -27,6 +27,7 @@ test('flight-soon box shows six Houses (earliest flight first) and a count, not 
     assert.match(html, /เครื่องออกภายใน 4 ชั่วโมง · 65 งาน/);
     assert.match(html, /state\.orderFilter='flightSoon'/, '"see all" opens the same jobs the box counts');
     assert.equal(ORDER_ALERTS.flightSoon.match({ status: 'XRayPassed', flightTime: new Date(now + 3600000).toISOString() }, now), false);
+    assert.equal(ORDER_ALERTS.flightSoon.match({ status: 'Cancelled', flightTime: new Date(now + 3600000).toISOString() }, now), false, 'a cancelled job never counts');
 });
 
 test('when its filter is on, the box offers the way back to all jobs', () => {

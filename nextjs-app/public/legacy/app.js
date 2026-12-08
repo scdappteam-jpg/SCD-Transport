@@ -7713,7 +7713,7 @@ function orderMatchesFilter(job, filter = state.orderFilter) {
 
 // The alert boxes above the job list. Each one has its own filter, so "ดูทั้งหมด"
 // shows exactly the jobs the box counts (before, all three opened "เกินกำหนด").
-const ORDER_ALERT_DONE = [ "XRayPassed", "ReadyForBilling", "BillingReviewed", "InvoiceDrafted", "InvoiceSent", "Billed" ];
+const ORDER_ALERT_DONE = [ "XRayPassed", "ReadyForBilling", "BillingReviewed", "InvoiceDrafted", "InvoiceSent", "Billed", "Cancelled", "Closed" ];
 const ORDER_ALERTS = {
     reXray: { tone: "danger", title: "ต้อง X-Ray ใหม่", hint: "นำสินค้ากลับไปสแกน X-Ray อีกครั้งก่อนส่งขึ้นเครื่อง",
         match: job => Boolean(job.requiresRescan || job.status === "ReXRayRequired" || job.status === "XRayHold") },
