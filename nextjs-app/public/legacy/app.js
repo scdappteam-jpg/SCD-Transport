@@ -14104,7 +14104,9 @@ function _renderDockHtml() {
             return '<div class="dock-q"><div class="dock-q-n">' + (q.queueNumber || q.position) + '</div>' +
               '<div class="dock-q-t"><b>' + safeHtml(q.houseNumber) + ' · ' + safeHtml(q.customerName || "-") + '</b>' +
               '<span>' + safeHtml(q.vehiclePlate || "ไม่ระบุทะเบียน") + (q.driverName ? " · " + safeHtml(q.driverName) : "") +
-              (q.suggestedBayId ? " · แนะนำ " + safeHtml(q.suggestedBayId) : "") + '</span></div>' +
+              (q.suggestedBayId ? " · แนะนำ " + safeHtml(q.suggestedBayId) : "") + '</span>' +
+              ((q.notReadyReasons || []).length ? '<small class="dock-q-why">เรียกเข้าท่าไม่ได้: ' + q.notReadyReasons.map(safeHtml).join(" · ") + '</small>' : "") + '</div>' +
+              ((q.notReadyReasons || []).includes("ยังไม่มีทะเบียนรถ") && ['Admin','WH3_TeamLeader','Team_Transport'].includes(currentWebUser()?.role) ? '<button type="button" class="dock-btn ghost" data-house="' + safeHtml(q.houseNumber) + '" onclick="dockSetPlate(this.dataset.house)">ใส่ทะเบียน</button>' : "") +
               '<button type="button" class="dock-btn" onclick="dockAssign(\'' + safeHtml(q.houseNumber) + '\')">จัดช่อง</button>' +
               (['Admin','WH3_TeamLeader'].includes(currentWebUser()?.role)?'<button type="button" class="dock-btn ghost" data-house="'+safeHtml(q.houseNumber)+'" onclick="dockPauseAuto(this.dataset.house,'+!q.autoDispatchPaused+')">'+(q.autoDispatchPaused?'คืนเข้าคิวอัตโนมัติ':'พักคิว')+'</button>':'') +
               (q.emergency ? '<span class="dock-emergency-tag" title="' + safeHtml(q.emergencyReason || "") + '">ฉุกเฉิน</span>' : (['Admin','Team_Transport','WH3_TeamLeader'].includes(currentWebUser()?.role) ? '<button type="button" class="dock-btn danger" data-house="' + safeHtml(q.houseNumber) + '" onclick="dockEmergency(this.dataset.house)">แทรกคิวฉุกเฉิน</button>' : '')) +
@@ -14246,6 +14248,18 @@ async function dockAddQueue() {
         _renderDockHtml();
         toast("เพิ่มรถเข้าคิวแล้ว");
     } catch (e) { toast(e.message || "เพิ่มคิวไม่สำเร็จ"); }
+}
+
+// A queued round without a plate cannot be called to a bay: type the plate here.
+async function dockSetPlate(house) {
+    var plate = await scdPrompt({ title: "ใส่ทะเบียนรถ · " + house, note: "ระบบต้องมีทะเบียนรถจึงเรียกเข้าท่าได้ ใส่แล้วถ้าเงื่อนไขอื่นครบ ระบบจะเรียกเข้าท่าว่างทันที", label: "ทะเบียนรถ", placeholder: "เช่น 70-3472" });
+    if (plate === null) return;
+    try {
+        _dockData = await api("/api/dock/set-plate", { houseNumber: house, vehiclePlate: String(plate).trim() });
+        state.dockSummary = _dockData.summary;
+        _renderDockHtml();
+        toast("ใส่ทะเบียน " + _dockData.vehiclePlate + " แล้ว");
+    } catch (e) { toast(e.message || "ใส่ทะเบียนไม่สำเร็จ"); }
 }
 
 async function dockAssign(house) {

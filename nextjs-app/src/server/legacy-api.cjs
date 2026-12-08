@@ -94,6 +94,8 @@ const freeSlots = require("./free-slots.cjs");
 const meetingDriver = require("./meeting-driver-policy.cjs");
 const warehouseQuality = require("./warehouse-quality.cjs");
 const dockPlanning = require("./dock-planning.cjs");
+const dockReadiness = require("./dock-readiness.cjs");
+const dockSetPlate = require("./dock-set-plate.cjs");
 const dockAutoDispatch = require('./dock-auto-dispatch.cjs');
 const dockDisplay = require('./dock-display.cjs');
 const dockVehicleGroup = require('./dock-vehicle-group.cjs');
@@ -521,7 +523,11 @@ function dockFindBay(db, bayId) {
 /* เสนอช่องเทียบที่เหมาะที่สุด: ว่างอยู่ + โซนใกล้ช่องเก็บปลายทาง */
 function dockSuggestBay(db, job) {
     if (meetingPolicy.active(db,[job])) return dockPlanning.suggest(db,job,dockVehicleGroup.entryForHouse(db.dock?.queue,job?.houseNumber));
-    const bays = dockBayList(db).filter(bay => bay.status === "Available" && !bay.houseNumber);
+    // Only bays that take this kind of truck (inbound D6–D8, outbound D1–D5);
+    // suggesting D1 to an inbound truck made the manual call fail.
+    const entry = dockVehicleGroup.entryForHouse(db.dock?.queue, job?.houseNumber) || {};
+    const type = dockPlanning.kind(job, entry);
+    const bays = dockBayList(db).filter(bay => bay.status === "Available" && !bay.houseNumber && !dockLayout.isRetired(bay) && dockLayout.accepts(bay, type));
     if (!bays.length) return null;
     const target = String(job && (job.locationId || job.plannedLocationId) || "").trim().toUpperCase();
     const zone = target ? target.charAt(0) : "";
@@ -555,7 +561,9 @@ function dockBoard(db) {
             customerName: job ? job.customerName : item.customerName || "",
             pieceCount: job ? job.pieceCount : item.pieceCount || "",
             packageCounts: shippingPresentation.packageCounts(dockVehicleGroup.forHouses(db,dockVehicleGroup.houses(item))),
-            suggestedBayId: (dockSuggestBay(db, job) || {}).id || ""
+            suggestedBayId: (dockSuggestBay(db, job) || {}).id || "",
+            // Why this entry cannot be called to a bay yet (empty = ready).
+            notReadyReasons: item.queueType === "Outbound" ? [] : dockReadiness.blockers(db, item)
         };
     });
     const waitMinutes = queue.map(item => {
@@ -5624,6 +5632,17 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "GET" && pathname === "/api/dock/board") {
         return sendJson(res, 200, { ok: true, ...dockBoard(db) });
+    }
+    if (req.method === "POST" && pathname === "/api/dock/set-plate") {
+        const payload = await parseBody(req);
+        try {
+            dockNormalizeQueue(db);
+            const actor = sessionUser(db, req), at = nowIso();
+            const result = dockSetPlate.setPlate(db, { actor, houseNumber: payload.houseNumber, vehiclePlate: payload.vehiclePlate, at });
+            for (const houseNumber of result.houses) logActivity(db, { userId: actor.id, houseNumber, activityType: "VehiclePlateSet", vehiclePlate: result.vehiclePlate });
+            writeDb(db); // also runs the automatic bay call
+            return sendJson(res, 200, { ok: true, ...result, ...dockBoard(db) });
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 400, { error: error.message, code: error.code }); }
     }
     if (req.method === "POST" && pathname === "/api/dock/queue") {
         const payload = await parseBody(req);
