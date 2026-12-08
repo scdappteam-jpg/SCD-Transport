@@ -81,14 +81,17 @@ function check(jobs, map, reason) {
     return { mismatches: list, reason: list.length ? text : '' };
 }
 
-// Store on the job. A plan in pickup units stays what WH3 receives against (a
-// difference was already explained by the driver). Otherwise the driver's count
-// becomes the plan for WH3, marked as coming from the driver.
+// Store on the job. WH3 receives against what the driver counted (a difference
+// from the plan was already explained by the driver). The plan it replaces is
+// kept in packageCountsBeforePickup. A House split over several trucks keeps its
+// plan: each truck carries only a share.
 function apply(job, counts, at) {
     const units = Object.keys(counts);
     job.pickupReceivedCounts = { ...counts };
     job.pickupReceivedCount = String(total(counts));
-    if (splitLegs.isSplit(job) || plannedUnits(job)) return job;
+    if (splitLegs.isSplit(job)) return job;
+    const before = core.planned(job);
+    if (job.packageCountsSource !== 'DriverPickup') job.packageCountsBeforePickup = before.known ? before.counts : null;
     job.packageType = units.length === 1 ? PACKAGE_TYPE[units[0]] : 'Mixed';
     job.packageCounts = { ...counts };
     job.packageCountsSource = 'DriverPickup';

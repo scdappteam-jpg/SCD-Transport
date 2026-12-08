@@ -1152,7 +1152,8 @@ async function previewMasterReceiptCase(count) {
 function renderInboundReceiptPanel(job) {
     const panel = $("#inboundReceiptPanel");
     if (!panel) return;
-    panel.innerHTML = job ? ReceiptUI.panel(state.dashboard?.jobs || [], job, true) : "";
+    panel.innerHTML = job ? ReceiptUI.panel(state.dashboard?.jobs || [], job, true) + (window.ReceiptCorrection ? ReceiptCorrection.wh(job) : "") : "";
+    window.ReceiptCorrection?.bindWh(panel, { api, refresh, toast, runAction });
     const close = $("#closeInboundBtn");
     if (close) close.disabled = !job || !InboundReceipts.house(job).complete;
     panel.querySelector('[data-receipt-save]')?.addEventListener('click', event => runAction(event.currentTarget, async () => {
@@ -13353,6 +13354,18 @@ function _renderCsQueueHtml() {
     if (!wrap) return;
     wrap.innerHTML = `\n    <div class="att-dash-wrap">\n      <div class="cs-queue-header">\n        <div>\n          <h2 style="margin:0;font-size:18px;font-weight:500">CS Queue <span style="font-size:13px;color:var(--text-muted);font-weight:400">ยืนยัน Invoice กับลูกค้า</span></h2>\n          <p style="margin:4px 0 0;font-size:12px;color:var(--text-muted)" id="csQueueSummary"></p>\n        </div>\n        <div style="display:flex;gap:8px;align-items:center">\n          <div class="cs-tabs">\n            <button type="button" class="cs-tab active" data-cstab="pending" onclick="csSwitchTab('pending')">รอยืนยัน</button>\n            <button type="button" class="cs-tab" data-cstab="history" onclick="csSwitchTab('history')">ประวัติการยืนยัน</button>\n          </div>\n          <button onclick="_csHistoryData=[];renderCsQueue()" style="padding:7px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface-1);font-size:12px;cursor:pointer">รีเฟรช</button>\n        </div>\n      </div>\n      <div class="cs-queue-toolbar">\n        <input id="csSearchInput" type="search" placeholder="ค้นหา Onhand / Master / House / บริษัท / Invoice..." oninput="csQueueFilterChange()">\n        <span id="csDateLabel" class="cs-tb-label">วันที่รับ</span>\n        <input id="csDateFrom" type="date" onchange="csQueueFilterChange()">\n        <span class="cs-tb-dash">–</span>\n        <input id="csDateTo" type="date" onchange="csQueueFilterChange()">\n        <button type="button" onclick="csQueueClearFilters()">ล้าง</button>\n        <button type="button" onclick="csBulkConfirmFiltered()" style="background:#dcfce7;color:#15803d;border:1px solid #86efac;font-weight:700">ยืนยันทั้งหมดที่กรอง</button>\n      </div>\n      <div id="csQueueList"></div>\n    </div>`;
     _renderCsQueueList();
+    renderReceiptCorrectionReview(wrap);
+}
+
+// WH3 count corrections waiting for CS/Admin: shown above the CS queue.
+function renderReceiptCorrectionReview(wrap) {
+    if (!window.ReceiptCorrection || ![ "CS", "Admin", "Executive" ].includes(currentWebUser()?.role)) return;
+    const host = wrap.querySelector(".att-dash-wrap") || wrap;
+    const mount = document.createElement("div");
+    mount.id = "receiptCorrectionReview";
+    const header = host.querySelector(".cs-queue-header");
+    if (header) header.after(mount); else host.prepend(mount);
+    ReceiptCorrection.loadReview({ api, toast, runAction, mount });
 }
 
 function queueSearchHintHtml(query, queueName, activeRule) {

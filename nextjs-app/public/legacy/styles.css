@@ -801,3 +801,25 @@ body.hr-only .top-links a[href="/cargo-import"] { display: none !important; }
 
 /* Short guidance under a form field (e.g. MAWB in the admin job form). */
 .admin-field-hint { display: block; margin: -4px 0 8px; color: #5b6472; font-size: 13px; line-height: 1.5; }
+
+/* WH3 count correction */
+.rc-card { display: grid; gap: 8px; line-height: 1.6; }
+.rc-card.rc-warn { border-color: #d97706; background: #fffbeb; }
+.rc-source { margin: 0; }
+.rc-ok { color: #166534; margin: 0; }
+.rc-form { display: grid; gap: 8px; margin-top: 8px; }
+.rc-units { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rc-units label, .rc-form > label, .rc-file { display: grid; gap: 4px; font-size: 13px; }
+.rc-units input { min-height: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+.rc-card button, .rc-review button { min-height: 44px; }
+.rc-review { display: grid; gap: 10px; margin: 12px 0 16px; line-height: 1.6; }
+.rc-review h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.rc-review h3 span { font-size: 13px; font-weight: 400; color: #4a5568; }
+.rc-empty { margin: 0; color: #4a5568; font-size: 14px; }
+.rc-item { border: 1px solid #d7dfe9; border-radius: 10px; padding: 12px 14px; background: #fff; display: grid; gap: 4px; }
+.rc-item p { margin: 0; font-size: 14px; }
+.rc-item-head { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.rc-status { font-style: normal; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #e0ecff; color: #0b3d91; }
+.rc-status.warn { background: #fef3c7; color: #92400e; }
+.rc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 6px; }
+.rc-actions label { display: grid; gap: 4px; font-size: 13px; flex: 1 1 260px; }
