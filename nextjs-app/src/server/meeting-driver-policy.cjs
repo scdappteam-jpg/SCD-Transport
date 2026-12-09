@@ -14,7 +14,7 @@ function simulation(db,actor,p) {
 }
 function attendance(db,actor,p,at) {
     if (simulation(db,actor,p)) return;
-    const records=(db.attendance || []).filter(r=>r.userId===actor.id && attendanceShift.isCurrent(r,Date.parse(at)) && !r.checkOutTime && !r.simulation);
+    const records=(db.attendance || []).filter(r=>r.userId===actor.id && attendanceShift.isCurrent(r,Date.parse(at)) && attendanceShift.isOpen(r) && !r.simulation);
     if (!records.some(r=>!db.meetingSafety?.geofencingEnabled || r.attendanceStatus==='normal'&&r.checkInLocationId)) fail('ต้อง Check-in เริ่มงานก่อนเริ่มรอบรับงาน และอยู่ในจุดที่กำหนดเมื่อเปิด Geofencing',409);
 }
 function pickupEvidence(p) {

@@ -17,7 +17,7 @@ test('Driver attendance restores an open shift through GET so checkout remains a
     let rendered: unknown;
     const ctx=vm.createContext({currentUser:()=>({id:'sit-driver'}),attState:state,
         api:async (path:string,_body:unknown,method:string)=>{assert.equal(path,'/api/attendance/today');assert.equal(method,'GET');return {records:[shift]};},
-        renderAttendanceStatus:(record:unknown)=>{rendered=record;}});
+        renderAttendanceStatus:(record:unknown)=>{rendered=record;},renderAttShiftPicker:()=>{}});
     vm.runInContext(load,ctx);
     await vm.runInContext('loadAttendanceStatus()',ctx);
     assert.equal(state.currentRecord,shift);
