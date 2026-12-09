@@ -381,7 +381,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
                 takeAttSelfie: async () => ({ photo: 'data:image/jpeg;base64,selfie', photoMeta: { captureSource: 'live-camera' } }),
                 stopAttendanceLocationTracking: async () => {},
                 renderAttendanceStatus: () => {}, loadMyAttTasks: () => {},
-                showAttResult: () => {}, toast: () => {}, formatBangkokMobile: () => ''
+                showAttResult: () => {}, toast: () => {}, formatBangkokMobile: () => '', reportAttFailure: () => {}
             });
             vm.runInContext(`${gpsFunction}\n${checkinFunction}\n${checkoutFunction}`, context);
             const pending = vm.runInContext(`${action}()`, context);
