@@ -1,7 +1,7 @@
 'use strict';
 // Outbound (WH3 → Terminal), one step at a time like the driver and WH3 receive screens.
 // Several people work one House: WH3 finds and picks, EI approves, the WH3 lead books the
-// AOT queue, Admin approves it, Terminal unloads, weighs, X-Rays and closes. Each step shows
+// AOT queue, the WH3 lead or Admin approves it, Terminal unloads, weighs, X-Rays and closes. Each step shows
 // whose turn it is; anyone else sees "รอ …" and nothing to press. It is a guide on top of the
 // existing form: every step presses the same buttons and saves through the same server steps.
 // "เมนูเต็ม" switches back to the old form.
@@ -15,7 +15,7 @@
     { key: 'ei', title: 'EI อนุมัติ', hint: 'แนบรูปเอกสารที่ EI เซ็น แล้วกดอนุมัติ', roles: ['Admin', 'Executive', 'EI_Customer'], who: 'EI', stage: 'outbound_picking' },
     { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กเอกสารตัวจริงให้ครบ แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วใส่ทะเบียนรถและคนขับ', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
-    { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive'], who: 'ผู้บริหารหรือแอดมิน', stage: 'outbound_delivery' },
+    { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive', 'WH3_TeamLeader'], who: 'หัวหน้า WH3 หรือแอดมิน', stage: 'outbound_delivery' },
     { key: 'load', title: 'โหลดขึ้นรถ ออกจาก WH3', hint: 'กดเริ่มโหลดตอนเริ่มขึ้นของ เมื่อโหลดเสร็จถ่ายรูปท้ายรถก่อนปิด แล้วกดออกจาก WH3', roles: WH.concat(['Terminal', 'Team_Transport']), who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'arrive', title: 'รับคิวและถึง Terminal', hint: 'กดเมื่อได้รับคิว Terminal แล้ว และกดอีกครั้งเมื่อรถถึง Terminal', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_delivery' },
     { key: 'tdocs', title: 'ตรวจเอกสาร Terminal', hint: 'ติ๊กเอกสารที่มากับสินค้าให้ครบ แนบเอกสาร Lithium ถ้ามี แล้วกดตรวจ', roles: TERMINAL.concat(['WH3_TeamLeader', 'WH_Staff', 'Check_House']), who: 'ทีม Terminal หรือ Check House', stage: 'outbound_terminal' },

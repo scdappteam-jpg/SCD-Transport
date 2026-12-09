@@ -55,18 +55,18 @@ test('each step is offered only to the roles the server accepts', () => {
     assert.ok(can('pick', 'WH_Staff') && !can('pick', 'Terminal'));
     assert.ok(can('ei', 'EI_Customer') && !can('ei', 'WH_Staff'));
     assert.ok(can('book', 'Team_Transport') && !can('book', 'WH_Staff'));
-    assert.ok(can('approve', 'Admin') && !can('approve', 'WH3_TeamLeader'));
+    assert.ok(can('approve', 'Admin') && can('approve', 'WH3_TeamLeader') && !can('approve', 'WH_Staff') && !can('approve', 'Team_Transport'));
     assert.ok(can('arrive', 'Terminal') && !can('arrive', 'WH_Staff'));
     assert.ok(can('tdocs', 'Check_House'));
     assert.ok(can('close', 'Terminal') && !can('close', 'WH_Staff'));
     // Same lists as the server for the routes the step presses.
     assert.deepEqual([...wizard.STEPS.find((s: { key: string }) => s.key === 'tdocs').roles].sort(), [...access.terminalDocumentRoles].sort());
     for (const r of access.loadBayRoles({ arrived: true })) assert.ok(can('arrive', r), r);
-    assert.match(api, /canApprove = actor && \[ "Admin", "Executive" \]\.includes\(actor\.role\)/);
+    assert.match(api, /canApprove = actor && \[ "Admin", "Executive", "WH3_TeamLeader" \]\.includes\(actor\.role\)/);
 });
 
 test('the phone loads the step screen and keeps the old form behind "เมนูเต็ม"', () => {
-    assert.match(html, /<script src="outbound-wizard\.js\?v=\d+"><\/script>/);
+    assert.match(html, /<script src="outbound-wizard\.js\?v=[^"]+"><\/script>/);
     assert.match(source, /scdOutWizardOff/);
     assert.match(source, /if \(!canAct\(key, role\(\)\) \|\| \$\('owGo'\)\.disabled\) return;/, 'not my step: the main button does nothing');
     // The old code still writes to these; they must stay on the page.
