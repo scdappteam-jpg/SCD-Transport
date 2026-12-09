@@ -51,7 +51,7 @@ test('a Master or Flight change after QA needs a House + Master pair scan; a mis
     job.flightNo = 'TG642';
     assert.equal(pair.required(job), true);
     assert.throws(() => pair.assertCurrent(job), /สแกนคู่บาร์โค้ด/);
-    assert.throws(() => pair.scan(db, { id: 'W', role: 'WH_Staff' }, { houseNumber: 'H1', houseCode: 'H1', masterCode: '2051111' }, 't'), /QA/);
+    assert.throws(() => pair.scan(db, { id: 'D', role: 'Driver' }, { houseNumber: 'H1', houseCode: 'H1', masterCode: '2051111' }, 't'), /QA/);
     const bad = pair.scan(db, { id: 'Q', role: 'QA_Inspector' }, { houseNumber: 'H1', houseCode: '4840001', masterCode: '205-9999' }, 't1');
     assert.equal(bad.ok, false);
     assert.match(bad.error, /ไม่ตรง Master ล่าสุด/);

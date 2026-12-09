@@ -29,9 +29,9 @@
     // pair = pick → pair scan; none = pick → why there is nothing to do. Then a done screen.
     // The server still decides everything (roles, tagger != QA, revision, barcode reading).
     let qualityJob = null, flow = "", step = "pick", photos = [], doneText = "";
-    // Set when the receive wizard sent the person here; the House they were receiving.
-    let returnHouse = "";
-    const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
+    // Set when the receive or outbound wizard sent the person here: the House and the tab to go back to.
+    let returnHouse = "", returnTab = "inbound";
+    const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader", "Admin" ];
     const me = () => (typeof currentUser === "function" ? currentUser()?.id : "") || "";
     const FLOW_STEPS = { tag: [ "pick", "type", "photo" ], qa: [ "pick", "photo" ], pair: [ "pick", "pair" ], none: [ "pick", "info" ] };
     const TITLES = { pick: "เลือก House", type: "เลือกชนิดแท็ก", photo: "ถ่ายรูปบาร์โค้ด แล้วยืนยัน", pair: "สแกนคู่ House + Master", info: "ดูสถานะ House", done: "เสร็จแล้ว" };
@@ -78,10 +78,11 @@
         show("mqPairSection", step === "pair");
         show("mqDoneSection", step === "done");
         byId("mqDoneText").textContent = doneText;
-        const backLabel = `กลับไปงานรับเข้า House ${returnHouse}`;
+        const backLabel = `${returnTab === "outbound" ? "กลับไปงานขาออก" : "กลับไปงานรับเข้า"} House ${returnHouse}`;
         show("mqReturnBtn", Boolean(returnHouse) && step === "done");
         show("mqReturnBtn2", Boolean(returnHouse) && step === "info");
-        byId("mqReturnBtn").textContent = byId("mqReturnBtn2").textContent = backLabel;
+        show("mqReturnBtn3", Boolean(returnHouse) && step === "pair");
+        byId("mqReturnBtn").textContent = byId("mqReturnBtn2").textContent = byId("mqReturnBtn3").textContent = backLabel;
         byId("mqNextHouseBtn").className = returnHouse ? "soft" : "primary-command";
         byId("mqOtherBtn").className = returnHouse ? "soft" : "primary-command";
         if (!qualityJob) { box.innerHTML = ""; show("mqNext", false); return; }
@@ -305,6 +306,7 @@
         byId("mqNextHouseBtn").addEventListener("click", () => { returnHouse = ""; resetToPick(); go("pick"); });
         byId("mqReturnBtn").addEventListener("click", returnToInbound);
         byId("mqReturnBtn2").addEventListener("click", returnToInbound);
+        byId("mqReturnBtn3").addEventListener("click", returnToInbound);
         byId("mqRetagBtn").addEventListener("click", () => { flow = "tag"; byId("mqMode").value = qualityJob?.tagInspection?.mode === "Pair" ? "Pair" : "Single"; go("type"); });
         act("mqQaBtn", () => submitQuality("scan"));
         act("mqPairBtn", submitPair);
@@ -333,13 +335,15 @@
         returnHouse = "";
         resetToPick();
         renderQuality();
-        try { showTab("inbound"); } catch (e) { /* menu not ready */ }
+        try { showTab(returnTab); } catch (e) { /* menu not ready */ }
     }
     // Called by the receive wizard: open this House and remember to offer the way back.
-    async function openFromInbound(house) {
+    async function openFromInbound(house, tab = "inbound") {
         returnHouse = String(house || "");
+        returnTab = tab === "outbound" ? "outbound" : "inbound";
         await findQuality(house);
     }
-    window.MobileQuality = { findQuality, openFromInbound, loadPieces, renderQuality };
+    const openFromOutbound = house => openFromInbound(house, "outbound");
+    window.MobileQuality = { findQuality, openFromInbound, openFromOutbound, loadPieces, renderQuality };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind); else bind();
 })();

@@ -7,7 +7,8 @@
 // change, plan import) is caught.
 "use strict";
 
-const SCAN_ROLES = ["QA_Inspector", "Check_House", "Admin"];
+// WH3 staff rotate duties, so warehouse staff may check the pair too: it is a barcode match, not a sign-off.
+const SCAN_ROLES = ["QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader", "Admin"];
 const clean = value => String(value || "").replace(/[\s-]/g, "").toUpperCase();
 
 function reference(job) {
@@ -35,7 +36,7 @@ function assertCurrent(job) {
 }
 
 function scan(db, actor, payload, now) {
-    if (!actor || !SCAN_ROLES.includes(actor.role)) fail("เฉพาะ QA หรือ Check House สแกนคู่บาร์โค้ดได้", 403);
+    if (!actor || !SCAN_ROLES.includes(actor.role)) fail("เฉพาะพนักงานคลัง QA หรือ Check House สแกนคู่บาร์โค้ดได้", 403);
     const house = String(payload.houseNumber || "").trim();
     const job = (db.jobs || []).find(item => item.houseNumber === house || item.hawbNumber === house);
     if (!job) fail("ไม่พบ House", 404);
