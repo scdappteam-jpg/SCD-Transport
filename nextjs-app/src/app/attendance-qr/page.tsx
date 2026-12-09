@@ -4,8 +4,9 @@ import "./attendance-qr.css";
 
 // Wall / counter display for staff check-in. The QR scales with the screen so it scans from a distance;
 // it only opens the sign-in page and carries no employee ID or password.
+// openExternalBrowser=1: LINE's QR scanner opens the link in the phone's own browser, where the camera works.
 export default function AttendanceQrPage(){
- const url="https://scd-transport.onrender.com/attendance-auth";
+ const url="https://scd-transport.onrender.com/attendance-auth?openExternalBrowser=1";
  return <main className="aq-screen">
   <section className="aq-card">
    <header className="aq-head">
@@ -24,7 +25,7 @@ export default function AttendanceQrPage(){
     </ol>
    </div>
    <p className="aq-note">QR นี้เป็นลิงก์กลางสำหรับเปิดระบบเท่านั้น ไม่มีรหัสพนักงานหรือรหัสผ่านอยู่ใน QR</p>
-   <p className="aq-url">{url}</p>
+   <p className="aq-url">{url.replace("?openExternalBrowser=1","")}</p>
    <button type="button" className="aq-print" onClick={()=>window.print()}>พิมพ์ QR</button>
   </section>
  </main>;
