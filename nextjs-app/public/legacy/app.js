@@ -14222,8 +14222,11 @@ async function refreshFlightBoard() {
 function fbToggleFull() {
     var el = document.getElementById("fbWrap");
     if (!el) return;
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (el.requestFullscreen) el.requestFullscreen();
+    // Some browsers (in-app, iPhone) refuse full screen: tell the user instead of failing silently.
+    var refused = function () { toast("เบราว์เซอร์นี้เปิดเต็มจอไม่ได้ ลองกด F11 หรือเปิดใน Chrome"); };
+    if (document.fullscreenElement) Promise.resolve(document.exitFullscreen()).catch(function () {});
+    else if (el.requestFullscreen) Promise.resolve(el.requestFullscreen()).catch(refused);
+    else refused();
 }
 
 /* ══════════ ช่องเทียบท่า (Dock Booking) ══════════ */

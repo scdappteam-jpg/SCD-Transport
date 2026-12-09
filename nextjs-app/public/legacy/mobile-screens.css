@@ -369,3 +369,26 @@ body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] { b
 body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > .action-icon { background: var(--job) !important; color: #fff !important; }
 body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > b { color: var(--job-ink) !important; }
 body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > small { color: var(--job-ink) !important; }
+
+/* =========================================================
+   Tap targets: every button a finger presses is at least
+   44 px tall (found too small in the button sweep: profile
+   edit / add photo, refresh, service tabs, forgot-time link,
+   map zoom).
+   ========================================================= */
+body:not(.mobile-locked) .mi-link {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  min-height: 44px !important; padding: 0 14px !important;
+  border: 1px solid #bfdbfe !important; border-radius: 10px !important;
+  background: #eff6ff !important; color: #1d4ed8 !important;
+  text-decoration: none !important; font-size: 14px !important;
+}
+body:not(.mobile-locked) .fo-mini-btn,
+body:not(.mobile-locked) .msvc-tab,
+body:not(.mobile-locked) .mq-wait-refresh,
+body:not(.mobile-locked) .att-forgot-link,
+body:not(.mobile-locked) .fo-forgot-link { min-height: 44px !important; font-size: 14px !important; }
+body:not(.mobile-locked) .leaflet-control-zoom a { width: 44px !important; height: 44px !important; line-height: 44px !important; font-size: 22px !important; }
+/* The edit button floats in its heading; make the heading a row so the taller button can't overlap the line below. */
+body:not(.mobile-locked) h3:has(> [data-mi-edit]) { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
+body:not(.mobile-locked) h3 > [data-mi-edit] { float: none !important; }
