@@ -29,6 +29,8 @@
     // pair = pick → pair scan; none = pick → why there is nothing to do. Then a done screen.
     // The server still decides everything (roles, tagger != QA, revision, barcode reading).
     let qualityJob = null, flow = "", step = "pick", photos = [], doneText = "";
+    // Set when the receive wizard sent the person here; the House they were receiving.
+    let returnHouse = "";
     const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
     const me = () => (typeof currentUser === "function" ? currentUser()?.id : "") || "";
     const FLOW_STEPS = { tag: [ "pick", "type", "photo" ], qa: [ "pick", "photo" ], pair: [ "pick", "pair" ], none: [ "pick", "info" ] };
@@ -76,6 +78,12 @@
         show("mqPairSection", step === "pair");
         show("mqDoneSection", step === "done");
         byId("mqDoneText").textContent = doneText;
+        const backLabel = `กลับไปงานรับเข้า House ${returnHouse}`;
+        show("mqReturnBtn", Boolean(returnHouse) && step === "done");
+        show("mqReturnBtn2", Boolean(returnHouse) && step === "info");
+        byId("mqReturnBtn").textContent = byId("mqReturnBtn2").textContent = backLabel;
+        byId("mqNextHouseBtn").className = returnHouse ? "soft" : "primary-command";
+        byId("mqOtherBtn").className = returnHouse ? "soft" : "primary-command";
         if (!qualityJob) { box.innerHTML = ""; show("mqNext", false); return; }
         const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval, qaCurrent = Boolean(j.qaApproved && qa);
         const ns = nextStep(j, r, me());
@@ -293,8 +301,10 @@
         document.querySelectorAll(".mq-choice-btn").forEach(b => b.addEventListener("click", () => { byId("mqMode").value = b.dataset.mode; renderQuality(); }));
         byId("mqTypeNext").addEventListener("click", () => { photos = []; go("photo"); });
         byId("mqBack").addEventListener("click", back);
-        byId("mqOtherBtn").addEventListener("click", () => { resetToPick(); go("pick"); });
-        byId("mqNextHouseBtn").addEventListener("click", () => { resetToPick(); go("pick"); });
+        byId("mqOtherBtn").addEventListener("click", () => { returnHouse = ""; resetToPick(); go("pick"); });
+        byId("mqNextHouseBtn").addEventListener("click", () => { returnHouse = ""; resetToPick(); go("pick"); });
+        byId("mqReturnBtn").addEventListener("click", returnToInbound);
+        byId("mqReturnBtn2").addEventListener("click", returnToInbound);
         byId("mqRetagBtn").addEventListener("click", () => { flow = "tag"; byId("mqMode").value = qualityJob?.tagInspection?.mode === "Pair" ? "Pair" : "Single"; go("type"); });
         act("mqQaBtn", () => submitQuality("scan"));
         act("mqPairBtn", submitPair);
@@ -319,6 +329,17 @@
         byId("scanHouse")?.addEventListener("change", () => { pieceState = null; byId("mPieces").innerHTML = '<p class="step-note">กดโหลดยอดสแกนของ House นี้</p>'; });
         renderQuality();
     }
-    window.MobileQuality = { findQuality, loadPieces, renderQuality };
+    function returnToInbound() {
+        returnHouse = "";
+        resetToPick();
+        renderQuality();
+        try { showTab("inbound"); } catch (e) { /* menu not ready */ }
+    }
+    // Called by the receive wizard: open this House and remember to offer the way back.
+    async function openFromInbound(house) {
+        returnHouse = String(house || "");
+        await findQuality(house);
+    }
+    window.MobileQuality = { findQuality, openFromInbound, loadPieces, renderQuality };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bind); else bind();
 })();

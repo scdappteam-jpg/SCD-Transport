@@ -346,3 +346,5 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mq-done{text-align:center}
 .mq-done-mark{width:64px;height:64px;margin:6px auto 10px;border-radius:50%;background:#e7f6ec;color:#166534;font-size:34px;line-height:64px;font-weight:700}
 .mq-done-text{margin:0 0 8px;color:#0f172a;font-size:16px;line-height:1.6}
+#mqReturnBtn,#mqReturnBtn2{width:100%;min-height:52px;margin-top:8px}
+#mqNextHouseBtn.soft,#mqOtherBtn.soft{width:100%;min-height:48px;margin-top:8px}

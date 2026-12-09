@@ -255,6 +255,11 @@
       }
       case 'qa': return qa.tagged ? [null] : ['ไปติดแท็ก', function () {
         try { showTab('quality'); } catch (e) {}
+        // Open the House on the step QC screen, which then offers the way back here.
+        if (j && window.MobileQuality && window.MobileQuality.openFromInbound) {
+          window.MobileQuality.openFromInbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });
+          return;
+        }
         var input = $('mqHouse'), find = $('mqFindBtn');
         if (input && j) { input.value = j.houseNumber; if (find) find.click(); }
       }];
