@@ -46,7 +46,7 @@ test("verified attendance login opens the dedicated check-in view and checks GPS
   assert.match(mobile, /showTab\("attendance"\)/);
   assert.match(mobile, /location-status[\s\S]*undefined, "GET"/);
   assert.match(css, /body\.attendance-entry \.fo-bottomnav/);
-  assert.match(css, /body\.attendance-entry #attSelectors/);
+  assert.doesNotMatch(html, /attZoneSelect|attJobTypeSelect|attStartCameraBtn/);
 });
 
 test("device login waits for the shared session before returning success", () => {

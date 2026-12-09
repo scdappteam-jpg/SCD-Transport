@@ -5,8 +5,9 @@ const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'
 const mobile=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
 const app=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
 
-test('the zone pickers have a route that lists warehouse zones by name',()=>{
-  assert.ok(mobile.includes('api("/api/warehouse/zones")'));
+test('the web zone picker has a route that lists warehouse zones by name',()=>{
+  // The phone check-in no longer asks for a zone.
+  assert.ok(!mobile.includes('api("/api/warehouse/zones")'));
   assert.ok(app.includes('api("/api/warehouse/zones", null, "GET")'));
   const start=api.indexOf('pathname === "/api/warehouse/zones")');
   assert.ok(start>0,'route exists');
