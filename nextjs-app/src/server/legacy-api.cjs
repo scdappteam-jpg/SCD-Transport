@@ -677,9 +677,10 @@ function sanitizedClone(db) {
     return sharedStateMemory.sanitizedClone(db);
 }
 
-async function supabaseRequest(method, query, body, {returnRepresentation = false} = {}) {
+async function supabaseRequest(method, query, body, {returnRepresentation = false, onPayload} = {}) {
     const url = `${SUPABASE_URL}/rest/v1/${SUPABASE_STATE_TABLE}${query}`;
     const payload = body ? JSON.stringify(body) : undefined;
+    if (onPayload && payload !== undefined) onPayload(Buffer.byteLength(payload));
     return stateHttp.requestJson(url, {
         method,
         headers: {
@@ -850,6 +851,9 @@ async function persistConfirmed(apply) {
 
 async function persistDbToSupabase(db, expectedVersion = dbCacheUpdatedAt, commitId) {
     if (!sharedStateEnabled()) return;
+    const start = Date.now();
+    const metrics = {mainBytes: 0, chunkBytes: 0, chunks: 0};
+    let outcome = "failed";
     const { main, jobChunks, alertChunks } = compactStateDocument(db);
     const previousKeys = db.stateChunks?.keys || {};
     main.stateChunks.keys = {jobs: [], alerts: []};
@@ -862,17 +866,36 @@ async function persistDbToSupabase(db, expectedVersion = dbCacheUpdatedAt, commi
             id: keys[index],
             data: { items },
             updated_at: (new Date).toISOString()
-        })));
+        }, {onPayload: bytes => {
+            metrics.chunks++;
+            metrics.chunkBytes += bytes;
+        }})));
         persistedChunkHashes[kind] = hashes;
     };
-    await Promise.all([ writeKind("jobs", jobChunks), writeKind("alerts", alertChunks) ]);
-    if (!expectedVersion && String(process.env.SCD_ALLOW_SHARED_STATE_SEED || 'false').toLowerCase() === 'true') {
-        // Explicit bootstrap must not upsert over a row another worker created.
-        const version = nowIso();
-        await stateRequest('POST', '', {id: SUPABASE_STATE_ID, data: main, updated_at: version}, {returnRepresentation: true});
-        dbCacheUpdatedAt = version;
-    } else {
-        dbCacheUpdatedAt = await stateCommit.commitMain({request: stateRequest, id: SUPABASE_STATE_ID, main, expectedVersion, commitId});
+    const requestMain = (method, query, body, options) => stateRequest(method, query, body, {
+        ...options,
+        onPayload: bytes => { metrics.mainBytes += bytes; }
+    });
+    try {
+        await Promise.all([ writeKind("jobs", jobChunks), writeKind("alerts", alertChunks) ]);
+        if (!expectedVersion && String(process.env.SCD_ALLOW_SHARED_STATE_SEED || 'false').toLowerCase() === 'true') {
+            // Explicit bootstrap must not upsert over a row another worker created.
+            const version = nowIso();
+            await requestMain('POST', '', {id: SUPABASE_STATE_ID, data: main, updated_at: version}, {returnRepresentation: true});
+            dbCacheUpdatedAt = version;
+        } else {
+            dbCacheUpdatedAt = await stateCommit.commitMain({request: requestMain, id: SUPABASE_STATE_ID, main, expectedVersion, commitId});
+        }
+        outcome = "committed";
+    } catch (error) {
+        if (error.code === "STATE_WRITE_CONFLICT") outcome = "conflict";
+        throw error;
+    } finally {
+        // Byte counts describe attempted JSON payloads, not physical disk writes.
+        const elapsedMs = Date.now() - start;
+        const entry = {backend: STATE_BACKEND_LABEL, outcome, elapsedMs, ...metrics, payloadBytes: metrics.mainBytes + metrics.chunkBytes};
+        const log = outcome !== "committed" || elapsedMs > 2000 ? console.warn : console.log;
+        log(`[db] shared_state_write ${JSON.stringify(entry)}`);
     }
     db.stateChunks = main.stateChunks;
     if (dbCache) dbCache.stateChunks = main.stateChunks;
@@ -983,10 +1006,7 @@ async function drainSupabasePersist() {
                 // older object on top of the newer shared version.
                 if (source !== dbCache) throw Object.assign(new Error("ข้อมูลกลางเปลี่ยนระหว่างบันทึก กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่"), {code: "STATE_WRITE_CONFLICT"});
                 const version = snapshotVersions.get(snapshot);
-                const startedAt = Date.now();
                 await persistDbToSupabase(snapshot, version.expected, version.commitId);
-                const tookMs = Date.now() - startedAt;
-                if (tookMs > 2000) console.warn(`[db] Shared state save took ${tookMs} ms`);
                 if (pendingSnapshot === snapshot) pendingSnapshot = null;
                 markSupabaseOk();
             } catch (err) {
