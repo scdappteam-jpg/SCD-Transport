@@ -19,7 +19,7 @@ test('phone QC is one step per screen: pick a House, tag type, photo + confirm, 
   assert.match(js, /ต้องให้เพื่อนคนอื่นสแกนตรวจ QA/, 'tagger cannot QA their own tag');
   assert.match(js, /const FLOW_STEPS = \{ tag: \[ "pick", "type", "photo" \], qa: \[ "pick", "photo" \]/);
   assert.match(js, /byId\("mqTagBtn"\)\.disabled = byId\("mqQaBtn"\)\.disabled = photos\.length < need/, 'confirm only after enough photos');
-  assert.match(html, /mobile-quality\.js\?v=[^"]*qcwait=7/);
+  assert.match(html, /mobile-quality\.js\?v=[^"]*qcwait=8/);
 });
 
 test('WH staff may QA a House someone else tagged, never their own', async () => {
@@ -34,4 +34,15 @@ test('WH staff may QA a House someone else tagged, never their own', async () =>
   assert.doesNotMatch(msg({ id: 'u-x', role: 'Driver' }), /แท็กเปลี่ยนแล้ว/, 'drivers still cannot QA');
   const js = read('../public/legacy/mobile-quality.js');
   assert.match(js, /if \(kind === "qa" && j\.tagInspection\?\.taggedBy === mine\) continue;/);
+});
+
+test('receive wizard opens the step QC screen and QC offers the way back to receiving', () => {
+  const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../public/legacy/mobile-quality.js', import.meta.url), 'utf8');
+  const wiz = readFileSync(new URL('../public/legacy/wh-receive-wizard.js', import.meta.url), 'utf8');
+  assert.match(html, /id="mqReturnBtn"/);
+  assert.match(html, /id="mqReturnBtn2"/);
+  assert.match(js, /window\.MobileQuality = \{ findQuality, openFromInbound,/);
+  assert.match(js, /กลับไปงานรับเข้า House/);
+  assert.match(wiz, /window\.MobileQuality\.openFromInbound\(j\.houseNumber\)/);
 });
