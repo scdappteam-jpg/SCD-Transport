@@ -26,7 +26,7 @@
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
-    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9">
+    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;jobcolor=1">
   </head>
   <body class="mobile-locked">
     <header class="mobile-header">
@@ -134,6 +134,12 @@
       </section>
 
       <nav class="action-grid" aria-label="Mobile actions">
+        <!-- Order = the working day: clock in first, then the work in the order it happens. -->
+        <button class="action-card" type="button" data-mobile-tab="attendance">
+          <span class="action-icon"><i data-lucide="clock" aria-hidden="true"></i></span>
+          <b>เข้างาน</b>
+          <small>Check-in / Check-out</small>
+        </button>
         <button class="action-card active" type="button" data-mobile-tab="pickup">
           <span class="action-icon"><i data-lucide="truck" aria-hidden="true"></i></span>
           <b>Pickup</b>
@@ -158,11 +164,6 @@
           <span class="action-icon"><i data-lucide="receipt-text" aria-hidden="true"></i></span>
           <b>Billing</b>
           <small>วางบิล / Invoice</small>
-        </button>
-        <button class="action-card" type="button" data-mobile-tab="attendance">
-          <span class="action-icon"><i data-lucide="clock" aria-hidden="true"></i></span>
-          <b>เข้างาน</b>
-          <small>Check-in / Check-out</small>
         </button>
       </nav>
 

@@ -348,3 +348,24 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mq-done-text{margin:0 0 8px;color:#0f172a;font-size:16px;line-height:1.6}
 #mqReturnBtn,#mqReturnBtn2,#mqReturnBtn3{width:100%;min-height:52px;margin-top:8px}
 #mqNextHouseBtn.soft,#mqOtherBtn.soft{width:100%;min-height:48px;margin-top:8px}
+
+/* =========================================================
+   Work menu colours: each job has its own colour, so staff
+   find it by colour as well as by name (the name is always
+   shown). Order in mobile.html follows the working day:
+   เข้างาน → Pickup → Inbound → แท็ก/QA → Outbound → Billing.
+   ========================================================= */
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab] { --job: #0b4ea2; --job-soft: #eaf2ff; --job-ink: #123b79; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="attendance"] { --job: #15803d; --job-soft: #dcfce7; --job-ink: #14532d; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="pickup"]     { --job: #0f766e; --job-soft: #ccfbf1; --job-ink: #134e4a; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="inbound"]    { --job: #1d4ed8; --job-soft: #dbeafe; --job-ink: #1e3a8a; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="quality"]    { --job: #7c3aed; --job-soft: #ede9fe; --job-ink: #4c1d95; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="outbound"]   { --job: #c2410c; --job-soft: #ffedd5; --job-ink: #7c2d12; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="billing"]    { --job: #475569; --job-soft: #e2e8f0; --job-ink: #1e293b; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab] > .action-icon { background: var(--job-soft) !important; color: var(--job) !important; }
+body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab] { border: 2px solid transparent !important; }
+/* The open job: its own colour, filled icon, coloured frame. */
+body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] { background: var(--job-soft) !important; border-color: var(--job) !important; }
+body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > .action-icon { background: var(--job) !important; color: #fff !important; }
+body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > b { color: var(--job-ink) !important; }
+body:not(.mobile-locked) .action-grid > .action-card.active[data-mobile-tab] > small { color: var(--job-ink) !important; }
