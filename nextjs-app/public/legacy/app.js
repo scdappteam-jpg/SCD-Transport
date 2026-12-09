@@ -8821,6 +8821,7 @@ function renderHrCoreSetup() {
           <label><span>รูปหน้าตอนเช็คอิน/เช็คเอาท์</span><select id="hrAttendanceSelfie"><option value="true" ${state.hrSettings.attendance?.requireSelfie === false ? "" : "selected"}>บังคับถ่ายด้วยกล้องหน้า</option><option value="false" ${state.hrSettings.attendance?.requireSelfie === false ? "selected" : ""}>ไม่บังคับ</option></select></label>
         </div>
         <button type="button" class="ghost-button" onclick="saveHrAttendanceSettings()">บันทึกนโยบายเช็กอิน</button>
+        ${hrShiftEditor()}
       </section>`;
 }
 
@@ -8897,6 +8898,53 @@ async function toggleHrCheckinLocation(id) {
         await api("/api/hr/checkin-location", { ...location, active: location.active === false });
         await renderHR();
     } catch (error) { toast(error.message || "เปลี่ยนสถานะจุดลงเวลาไม่สำเร็จ"); }
+}
+
+// Work shifts: staff must pick one at check-in once at least one is active.
+function hrShiftRow(shift = {}) {
+    const id = safeHtml(shift.id || "");
+    return `<div class="hr-shift-row" data-shift-id="${id}">
+        <label>ชื่อกะ<input class="hr-shift-name" maxlength="60" placeholder="เช่น กะเช้า" value="${safeHtml(shift.name || "")}"></label>
+        <label>เวลาเข้า<input class="hr-shift-start" type="time" value="${safeHtml(shift.start || "")}"></label>
+        <label>เวลาออก<input class="hr-shift-end" type="time" value="${safeHtml(shift.end || "")}"></label>
+        <label class="hr-shift-active"><input type="checkbox" class="hr-shift-on" ${shift.active === false ? "" : "checked"}> ใช้งาน</label>
+        <button type="button" class="ghost-button" onclick="this.closest('.hr-shift-row').remove()" aria-label="ลบกะนี้">ลบ</button>
+      </div>`;
+}
+
+function hrShiftEditor() {
+    const shifts = state.hrSettings?.attendance?.shifts || [];
+    return `<div class="hr-shift-editor">
+        <h4>กะทำงาน</h4>
+        <p class="hint">เมื่อมีกะที่เปิดใช้งานอย่างน้อย 1 กะ พนักงานทุกคนต้องเลือกกะก่อนเช็คอิน · กะที่เวลาออกน้อยกว่าเวลาเข้าคือกะข้ามคืน (เช่น 19:00–07:00)</p>
+        <div id="hrShiftRows">${shifts.map(hrShiftRow).join("") || `<p class="empty-state compact" id="hrShiftEmpty">ยังไม่มีกะ — ตอนนี้เช็คอินได้โดยไม่ต้องเลือกกะ</p>`}</div>
+        <div class="hr-shift-actions">
+          <button type="button" class="ghost-button" onclick="addHrShiftRow()">+ เพิ่มกะ</button>
+          <button type="button" class="primary-button" onclick="saveHrShifts()">บันทึกกะทำงาน</button>
+        </div>
+      </div>`;
+}
+
+function addHrShiftRow() {
+    $("#hrShiftEmpty")?.remove();
+    $("#hrShiftRows")?.insertAdjacentHTML("beforeend", hrShiftRow({}));
+    $("#hrShiftRows .hr-shift-row:last-child .hr-shift-name")?.focus();
+}
+
+async function saveHrShifts() {
+    const shifts = [ ...document.querySelectorAll("#hrShiftRows .hr-shift-row") ].map(row => ({
+        id: row.dataset.shiftId || "",
+        name: row.querySelector(".hr-shift-name").value.trim(),
+        start: row.querySelector(".hr-shift-start").value,
+        end: row.querySelector(".hr-shift-end").value,
+        active: row.querySelector(".hr-shift-on").checked
+    }));
+    try {
+        const data = await api("/api/hr/attendance-shifts", { actorId: currentWebUser()?.id || "", shifts });
+        state.hrSettings = data.settings || state.hrSettings;
+        await renderHR();
+        toast(shifts.length ? `บันทึกกะทำงาน ${shifts.length} กะแล้ว` : "ลบกะทั้งหมดแล้ว เช็คอินได้โดยไม่ต้องเลือกกะ");
+    } catch (error) { toast(error.message || "บันทึกกะทำงานไม่สำเร็จ"); }
 }
 
 async function saveHrAttendanceSettings() {
@@ -9146,8 +9194,10 @@ function hrTimesheetRows() {
         var e = emps[a.userId];
         var start = Date.parse(a.checkInTime || ""), end = Date.parse(a.checkOutTime || "");
         var hours = Number.isFinite(start) && Number.isFinite(end) && end >= start ? Math.round((end - start) / 36000) / 100 : null;
-        var note = !Number.isFinite(start) ? "ไม่มีเวลาเข้า" : !Number.isFinite(end) ? "ยังไม่ลงเวลาออก"
+        var note = !Number.isFinite(start) ? "ไม่มีเวลาเข้า" : !Number.isFinite(end) ? (a.missingCheckOut ? "ไม่ได้เช็คเอาต์ (ปิดโดยระบบ)" : "ยังไม่ลงเวลาออก")
             : hours !== null && hours < 0.1 ? "เข้า-ออกทันที (ตรวจสอบ)" : hours !== null && hours > 16 ? "เกิน 16 ชม. (ตรวจสอบ)" : "";
+        var shift = a.shiftName ? "กะ " + a.shiftName + " " + a.shiftStart + "–" + a.shiftEnd + (a.shiftLateMinutes > 0 ? " · สาย " + a.shiftLateMinutes + " นาที" : "") : "";
+        note = [shift, note].filter(Boolean).join(" · ");
         return {
             date: String(a.date || "").slice(0, 10), code: e.code || "", name: e.name || a.userName || "", dept: hrDeptOf(e),
             location: a.checkInLocationName || "", checkIn: hrBkkTime(a.checkInTime), checkOut: hrBkkTime(a.checkOutTime),
@@ -15015,7 +15065,7 @@ function renderAttOperations() {
         const group = attAssignedGroupForRecord(record);
         const hasIn = hasAttPoint(record, "in");
         const hasOut = hasAttPoint(record, "out");
-        return `\n      <article class="att-startend-item ${group ? "" : "untagged"}">\n        <div class="att-se-dotline">\n          <span class="att-se-dot start"></span>\n          <span class="att-se-line ${hasOut ? "complete" : ""}"></span>\n          <span class="att-se-dot ${hasOut ? "end" : "pending"}"></span>\n        </div>\n        <div class="att-se-main">\n          <div class="att-se-head">\n            <strong>${escHtml(record.userName || "-")}</strong>\n            <span class="att-se-badge ${group ? "tagged" : "untagged"}">${group ? escHtml(group.name) : "ยังไม่ผูกกลุ่มงาน"}</span>\n          </div>\n          <div class="att-se-meta">\n            <span>เริ่ม ${attTimeShort(record.checkInTime)}${hasIn ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkInLat), Number(record.checkInLon))}" target="_blank" rel="noopener">${Number(record.checkInLat).toFixed(4)}, ${Number(record.checkInLon).toFixed(4)}</a>` : " · ไม่มี GPS"}</span>\n            <span>สิ้นสุด ${record.checkOutTime ? attTimeShort(record.checkOutTime) : "ยังทำงานอยู่"}${hasOut ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkOutLat), Number(record.checkOutLon))}" target="_blank" rel="noopener">${Number(record.checkOutLat).toFixed(4)}, ${Number(record.checkOutLon).toFixed(4)}</a>` : ""}</span>\n          </div>\n          <div class="att-se-foot">\n            <span>${escHtml(record.zone || "ไม่ระบุโซน")} · ${escHtml(record.jobType || "ไม่ระบุประเภทงาน")}</span>\n            <b>${attDurationLabel(record)}</b>\n          </div>\n        </div>\n      </article>`;
+        return `\n      <article class="att-startend-item ${group ? "" : "untagged"}">\n        <div class="att-se-dotline">\n          <span class="att-se-dot start"></span>\n          <span class="att-se-line ${hasOut ? "complete" : ""}"></span>\n          <span class="att-se-dot ${hasOut ? "end" : "pending"}"></span>\n        </div>\n        <div class="att-se-main">\n          <div class="att-se-head">\n            <strong>${escHtml(record.userName || "-")}</strong>\n            <span class="att-se-badge ${group ? "tagged" : "untagged"}">${group ? escHtml(group.name) : "ยังไม่ผูกกลุ่มงาน"}</span>\n          </div>\n          <div class="att-se-meta">\n            <span>เริ่ม ${attTimeShort(record.checkInTime)}${hasIn ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkInLat), Number(record.checkInLon))}" target="_blank" rel="noopener">${Number(record.checkInLat).toFixed(4)}, ${Number(record.checkInLon).toFixed(4)}</a>` : " · ไม่มี GPS"}</span>\n            <span>สิ้นสุด ${record.checkOutTime ? attTimeShort(record.checkOutTime) : "ยังทำงานอยู่"}${hasOut ? ` · <a class="att-gps-link" href="${mapLinkUrl(Number(record.checkOutLat), Number(record.checkOutLon))}" target="_blank" rel="noopener">${Number(record.checkOutLat).toFixed(4)}, ${Number(record.checkOutLon).toFixed(4)}</a>` : ""}</span>\n          </div>\n          <div class="att-se-foot">\n            <span>${record.shiftName ? `กะ ${escHtml(record.shiftName)} ${escHtml(record.shiftStart)}–${escHtml(record.shiftEnd)}${record.shiftLateMinutes > 0 ? ` · สาย ${escHtml(record.shiftLateMinutes)} นาที` : ""} · ` : ""}${escHtml(record.zone || "ไม่ระบุโซน")} · ${escHtml(record.jobType || "ไม่ระบุประเภทงาน")}</span>\n            <b>${attDurationLabel(record)}</b>\n          </div>\n        </div>\n      </article>`;
     }).join("") : `\n    <div class="att-empty-board compact">\n      <div style="font-weight:700">ยังไม่มีประวัติเข้างานวันนี้</div>\n      <div style="font-size:12px;color:var(--muted)">เมื่อพนักงานเช็คอินจาก Mobile จะเห็นเวลาเริ่ม-สิ้นสุดทันที แม้ยังไม่ได้ลากเข้ากลุ่มงาน</div>\n    </div>`;
     list.querySelectorAll(".att-startend-item").forEach((item, index) => {
         const live = records[index] && !records[index].checkOutTime && hasAttPoint(records[index], "live") ? attPoint(records[index], "live") : null;

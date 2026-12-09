@@ -198,6 +198,7 @@ function applyCorrection(db, request, at) {
     const record = existing || { id: `ATC-${request.id}`, userId: request.employeeId, userName: db.users.find(user => user.id === request.employeeId)?.name || request.employeeId, date: request.targetDate, checkInPhoto: null, checkOutPhoto: null };
     const before = { checkInTime: record.checkInTime || null, checkOutTime: record.checkOutTime || null };
     Object.assign(record, { checkInTime: checkIn, checkOutTime: checkOut || null, status: checkOut ? 'checkout' : 'checkin', attendanceStatus: 'approved_correction', correctionRequestId: request.id, correctionAppliedAt: at });
+    if (checkOut) delete record.missingCheckOut;
     record.correctionHistory = [...(record.correctionHistory || []), { requestId: request.id, before, after: { checkInTime: checkIn, checkOutTime: checkOut || null }, at }];
     if (!existing) db.attendance.push(record);
     return record;

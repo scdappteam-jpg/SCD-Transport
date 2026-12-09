@@ -2716,10 +2716,12 @@ async function loadAttendanceStatus() {
     if (!user) return;
     try {
         const res = await api("/api/attendance/today", undefined, "GET");
-        const record = (res.records || []).find(r => r.userId === user.id && !r.checkOutTime);
+        const record = (res.records || []).find(r => r.userId === user.id && !r.checkOutTime && !r.missingCheckOut);
         attState.currentRecord = record || null;
+        attState.shifts = Array.isArray(res.shifts) ? res.shifts : [];
+        renderAttShiftPicker();
         // One check-in and one check-out per day: after check-out the day is done.
-        attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && r.checkOutTime && r.isSimulation !== true) || null;
+        attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null;
         renderAttendanceStatus(record);
     } catch (e) {}
 }
@@ -2760,11 +2762,12 @@ function renderAttendanceStatus(record) {
             const timeEl = $("#attCardTime");
             if (timeEl) timeEl.textContent = "เช็คอิน: " + formatBangkokMobile(record.checkInTime);
             const zoneEl = $("#attCardZone");
-            if (zoneEl) zoneEl.textContent = (record.isSimulation ? "ข้อมูลทดสอบ" : "") + (record.zone ? (record.isSimulation ? " · " : "") + "โซน: " + record.zone : "") + (record.jobType ? "  งาน: " + record.jobType : "");
+            if (zoneEl) zoneEl.textContent = (record.shiftName ? "กะ: " + record.shiftName + " (" + record.shiftStart + "–" + record.shiftEnd + ")  " : "") + (record.isSimulation ? "ข้อมูลทดสอบ" : "") + (record.zone ? (record.isSimulation ? " · " : "") + "โซน: " + record.zone : "") + (record.jobType ? "  งาน: " + record.jobType : "");
             const gpsEl = $("#attCardGps");
             if (gpsEl && record.checkInLat) gpsEl.textContent = "GPS: " + record.checkInLat.toFixed(5) + ", " + record.checkInLon.toFixed(5);
         }
         if (selectors) selectors.hidden = true;
+        if ($("#attShiftPicker")) $("#attShiftPicker").hidden = true;
         if (checkinBtn) checkinBtn.hidden = true;
         if (checkoutBtn) checkoutBtn.hidden = false;
         if (!record.isSimulation) startAttendanceLocationTracking(record);
@@ -2783,6 +2786,7 @@ function renderAttendanceStatus(record) {
         if (card) card.hidden = true;
         // Drivers do not pick a zone or job type: the check-in takes the place from GPS and the job type from the role.
         if (selectors) selectors.hidden = currentUser()?.role === "Driver";
+        if ($("#attShiftPicker")) $("#attShiftPicker").hidden = !(attState.shifts || []).length;
         if (checkinBtn) checkinBtn.hidden = false;
         if (checkoutBtn) checkoutBtn.hidden = true;
         stopAttendanceLocationTracking("inactive", false);
@@ -3136,9 +3140,32 @@ async function takeAttSelfie(kind) {
     }
 }
 
+// Shift picker: shown when Admin has set up shifts; one must be ticked.
+function renderAttShiftPicker() {
+    const box = $("#attShiftPicker");
+    const list = $("#attShiftOptions");
+    if (!box || !list) return;
+    const shifts = attState.shifts || [];
+    const chosen = attState.shiftId && shifts.some(s => s.id === attState.shiftId) ? attState.shiftId : "";
+    attState.shiftId = chosen;
+    list.innerHTML = shifts.map(s => '<label class="att-shift-option"><input type="radio" name="attShift" value="' + escapeHtmlMobile(s.id) + '"' + (s.id === chosen ? " checked" : "") + '><div><strong>' + escapeHtmlMobile(s.name) + '</strong><span>' + escapeHtmlMobile(s.start) + " – " + escapeHtmlMobile(s.end) + (s.overnight ? " (ข้ามคืน)" : "") + "</span></div></label>").join("");
+    list.querySelectorAll('input[name="attShift"]').forEach(input => input.addEventListener("change", () => {
+        attState.shiftId = input.value;
+        box.classList.remove("att-shift-missing");
+    }));
+    if (!shifts.length) box.hidden = true;
+}
+
 async function submitAttCheckin() {
     const user = currentUser();
     if (!user) return toast("กรุณาเข้าสู่ระบบก่อน");
+    const shifts = attState.shifts || [];
+    if (shifts.length && !shifts.some(s => s.id === attState.shiftId)) {
+        const box = $("#attShiftPicker");
+        if (box) { box.hidden = false; box.classList.add("att-shift-missing"); box.scrollIntoView({ behavior: "smooth", block: "center" }); }
+        showAttResult("✕ เลือกกะที่เข้าทำงานก่อนเช็คอิน", true);
+        return;
+    }
     const zone = $("#attZoneSelect")?.value || attState.currentLocation?.name || "";
     const roleJobType = {Driver:"Transport",WH_Staff:"Inbound",WH3_TeamLeader:"Inbound",Team_Transport:"Transport",Terminal:"XRay",Billing:"Other"}[user.role] || "Other";
     const jobType = $("#attJobTypeSelect")?.value || roleJobType;
@@ -3159,7 +3186,8 @@ async function submitAttCheckin() {
             ...selfie,
             ...gps,
             zone: zone,
-            jobType: jobType
+            jobType: jobType,
+            shiftId: attState.shiftId || undefined
         });
         attState.currentRecord = res.record;
         renderAttendanceStatus(res.record);
@@ -4801,7 +4829,7 @@ async function renderMProfile() {
             const res = await fetch(`${API_BASE}/api/attendance/all`);
             const data = await res.json();
             const mine = (data.records || []).filter(r => r.userId === user.id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 7);
-            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : "ทำงานอยู่"}</span>\n          ${r.checkInLat ? `<a href="${mapLinkUrl(r.checkInLat, r.checkInLon)}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
+            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : r.missingCheckOut ? "ไม่ได้เช็คเอาต์" : "ทำงานอยู่"}</span>\n          ${r.checkInLat ? `<a href="${mapLinkUrl(r.checkInLat, r.checkInLon)}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
         } catch (e) {
             hist.innerHTML = `<div class="fo-empty">โหลดไม่สำเร็จ</div>`;
         }

@@ -10050,6 +10050,34 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings });
     }
+    if (req.method === "POST" && pathname === "/api/hr/attendance-shifts") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        if (!actor || ![ "Admin", "Executive" ].includes(actor.role)) return sendJson(res, 403, { error: "เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น" });
+        let shifts;
+        try { shifts = attendanceShift.cleanShifts(payload.shifts, { newId: () => `SHIFT-${Date.now()}-${crypto.randomBytes(3).toString("hex")}` }); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        db.hr.settings.attendance = { ...(db.hr.settings.attendance || {}), shifts };
+        hrWorkflows.audit(db, actor, pathname, { action: `shifts:${shifts.length}` }, nowIso());
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, settings: db.hr.settings });
+    }
+    if (req.method === "POST" && pathname === "/api/hr/attendance-cleanup") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        if (!actor || actor.role !== "Admin") return sendJson(res, 403, { error: "เฉพาะผู้ดูแลระบบเท่านั้น" });
+        const apply = payload.apply === true;
+        let result;
+        try { result = attendanceShift.cleanup(db, payload, { actor, at: nowIso(), apply }); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        if (apply) {
+            hrWorkflows.audit(db, actor, pathname, { action: `closed:${result.close.length} removed:${result.remove.length}` }, nowIso());
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, applied: apply, ...result });
+    }
     if (req.method === "POST" && pathname === "/api/hr/payroll-profile") {
         const payload = await parseBody(req);
         const db = readDb();
@@ -10350,7 +10378,8 @@ async function handleApi(req, res, pathname) {
         });
         return sendJson(res, 200, {
             records: enriched,
-            date: today
+            date: today,
+            shifts: attendanceShift.activeShifts(db).map(({ id, name, start, end, overnight }) => ({ id, name, start, end, overnight }))
         });
     }
     if (req.method === "GET" && pathname === "/api/attendance/location-status") {
@@ -10434,6 +10463,10 @@ async function handleApi(req, res, pathname) {
             code: existing.checkOutTime ? "ATTENDANCE_ALREADY_COMPLETED" : "ATTENDANCE_ALREADY_CHECKED_IN",
             record: existing
         });
+        // Once Admin has set up shifts, every real check-in names one.
+        let shiftFields;
+        try { shiftFields = attendanceShift.shiftForCheckIn(db, payload.shiftId, nowIso(), { simulation: isSimulation }); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         let selfieBytes = null;
         if (!isSimulation) {
             try { selfieBytes = attendanceSelfie.accept(db, payload, "checkin"); }
@@ -10476,6 +10509,7 @@ async function handleApi(req, res, pathname) {
             checkOutLon: null,
             zone: zone || "",
             jobType: jobType || "",
+            ...(shiftFields || {}),
             isSimulation: isSimulation,
             testHouse: isSimulation ? String(testHouse || "").trim() : "",
             status: "checkin",
@@ -10512,7 +10546,7 @@ async function handleApi(req, res, pathname) {
         if (accuracyMeters !== null && (!Number.isFinite(accuracyMeters) || accuracyMeters < 0 || accuracyMeters > 5000)) {
             return sendJson(res, 400, { error: "ค่าความแม่นยำ GPS ไม่ถูกต้อง" });
         }
-        const record = (db.attendance || []).filter(item => item.userId === userId && !item.checkOutTime && item.isSimulation !== true)
+        const record = (db.attendance || []).filter(item => item.userId === userId && attendanceShift.isOpen(item) && item.isSimulation !== true)
             .sort((a, b) => String(a.checkInTime || "").localeCompare(String(b.checkInTime || ""))).at(-1);
         if (!record) return sendJson(res, 409, { error: "ต้องเช็กอินก่อนเริ่มแชร์ตำแหน่ง", code: "ATTENDANCE_NOT_ACTIVE" });
         const receivedAt = nowIso();
@@ -10576,7 +10610,7 @@ async function handleApi(req, res, pathname) {
         const reason = ["logout", "manual", "max_12_hours"].includes(payload.reason) ? payload.reason : "manual";
         const db = readDb();
         const actor = sessionUser(db, req);
-        const record = (db.attendance || []).filter(item => item.userId === userId && !item.checkOutTime && item.isSimulation !== true)
+        const record = (db.attendance || []).filter(item => item.userId === userId && attendanceShift.isOpen(item) && item.isSimulation !== true)
             .sort((a, b) => String(a.checkInTime || "").localeCompare(String(b.checkInTime || ""))).at(-1);
         if (!record) return sendJson(res, 200, { ok: true, stopped: false });
         const stoppedAt = nowIso();
@@ -10614,7 +10648,7 @@ async function handleApi(req, res, pathname) {
             timeZone: TZ
         });
         // A night shift checked in before midnight is closed the next morning.
-        const record = db.attendance.find(r => r.userId === userId && r.date === today && !r.checkOutTime)
+        const record = db.attendance.find(r => r.userId === userId && r.date === today && attendanceShift.isOpen(r))
             || attendanceShift.openShift(db.attendance, userId, { isSimulation: false })
             || attendanceShift.openShift(db.attendance, userId, { isSimulation: true });
         if (!record) return sendJson(res, 404, {
