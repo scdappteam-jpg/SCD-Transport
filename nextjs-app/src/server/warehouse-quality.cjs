@@ -89,7 +89,8 @@ function tagPlan(db, job, actor, p, scans, at) {
     return {revision:revision+1,mode,stickerColor,tags,taggedBy:actor.id,taggedAt:at};
 }
 function approvalPlan(db, job, actor, p, scans, at) {
-    roles(actor,['QA_Inspector','Check_House']);
+    // WH staff rotate duties, so they may QA too; never a House they tagged themselves (below).
+    roles(actor,['QA_Inspector','Check_House','WH_Staff','WH3_TeamLeader']);
     const tagging = job.tagInspection;
     if (!tagging) fail('ยังไม่มีบันทึกติดแท็ก');
     if (tagging.taggedBy===actor.id) fail('ผู้ติดแท็กและผู้ตรวจ QA ต้องเป็นคนละคน',403);

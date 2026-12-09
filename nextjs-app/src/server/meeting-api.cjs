@@ -80,7 +80,7 @@ async function handle({db,actor,path,method,payload:p={},query={},at,scanUrl,sav
     require('./warehouse-inbound.cjs').assertNotHeld(job);
     if(!Array.isArray(p.scanImages)||!p.scanImages.length||p.scanImages.length>2)fail('ต้องส่งภาพสแกนบาร์โค้ด 1 หรือ 2 ภาพ ไม่มีการอนุมัติด้วยมือ');
     if(path.endsWith('/tag'))allowed(actor,['WH_Staff','WH3_TeamLeader','Tagging_Staff']);
-    if(path.endsWith('/scan'))allowed(actor,['QA_Inspector','Check_House']);
+    if(path.endsWith('/scan'))allowed(actor,['QA_Inspector','Check_House','WH_Staff','WH3_TeamLeader']);
     // Never accept barcode strings or flags supplied by the browser as scan proof.
     const scans=[];for(const image of p.scanImages)scans.push(await scanImage(image,scanUrl));
     if(path==='/api/warehouse/quality/tag'){

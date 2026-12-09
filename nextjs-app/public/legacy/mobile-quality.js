@@ -7,7 +7,8 @@
     const byId = id => document.getElementById(id);
     const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const TAGGERS = [ "WH_Staff", "WH3_TeamLeader", "Tagging_Staff" ];
-    const INSPECTORS = [ "QA_Inspector", "Check_House" ];
+    // WH staff rotate duties: they tag and also QA, but never a House they tagged themselves.
+    const INSPECTORS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader" ];
     const role = () => (typeof currentUser === "function" ? currentUser()?.role : "") || "";
     const houseOf = value => (typeof normalizeHouseBarcode === "function" ? normalizeHouseBarcode(value) : String(value || "").trim());
     const time = value => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "-";
@@ -27,19 +28,26 @@
     let qualityJob = null;
     // What this person should do next on the House on screen; step 2 shows only when there is
     // something for them to do there. The server still decides (roles, tagger != QA, revision).
+    // tag / qa: which of the two buttons to show for this House.
     function nextStep(j, r, me) {
         const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
+        if (TAGGERS.includes(r) && INSPECTORS.includes(r)) {
+            if (!tag) return { text: "ขั้นต่อไป: เลือกชนิดแท็ก ถ่ายรูปบาร์โค้ด แล้วกด ลงทะเบียนแท็ก", act: true, tag: true };
+            if (qaCurrent) return { text: "QA ผ่านแล้ว · ถ้าลงทะเบียนแท็กใหม่ QA ต้องตรวจซ้ำ", act: true, done: true, tag: true };
+            if (tag.taggedBy === me) return { text: "คุณติดแท็ก House นี้ ต้องให้เพื่อนคนอื่นสแกนตรวจ QA · ลงทะเบียนใหม่ได้ถ้าแท็กผิด", act: true, tag: true };
+            return { text: "ขั้นต่อไป: ถ่ายรูปบาร์โค้ดแท็กใหม่ (ห้ามใช้รูปเดิม) แล้วกด QA สแกนตรวจ", act: true, qa: true };
+        }
         if (INSPECTORS.includes(r)) {
             if (j.pairScanRequired && (j.qaApproval || j.lastPairScan)) return { text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ให้สแกนคู่บาร์โค้ดในขั้นที่ 3", act: false };
             if (qaCurrent) return { text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", act: false, done: true };
             if (!tag) return { text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน", act: false };
             if (tag.taggedBy === me) return { text: "คุณเป็นคนติดแท็ก House นี้ ต้องให้ QA คนอื่นสแกนตรวจ", act: false };
-            return { text: "ขั้นต่อไป: ถ่ายรูปบาร์โค้ดแท็กใหม่ (ห้ามใช้รูปเดิม) แล้วกด QA สแกนตรวจ", act: true };
+            return { text: "ขั้นต่อไป: ถ่ายรูปบาร์โค้ดแท็กใหม่ (ห้ามใช้รูปเดิม) แล้วกด QA สแกนตรวจ", act: true, qa: true };
         }
         if (TAGGERS.includes(r)) {
-            if (!tag) return { text: "ขั้นต่อไป: เลือกชนิดแท็ก ถ่ายรูปบาร์โค้ด แล้วกด ลงทะเบียนแท็ก", act: true };
-            if (qaCurrent) return { text: "QA ผ่านแล้ว · ถ้าลงทะเบียนแท็กใหม่ QA ต้องตรวจซ้ำ", act: true, done: true };
-            return { text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ · ลงทะเบียนใหม่ได้ถ้าแท็กผิด", act: true };
+            if (!tag) return { text: "ขั้นต่อไป: เลือกชนิดแท็ก ถ่ายรูปบาร์โค้ด แล้วกด ลงทะเบียนแท็ก", act: true, tag: true };
+            if (qaCurrent) return { text: "QA ผ่านแล้ว · ถ้าลงทะเบียนแท็กใหม่ QA ต้องตรวจซ้ำ", act: true, done: true, tag: true };
+            return { text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ · ลงทะเบียนใหม่ได้ถ้าแท็กผิด", act: true, tag: true };
         }
         return { text: qaCurrent ? "QA ผ่านแล้ว" : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็ก", act: false };
     }
@@ -63,6 +71,9 @@
         next.className = "mq-next" + (step.done ? " mq-next-done" : step.act ? " mq-next-act" : "");
         next.hidden = false;
         byId("mqTagSection").hidden = !step.act;
+        byId("mqTagBtn").hidden = !step.tag;
+        byId("mqQaBtn").hidden = !step.qa;
+        byId("mqTagFields").hidden = !step.tag;
         const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval;
         const qaCurrent = Boolean(j.qaApproved && qa);
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
@@ -84,17 +95,21 @@
         if (!waitRole()) { section.hidden = true; byId("mqWaitList").innerHTML = ""; return; }
         waitBusy = true;
         try {
-            const kinds = INSPECTORS.includes(role()) ? [ "qa", "pair" ] : TAGGERS.includes(role()) ? [ "tag" ] : [ "pair" ];
+            const r = role(), me = (typeof currentUser === "function" ? currentUser()?.id : "") || "";
+            const kinds = [ ...(TAGGERS.includes(r) ? [ "tag" ] : []), ...(INSPECTORS.includes(r) ? [ "qa" ] : []), ...(PAIR_SCANNERS.includes(r) ? [ "pair" ] : []) ];
             const rows = [];
             for (const kind of kinds) {
                 const data = await api("/api/warehouse/quality?waiting=" + kind, null, "GET");
-                for (const j of data.jobs || []) if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
+                for (const j of data.jobs || []) {
+                    if (kind === "qa" && j.tagInspection?.taggedBy === me) continue; // their own tag: someone else must QA
+                    if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
+                }
             }
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = rows.length
                 ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "รอติดแท็ก", qa: "รอ QA สแกนตรวจ" }[kind]}</em></button>`).join("")
-                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House ที่รับของแล้วรอติดแท็กตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
+                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House รอติดแท็กหรือรอ QA ตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
         } finally { waitBusy = false; }
     }
     // ---------- Pair scan (Master/Flight changed after QA) ----------
