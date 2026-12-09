@@ -7,7 +7,8 @@
     const byId = id => document.getElementById(id);
     const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const TAGGERS = [ "WH_Staff", "WH3_TeamLeader", "Tagging_Staff" ];
-    const INSPECTORS = [ "QA_Inspector", "Check_House" ];
+    // WH staff rotate duties: they tag and also QA, but never a House they tagged themselves.
+    const INSPECTORS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader" ];
     const role = () => (typeof currentUser === "function" ? currentUser()?.role : "") || "";
     const houseOf = value => (typeof normalizeHouseBarcode === "function" ? normalizeHouseBarcode(value) : String(value || "").trim());
     const time = value => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "-";
@@ -17,93 +18,134 @@
     };
 
     // Photos for barcode reading: keep more detail than ordinary evidence.
-    async function barcodePhotos(input) {
+    async function barcodePhotos(files) {
         const out = [];
-        for (const file of Array.from(input.files || [])) out.push(await fileToCompressedBase64({ files: [ file ] }, 1800, .88));
+        for (const file of files) out.push(await fileToCompressedBase64({ files: [ file ] }, 1800, .88));
         return out;
     }
 
-    // ---------- Tag / QA tab ----------
-    let qualityJob = null;
-    // What this person should do next on the House on screen; step 2 shows only when there is
-    // something for them to do there. The server still decides (roles, tagger != QA, revision).
-    function nextStep(j, r, me) {
+    // ---------- Tag / QA tab: one step per screen ----------
+    // Flows: tag = pick House → tag type → photo + confirm; qa = pick → photo + confirm;
+    // pair = pick → pair scan; none = pick → why there is nothing to do. Then a done screen.
+    // The server still decides everything (roles, tagger != QA, revision, barcode reading).
+    let qualityJob = null, flow = "", step = "pick", photos = [], doneText = "";
+    const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
+    const me = () => (typeof currentUser === "function" ? currentUser()?.id : "") || "";
+    const FLOW_STEPS = { tag: [ "pick", "type", "photo" ], qa: [ "pick", "photo" ], pair: [ "pick", "pair" ], none: [ "pick", "info" ] };
+    const TITLES = { pick: "เลือก House", type: "เลือกชนิดแท็ก", photo: "ถ่ายรูปบาร์โค้ด แล้วยืนยัน", pair: "สแกนคู่ House + Master", info: "ดูสถานะ House", done: "เสร็จแล้ว" };
+
+    // What this person can do on the House: which flow, and the one-line reason shown on screen.
+    function nextStep(j, r, mine) {
         const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
-        if (INSPECTORS.includes(r)) {
-            if (j.pairScanRequired && (j.qaApproval || j.lastPairScan)) return { text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ให้สแกนคู่บาร์โค้ดในขั้นที่ 3", act: false };
-            if (qaCurrent) return { text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", act: false, done: true };
-            if (!tag) return { text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน", act: false };
-            if (tag.taggedBy === me) return { text: "คุณเป็นคนติดแท็ก House นี้ ต้องให้ QA คนอื่นสแกนตรวจ", act: false };
-            return { text: "ขั้นต่อไป: ถ่ายรูปบาร์โค้ดแท็กใหม่ (ห้ามใช้รูปเดิม) แล้วกด QA สแกนตรวจ", act: true };
-        }
-        if (TAGGERS.includes(r)) {
-            if (!tag) return { text: "ขั้นต่อไป: เลือกชนิดแท็ก ถ่ายรูปบาร์โค้ด แล้วกด ลงทะเบียนแท็ก", act: true };
-            if (qaCurrent) return { text: "QA ผ่านแล้ว · ถ้าลงทะเบียนแท็กใหม่ QA ต้องตรวจซ้ำ", act: true, done: true };
-            return { text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ · ลงทะเบียนใหม่ได้ถ้าแท็กผิด", act: true };
-        }
-        return { text: qaCurrent ? "QA ผ่านแล้ว" : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็ก", act: false };
+        const canTag = TAGGERS.includes(r), canQa = INSPECTORS.includes(r);
+        if (j.pairScanRequired && (j.qaApproval || j.lastPairScan) && PAIR_SCANNERS.includes(r)) return { flow: "pair", text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนคู่ House + Master ก่อนปล่อยสินค้า" };
+        if (qaCurrent) return { flow: "none", text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
+        if (!tag) return canTag ? { flow: "tag", text: "House นี้ยังไม่ติดแท็ก" } : { flow: "none", text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน" };
+        if (tag.taggedBy === mine) return { flow: "none", text: canQa ? "คุณติดแท็ก House นี้เอง ต้องให้เพื่อนคนอื่นสแกนตรวจ QA" : "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
+        if (canQa) return { flow: "qa", text: "แท็กแล้ว รอ QA สแกนตรวจ" };
+        return { flow: "none", text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
     }
+    const photosNeeded = () => (flow === "tag" ? byId("mqMode").value : qualityJob?.tagInspection?.mode) === "Pair" ? 2 : 1;
+
+    function renderStepper() {
+        const steps = step === "done" ? [ ...(FLOW_STEPS[flow] || [ "pick" ]), "done" ] : FLOW_STEPS[flow] || [ "pick", "photo" ];
+        const at = Math.max(0, steps.indexOf(step));
+        byId("mqStepNo").textContent = step === "done" ? "ครบทุกขั้นแล้ว" : !flow ? "ขั้นที่ 1 · แตะ House ที่จะทำ" : `ขั้นที่ ${at + 1} จาก ${steps.length}`;
+        byId("mqStepTitle").textContent = TITLES[step] || "";
+        byId("mqDots").innerHTML = !flow ? "" : steps.filter(x => x !== "done").map((x, i) => `<i class="${i < at || step === "done" ? "on" : i === at ? "now" : ""}"></i>`).join("");
+        byId("mqBack").hidden = step === "pick" || step === "done";
+    }
+    function show(id, on) { const el = byId(id); if (el) el.hidden = !on; }
     function renderQuality() {
         const box = byId("mqJob");
         if (!box) return;
-        const r = role(), canTag = TAGGERS.includes(r), canQa = INSPECTORS.includes(r);
-        byId("mqTagBtn").hidden = !canTag;
-        byId("mqQaBtn").hidden = !canQa;
-        byId("mqTagFields").hidden = !canTag;
-        const who = ((typeof currentUser === "function" ? currentUser()?.id : "") || "") + "/" + r;
+        const r = role();
+        const who = me() + "/" + r;
         if (who !== waitLoadedFor) {
-            // Another person signed in on this phone: drop the previous person's House and list.
-            if (waitLoadedFor) { qualityJob = null; byId("mqWaitList").innerHTML = ""; byId("mqMsg").textContent = ""; }
+            // Another person signed in on this phone: start over from the House list.
+            if (waitLoadedFor) resetToPick(false);
             if (!waitBusy) loadWaiting().catch(() => {});
-        } else if (Date.now() - waitLoadedAt > 60000 && !waitBusy) loadWaiting().catch(() => {});
-        const next = byId("mqNext");
-        if (!qualityJob) { box.innerHTML = ""; next.hidden = true; byId("mqTagSection").hidden = true; return; }
-        const step = nextStep(qualityJob, r, (typeof currentUser === "function" ? currentUser()?.id : "") || "");
-        next.textContent = step.text;
-        next.className = "mq-next" + (step.done ? " mq-next-done" : step.act ? " mq-next-act" : "");
-        next.hidden = false;
-        byId("mqTagSection").hidden = !step.act;
-        const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval;
-        const qaCurrent = Boolean(j.qaApproved && qa);
+        } else if (step === "pick" && Date.now() - waitLoadedAt > 60000 && !waitBusy) loadWaiting().catch(() => {});
+        if (!qualityJob && step !== "pick" && step !== "done") step = "pick";
+        renderStepper();
+        show("mqStepPick", step === "pick");
+        show("mqJobSection", qualityJob && step !== "pick" && step !== "done");
+        show("mqTagSection", step === "type" || step === "photo");
+        show("mqTagFields", step === "type");
+        show("mqPhotoFields", step === "photo");
+        show("mqPairSection", step === "pair");
+        show("mqDoneSection", step === "done");
+        byId("mqDoneText").textContent = doneText;
+        if (!qualityJob) { box.innerHTML = ""; show("mqNext", false); return; }
+        const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval, qaCurrent = Boolean(j.qaApproved && qa);
+        const ns = nextStep(j, r, me());
+        byId("mqNext").textContent = ns.text;
+        byId("mqNext").className = "mq-next" + (ns.done ? " mq-next-done" : step === "info" ? "" : " mq-next-act");
+        show("mqNext", true);
+        show("mqNoneActions", step === "info");
+        show("mqRetagBtn", step === "info" && Boolean(ns.retag));
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
-            <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : " · ยังไม่มี Master"} · ${esc(typeof jobStatusTh === "function" ? jobStatusTh(j.status) : j.status || "")}</small>
-            <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว · rev ${esc(tag.revision)} · ${esc(j.taggedByName || tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
+            <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : " · ยังไม่มี Master"}</small>
+            <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว (${esc(tag.mode || "")}) · ${esc(j.taggedByName || tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
             <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(j.approvedByName || qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
+        document.querySelectorAll(".mq-choice-btn").forEach(b => { const on = b.dataset.mode === byId("mqMode").value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
+        if (step === "photo") {
+            const need = photosNeeded();
+            byId("mqPhotoHint").textContent = flow === "qa"
+                ? `ถ่ายรูปบาร์โค้ดบนแท็กใหม่ ${need} รูป (ห้ามใช้รูปของคนติดแท็ก)`
+                : `ถ่ายรูปบาร์โค้ดบนแท็ก ${need} รูป ให้เห็นบาร์โค้ดชัดทั้งแถบ`;
+            byId("mqPhotoCount").textContent = `ถ่ายแล้ว ${photos.length} จาก ${need} รูป` + (photos.length >= need ? " ✓" : "");
+            byId("mqPhotoCount").classList.toggle("ok", photos.length >= need);
+            show("mqPhotoClear", photos.length > 0);
+            document.querySelector(".mq-photo-btn").hidden = photos.length >= need;
+            show("mqTagBtn", flow === "tag");
+            show("mqQaBtn", flow === "qa");
+            byId("mqTagBtn").disabled = byId("mqQaBtn").disabled = photos.length < need;
+        }
         renderPair();
-        if (tag?.mode) byId("mqMode").value = tag.mode;
         if (tag?.stickerColor && !byId("mqColor").value) byId("mqColor").value = tag.stickerColor;
     }
+    function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    function resetToPick(reload = true) {
+        qualityJob = null; flow = ""; step = "pick"; photos = []; doneText = "";
+        byId("mqHouse").value = ""; byId("mqMsg").textContent = ""; byId("mqWaitList").innerHTML = "";
+        if (reload) loadWaiting().catch(() => {});
+    }
+    function back() {
+        if (step === "photo" && flow === "tag") { photos = []; return go("type"); }
+        resetToPick(); go("pick");
+    }
+
     // ---------- Waiting list: Houses where it is this person's turn ----------
-    const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
     let waitLoadedAt = 0, waitBusy = false, waitLoadedFor = "";
-    const waitRole = () => TAGGERS.includes(role()) || INSPECTORS.includes(role()) || PAIR_SCANNERS.includes(role());
     async function loadWaiting() {
         const section = byId("mqWaitSection");
         if (!section) return;
-        waitLoadedFor = ((typeof currentUser === "function" ? currentUser()?.id : "") || "") + "/" + role();
-        if (!waitRole()) { section.hidden = true; byId("mqWaitList").innerHTML = ""; return; }
+        const r = role(), mine = me();
+        waitLoadedFor = mine + "/" + r;
+        const kinds = [ ...(TAGGERS.includes(r) ? [ "tag" ] : []), ...(INSPECTORS.includes(r) ? [ "qa" ] : []), ...(PAIR_SCANNERS.includes(r) ? [ "pair" ] : []) ];
+        if (!kinds.length) { section.hidden = true; byId("mqWaitList").innerHTML = ""; return; }
         waitBusy = true;
         try {
-            const kinds = INSPECTORS.includes(role()) ? [ "qa", "pair" ] : TAGGERS.includes(role()) ? [ "tag" ] : [ "pair" ];
             const rows = [];
             for (const kind of kinds) {
                 const data = await api("/api/warehouse/quality?waiting=" + kind, null, "GET");
-                for (const j of data.jobs || []) if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
+                for (const j of data.jobs || []) {
+                    if (kind === "qa" && j.tagInspection?.taggedBy === mine) continue; // their own tag: someone else must QA
+                    if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
+                }
             }
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "รอติดแท็ก", qa: "รอ QA สแกนตรวจ" }[kind]}</em></button>`).join("")
-                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House ที่รับของแล้วรอติดแท็กตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" }[kind]}</em></button>`).join("")
+                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House รอติดแท็กหรือรอ QA ตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
         } finally { waitBusy = false; }
     }
     // ---------- Pair scan (Master/Flight changed after QA) ----------
     function renderPair() {
-        const section = byId("mqPairSection");
-        if (!section) return;
         const j = qualityJob;
-        section.hidden = !j || !PAIR_SCANNERS.includes(role()) || !(j.pairScanRequired || j.lastPairScan);
-        if (section.hidden) return;
+        if (!j || step !== "pair") return;
         const last = j.lastPairScan;
         byId("mqPairInfo").innerHTML = j.pairScanRequired
             ? `<b>ต้องสแกนคู่ก่อนปล่อยสินค้า</b><br>Master ล่าสุด ${esc(j.master || "-")} · Flight ${esc(j.flightNo || "-")}${last && !last.ok ? `<br>ครั้งล่าสุดไม่ตรง: บน ${esc(last.houseCode)} · ล่าง ${esc(last.masterCode)}` : ""}`
@@ -111,47 +153,66 @@
         byId("mqPairBtn").disabled = !j.pairScanRequired;
     }
     async function submitPair() {
-        if (!qualityJob) throw new Error("ค้นหา House ก่อน");
+        if (!qualityJob) throw new Error("เลือก House ก่อน");
         const houseCode = byId("mqPairHouse").value.trim(), masterCode = byId("mqPairMaster").value.trim();
         if (!houseCode || !masterCode) throw new Error("สแกนให้ครบทั้งบาร์โค้ดบน (House) และล่าง (Master)");
         try {
             await api("/api/qa/pair-scan", { houseNumber: qualityJob.houseNumber, houseCode, masterCode });
-        } finally {
-            await findQuality(qualityJob.houseNumber).catch(() => {});
-            loadWaiting().catch(() => {});
+        } catch (error) {
+            await refreshJob().catch(() => {});
+            throw error;
         }
         byId("mqPairHouse").value = byId("mqPairMaster").value = "";
-        byId("mqPairMsg").textContent = "คู่บาร์โค้ดตรงกับแผนล่าสุด ปล่อยสินค้าได้";
-        toast(byId("mqPairMsg").textContent);
+        finish(`สแกนคู่ House ${qualityJob.houseNumber} ตรงกับแผนล่าสุด ปล่อยสินค้าได้`);
     }
 
+    async function lookup(house) {
+        const data = await api("/api/warehouse/quality?query=" + encodeURIComponent(house), null, "GET");
+        return (data.jobs || []).find(j => [ j.houseNumber, j.hawbNumber, j.onhandNumber ].includes(house));
+    }
+    async function refreshJob() { if (qualityJob) qualityJob = await lookup(qualityJob.houseNumber) || qualityJob; }
+    // Open a House and jump to the first step this person has on it.
     async function findQuality(raw) {
         const house = houseOf(raw);
         if (!house) throw new Error("กรอกหรือสแกนเลข House ก่อน");
-        const data = await api("/api/warehouse/quality?query=" + encodeURIComponent(house), null, "GET");
-        const match = (data.jobs || []).find(j => [ j.houseNumber, j.hawbNumber, j.onhandNumber ].includes(house));
+        const match = await lookup(house);
         if (!match) throw new Error(`ไม่พบ House ${house} ที่ยังเปิดงานอยู่`);
-        qualityJob = match;
+        qualityJob = match; photos = []; doneText = "";
         byId("mqHouse").value = match.houseNumber;
-        renderQuality();
+        const ns = nextStep(match, role(), me());
+        flow = ns.flow;
+        if (flow === "tag" && match.trackType) byId("mqMode").value = match.trackType === "Pair" ? "Pair" : "Single";
+        go({ tag: "type", qa: "photo", pair: "pair", none: "info" }[flow]);
+    }
+    function finish(text) {
+        doneText = text; photos = []; qualityJob = null;
+        toast(text);
+        loadWaiting().catch(() => {});
+        go("done");
     }
     async function submitQuality(kind) {
-        if (!qualityJob) throw new Error("ค้นหา House ก่อน");
-        const scanImages = await barcodePhotos(byId("mqImages"));
-        if (!scanImages.length) throw new Error("ถ่ายรูปบาร์โค้ดแท็กก่อน");
-        if (scanImages.length > 2) throw new Error("แนบรูปได้ไม่เกิน 2 รูป (Pair)");
-        await api("/api/warehouse/quality/" + kind, {
-            houseNumber: qualityJob.houseNumber,
-            tagMode: byId("mqMode").value,
-            stickerColor: byId("mqColor").value.trim(),
-            expectedRevision: qualityJob.tagInspection?.revision || 0,
-            scanImages
-        });
-        byId("mqImages").value = "";
-        loadWaiting().catch(() => {});
-        byId("mqMsg").textContent = kind === "tag" ? "ลงทะเบียนแท็กแล้ว รอ QA คนละบัญชีสแกนตรวจ" : "QA ผ่าน ระบบอ่านบาร์โค้ดตรงกับ House แล้ว";
-        toast(byId("mqMsg").textContent);
-        await findQuality(qualityJob.houseNumber);
+        if (!qualityJob) throw new Error("เลือก House ก่อน");
+        const need = photosNeeded();
+        if (photos.length < need) throw new Error(`ถ่ายรูปบาร์โค้ดให้ครบ ${need} รูปก่อน`);
+        const scanImages = await barcodePhotos(photos.slice(0, need));
+        const house = qualityJob.houseNumber;
+        try {
+            await api("/api/warehouse/quality/" + kind, {
+                houseNumber: house,
+                tagMode: byId("mqMode").value,
+                stickerColor: byId("mqColor").value.trim(),
+                expectedRevision: qualityJob.tagInspection?.revision || 0,
+                scanImages
+            });
+        } catch (error) {
+            // Keep the person on the photo step with a clear reason; photos must be retaken.
+            photos = [];
+            await refreshJob().catch(() => {});
+            renderQuality();
+            byId("mqMsg").textContent = "✕ " + (error.message || "บันทึกไม่สำเร็จ") + " · ถ่ายรูปใหม่แล้วลองอีกครั้ง";
+            throw error;
+        }
+        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QA` : `QA ผ่าน House ${house} แล้ว · ระบบอ่านบาร์โค้ดตรงกับแท็ก`);
     }
 
     // ---------- Inbound: inspection and per-piece scan ----------
@@ -223,13 +284,25 @@
         byId("mqHouse").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); byId("mqFindBtn").click(); } });
         byId("mqCameraBtn").addEventListener("click", () => scanWithCamera(code => { byId("mqHouse").value = code; byId("mqFindBtn").click(); }));
         act("mqTagBtn", () => submitQuality("tag"));
+        byId("mqImages").addEventListener("change", e => {
+            photos = [ ...photos, ...Array.from(e.target.files || []) ].slice(0, photosNeeded());
+            e.target.value = "";
+            renderQuality();
+        });
+        byId("mqPhotoClear").addEventListener("click", () => { photos = []; renderQuality(); });
+        document.querySelectorAll(".mq-choice-btn").forEach(b => b.addEventListener("click", () => { byId("mqMode").value = b.dataset.mode; renderQuality(); }));
+        byId("mqTypeNext").addEventListener("click", () => { photos = []; go("photo"); });
+        byId("mqBack").addEventListener("click", back);
+        byId("mqOtherBtn").addEventListener("click", () => { resetToPick(); go("pick"); });
+        byId("mqNextHouseBtn").addEventListener("click", () => { resetToPick(); go("pick"); });
+        byId("mqRetagBtn").addEventListener("click", () => { flow = "tag"; byId("mqMode").value = qualityJob?.tagInspection?.mode === "Pair" ? "Pair" : "Single"; go("type"); });
         act("mqQaBtn", () => submitQuality("scan"));
         act("mqPairBtn", submitPair);
         act("mqWaitRefresh", loadWaiting);
         byId("mqWaitList").addEventListener("click", e => {
             const item = e.target.closest(".mq-wait-item");
             if (!item) return;
-            runAction(item, () => findQuality(item.dataset.house).then(() => byId("mqJob").scrollIntoView({ behavior: "smooth", block: "start" })));
+            runAction(item, () => findQuality(item.dataset.house));
         });
         byId("mqPairHouseCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairHouse").value = code; }));
         byId("mqPairMasterCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairMaster").value = code; }));
