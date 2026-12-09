@@ -25,13 +25,39 @@
 
     // ---------- Tag / QA tab ----------
     let qualityJob = null;
+    // What this person should do next on the House on screen; step 2 shows only when there is
+    // something for them to do there. The server still decides (roles, tagger != QA, revision).
+    function nextStep(j, r, me) {
+        const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
+        if (INSPECTORS.includes(r)) {
+            if (j.pairScanRequired) return { text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ให้สแกนคู่บาร์โค้ดในขั้นที่ 3", act: false };
+            if (qaCurrent) return { text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", act: false, done: true };
+            if (!tag) return { text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน", act: false };
+            if (tag.taggedBy === me) return { text: "คุณเป็นคนติดแท็ก House นี้ ต้องให้ QA คนอื่นสแกนตรวจ", act: false };
+            return { text: "ขั้นต่อไป: ถ่ายรูปบาร์โค้ดแท็กใหม่ (ห้ามใช้รูปเดิม) แล้วกด QA สแกนตรวจ", act: true };
+        }
+        if (TAGGERS.includes(r)) {
+            if (!tag) return { text: "ขั้นต่อไป: เลือกชนิดแท็ก ถ่ายรูปบาร์โค้ด แล้วกด ลงทะเบียนแท็ก", act: true };
+            if (qaCurrent) return { text: "QA ผ่านแล้ว · ถ้าลงทะเบียนแท็กใหม่ QA ต้องตรวจซ้ำ", act: true, done: true };
+            return { text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ · ลงทะเบียนใหม่ได้ถ้าแท็กผิด", act: true };
+        }
+        return { text: qaCurrent ? "QA ผ่านแล้ว" : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็ก", act: false };
+    }
     function renderQuality() {
         const box = byId("mqJob");
         if (!box) return;
         const r = role(), canTag = TAGGERS.includes(r), canQa = INSPECTORS.includes(r);
         byId("mqTagBtn").hidden = !canTag;
         byId("mqQaBtn").hidden = !canQa;
-        if (!qualityJob) { box.innerHTML = ""; return; }
+        byId("mqTagFields").hidden = !canTag;
+        if (Date.now() - waitLoadedAt > 60000 && waitRole() && !waitBusy) loadWaiting().catch(() => {});
+        const next = byId("mqNext");
+        if (!qualityJob) { box.innerHTML = ""; next.hidden = true; byId("mqTagSection").hidden = true; return; }
+        const step = nextStep(qualityJob, r, (typeof currentUser === "function" ? currentUser()?.id : "") || "");
+        next.textContent = step.text;
+        next.className = "mq-next" + (step.done ? " mq-next-done" : step.act ? " mq-next-act" : "");
+        next.hidden = false;
+        byId("mqTagSection").hidden = !step.act;
         const j = qualityJob, tag = j.tagInspection, qa = j.qaApproval;
         const qaCurrent = Boolean(j.qaApproved && qa);
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
@@ -42,8 +68,30 @@
         if (tag?.mode) byId("mqMode").value = tag.mode;
         if (tag?.stickerColor && !byId("mqColor").value) byId("mqColor").value = tag.stickerColor;
     }
-    // ---------- Pair scan (Master/Flight changed after QA) ----------
+    // ---------- Waiting list: Houses where it is this person's turn ----------
     const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
+    let waitLoadedAt = 0, waitBusy = false;
+    const waitRole = () => INSPECTORS.includes(role()) || PAIR_SCANNERS.includes(role());
+    async function loadWaiting() {
+        const section = byId("mqWaitSection");
+        if (!section) return;
+        if (!waitRole()) { section.hidden = true; return; }
+        waitBusy = true;
+        try {
+            const kinds = INSPECTORS.includes(role()) ? [ "qa", "pair" ] : [ "pair" ];
+            const rows = [];
+            for (const kind of kinds) {
+                const data = await api("/api/warehouse/quality?waiting=" + kind, null, "GET");
+                for (const j of data.jobs || []) if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
+            }
+            waitLoadedAt = Date.now();
+            section.hidden = false;
+            byId("mqWaitList").innerHTML = rows.length
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${kind === "pair" ? "สแกนคู่ House + Master" : "รอ QA สแกนตรวจ"}</em></button>`).join("")
+                : '<p class="step-note">ไม่มีงานรอ QA ตอนนี้</p>';
+        } finally { waitBusy = false; }
+    }
+    // ---------- Pair scan (Master/Flight changed after QA) ----------
     function renderPair() {
         const section = byId("mqPairSection");
         if (!section) return;
@@ -64,6 +112,7 @@
             await api("/api/qa/pair-scan", { houseNumber: qualityJob.houseNumber, houseCode, masterCode });
         } finally {
             await findQuality(qualityJob.houseNumber).catch(() => {});
+            loadWaiting().catch(() => {});
         }
         byId("mqPairHouse").value = byId("mqPairMaster").value = "";
         byId("mqPairMsg").textContent = "คู่บาร์โค้ดตรงกับแผนล่าสุด ปล่อยสินค้าได้";
@@ -93,6 +142,7 @@
             scanImages
         });
         byId("mqImages").value = "";
+        loadWaiting().catch(() => {});
         byId("mqMsg").textContent = kind === "tag" ? "ลงทะเบียนแท็กแล้ว รอ QA คนละบัญชีสแกนตรวจ" : "QA ผ่าน ระบบอ่านบาร์โค้ดตรงกับ House แล้ว";
         toast(byId("mqMsg").textContent);
         await findQuality(qualityJob.houseNumber);
@@ -169,6 +219,12 @@
         act("mqTagBtn", () => submitQuality("tag"));
         act("mqQaBtn", () => submitQuality("scan"));
         act("mqPairBtn", submitPair);
+        act("mqWaitRefresh", loadWaiting);
+        byId("mqWaitList").addEventListener("click", e => {
+            const item = e.target.closest(".mq-wait-item");
+            if (!item) return;
+            runAction(item, () => findQuality(item.dataset.house).then(() => byId("mqJob").scrollIntoView({ behavior: "smooth", block: "start" })));
+        });
         byId("mqPairHouseCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairHouse").value = code; }));
         byId("mqPairMasterCam").addEventListener("click", () => scanWithCamera(code => { byId("mqPairMaster").value = code; }));
         act("mInspectBtn", saveInspection);
