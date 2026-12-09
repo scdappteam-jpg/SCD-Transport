@@ -315,7 +315,7 @@ function fieldOpsRoleAccess(role) {
         saveTransferDetailsBtn:prepare || role === 'Terminal',
         locateGoodsBtn:warehouse, pickingBtn:warehouse,
         eiApproveBtn:role === 'Executive' || role === 'EI_Customer',
-        aotBookingBtn:prepare, aotApproveBtn:role === 'Executive',
+        aotBookingBtn:prepare, aotApproveBtn:role === 'Executive' || role === 'WH3_TeamLeader',
         wh3LoadStartBtn:warehouse || terminal || role === 'Team_Transport',
         loadBayBtn:terminal, terminalQueueReceivedBtn:terminal, terminalArrivalBtn:terminal,
     }};

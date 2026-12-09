@@ -7652,7 +7652,7 @@ async function handleApi(req, res, pathname) {
         });
         const actor = sessionUser(db, req);
         const canBook = actor && [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ].includes(actor.role);
-        const canApprove = actor && [ "Admin", "Executive" ].includes(actor.role);
+        const canApprove = actor && [ "Admin", "Executive", "WH3_TeamLeader" ].includes(actor.role);
         if (!canBook || payload.approved && !canApprove) return sendJson(res, 403, { error: "ไม่มีสิทธิ์จองหรืออนุมัติคิว AOT" });
         if (payload.approved && job.aotApprovedAt) return sendJson(res, 200, { ok: true, idempotent: true, job: normalizeJob(job), ...mutationDashboard(req, db) });
         const aotQueueNo = String(payload.aotQueueNo || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);

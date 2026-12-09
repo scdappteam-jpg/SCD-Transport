@@ -33,5 +33,7 @@ test('Transport preparation WH pick EI approval Terminal execution and Executive
     assert.equal(access('Terminal').actions.saveTransferDetailsBtn,true);
     assert.equal(access('Terminal').actions.loadBayBtn,true);
     assert.equal(access('Executive').actions.aotApproveBtn,true);
+    assert.equal(access('WH3_TeamLeader').actions.aotApproveBtn,true,'WH3 lead approves the AOT queue');
+    assert.equal(access('WH_Staff').actions.aotApproveBtn,false);
     for(const role of ['CS','People_Viewer','Billing','Driver','Admin']) assert.equal(access(role),null);
 });

@@ -786,7 +786,7 @@ const OUTBOUND_STEP_MILESTONES = {
 const OUTBOUND_ROLE_BUTTONS = [
     { ids: [ "eiApproveBtn", "eiProofImage" ], roles: [ "Admin", "Executive", "EI_Customer" ], wait: "รอ EI อนุมัติในระบบ" },
     { ids: [ "aotBookingBtn" ], roles: [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ], wait: "หัวหน้า WH3 หรือทีมขนส่งเป็นผู้จองคิว" },
-    { ids: [ "aotApproveBtn" ], roles: [ "Admin", "Executive" ], wait: "รอผู้บริหารหรือแอดมินอนุมัติคิว" },
+    { ids: [ "aotApproveBtn" ], roles: [ "Admin", "Executive", "WH3_TeamLeader" ], wait: "รอหัวหน้า WH3 หรือแอดมินอนุมัติคิว" },
     { ids: [ "terminalQueueReceivedBtn", "terminalArrivalBtn" ], roles: [ "Admin", "Executive", "Terminal" ], wait: "ทีม Terminal เป็นผู้บันทึกรับคิวและถึง Terminal" }
 ];
 
