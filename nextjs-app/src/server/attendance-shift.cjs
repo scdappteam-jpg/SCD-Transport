@@ -108,10 +108,18 @@ function schedule(shift, checkInIso) {
     return { startAt: new Date(start).toISOString(), endAt: new Date(start + duration * 60000).toISOString(), lateMinutes: Math.max(0, Math.floor((at - start) / 60000)) };
 }
 
+// Drivers work by trip, not by shift: they never pick one.
+const NO_SHIFT_ROLES = new Set(['Driver']);
+
+// The shifts a person is offered at check-in.
+function shiftsFor(db, user) {
+    return user && NO_SHIFT_ROLES.has(user.role) ? [] : activeShifts(db);
+}
+
 // The shift fields stored on a check-in. Required once Admin has set up at
 // least one active shift; with none set up check-in works as before.
-function shiftForCheckIn(db, shiftId, checkInIso, { simulation = false } = {}) {
-    const list = activeShifts(db);
+function shiftForCheckIn(db, shiftId, checkInIso, { simulation = false, role = '' } = {}) {
+    const list = shiftsFor(db, { role });
     if (simulation || !list.length) return null;
     const shift = list.find(item => item.id === String(shiftId || ''));
     if (!shift) fail('เลือกกะที่เข้าทำงานก่อนเช็คอิน', 422, 'SHIFT_REQUIRED');
@@ -154,4 +162,4 @@ function cleanup(db, { closeBefore, removeIds = [], reason = '' } = {}, { actor,
     return result;
 }
 
-module.exports = { OPEN_SHIFT_MAX_MS, bangkokDate, isOpen, isCurrent, openShift, todayRecords, shifts, activeShifts, cleanShifts, schedule, shiftForCheckIn, cleanup };
+module.exports = { OPEN_SHIFT_MAX_MS, bangkokDate, isOpen, isCurrent, openShift, todayRecords, shifts, activeShifts, shiftsFor, cleanShifts, schedule, shiftForCheckIn, cleanup };

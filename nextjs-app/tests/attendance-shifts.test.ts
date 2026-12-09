@@ -32,6 +32,9 @@ test('check-in needs a shift only once an active shift exists', () => {
     assert.throws(() => shift.shiftForCheckIn(dbWith([day]), '', at), (e: { code?: string }) => e.code === 'SHIFT_REQUIRED');
     assert.throws(() => shift.shiftForCheckIn(dbWith([day]), 'SHIFT-unknown', at), /เลือกกะ/);
     assert.equal(shift.shiftForCheckIn(dbWith([day]), '', at, { simulation: true }), null);
+    assert.equal(shift.shiftForCheckIn(dbWith([day]), '', at, { role: 'Driver' }), null, 'drivers never pick a shift');
+    assert.deepEqual(shift.shiftsFor(dbWith([day]), { role: 'Driver' }), []);
+    assert.equal(shift.shiftsFor(dbWith([day]), { role: 'WH_Staff' }).length, 1);
     const fields = shift.shiftForCheckIn(dbWith([day, night]), 'SHIFT-day', at);
     assert.equal(fields.shiftName, 'กะเช้า');
     assert.equal(fields.shiftLateMinutes, 10);
@@ -76,8 +79,8 @@ test('clean-up closes old open check-ins without a time and removes listed recor
 test('server, phone and desktop are wired', () => {
     assert.match(api, /pathname === "\/api\/hr\/attendance-shifts"/);
     assert.match(api, /pathname === "\/api\/hr\/attendance-cleanup"[\s\S]{0,300}actor\.role !== "Admin"/, 'clean-up is Admin only');
-    assert.match(api, /attendanceShift\.shiftForCheckIn\(db, payload\.shiftId, nowIso\(\), \{ simulation: isSimulation \}\)/);
-    assert.match(api, /shifts: attendanceShift\.activeShifts\(db\)/);
+    assert.match(api, /attendanceShift\.shiftForCheckIn\(db, payload\.shiftId, nowIso\(\), \{ simulation: isSimulation, role: user\.role \}\)/);
+    assert.match(api, /shifts: attendanceShift\.shiftsFor\(db, sessionUser\(db, req\)\)/);
     assert.match(security, /'\/api\/hr\/attendance-shifts', '\/api\/hr\/attendance-cleanup'/);
     assert.match(mobileHtml, /<fieldset id="attShiftPicker" class="att-shift-picker" data-no-i18n hidden>/);
     assert.match(mobile, /เลือกกะที่เข้าทำงานก่อนเช็คอิน/);

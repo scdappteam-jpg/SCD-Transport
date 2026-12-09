@@ -10379,7 +10379,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             records: enriched,
             date: today,
-            shifts: attendanceShift.activeShifts(db).map(({ id, name, start, end, overnight }) => ({ id, name, start, end, overnight }))
+            shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, start, end, overnight }) => ({ id, name, start, end, overnight }))
         });
     }
     if (req.method === "GET" && pathname === "/api/attendance/location-status") {
@@ -10465,7 +10465,7 @@ async function handleApi(req, res, pathname) {
         });
         // Once Admin has set up shifts, every real check-in names one.
         let shiftFields;
-        try { shiftFields = attendanceShift.shiftForCheckIn(db, payload.shiftId, nowIso(), { simulation: isSimulation }); }
+        try { shiftFields = attendanceShift.shiftForCheckIn(db, payload.shiftId, nowIso(), { simulation: isSimulation, role: user.role }); }
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         let selfieBytes = null;
         if (!isSimulation) {
