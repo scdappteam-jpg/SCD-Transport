@@ -91,7 +91,8 @@ function cleanShifts(input, { newId } = {}) {
         let id = String(raw?.id || '').trim();
         if (!/^SHIFT-[A-Za-z0-9-]{1,40}$/.test(id) || seenIds.has(id)) id = newId ? newId() : `SHIFT-${Date.now()}-${index}`;
         seenIds.add(id);
-        return { id, name, start, end, overnight: minutesOf(end) <= minutesOf(start), active: raw?.active !== false };
+        const team = String(raw?.team || '').trim().slice(0, 40);
+        return { id, name, team, start, end, overnight: minutesOf(end) <= minutesOf(start), active: raw?.active !== false };
     });
 }
 

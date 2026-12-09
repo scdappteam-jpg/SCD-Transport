@@ -8904,6 +8904,7 @@ async function toggleHrCheckinLocation(id) {
 function hrShiftRow(shift = {}) {
     const id = safeHtml(shift.id || "");
     return `<div class="hr-shift-row" data-shift-id="${id}">
+        <label>ทีม<input class="hr-shift-team" maxlength="40" placeholder="เช่น WH" value="${safeHtml(shift.team || "")}"></label>
         <label>ชื่อกะ<input class="hr-shift-name" maxlength="60" placeholder="เช่น กะเช้า" value="${safeHtml(shift.name || "")}"></label>
         <label>เวลาเข้า<input class="hr-shift-start" type="time" value="${safeHtml(shift.start || "")}"></label>
         <label>เวลาออก<input class="hr-shift-end" type="time" value="${safeHtml(shift.end || "")}"></label>
@@ -8916,7 +8917,7 @@ function hrShiftEditor() {
     const shifts = state.hrSettings?.attendance?.shifts || [];
     return `<div class="hr-shift-editor">
         <h4>กะทำงาน</h4>
-        <p class="hint">เมื่อมีกะที่เปิดใช้งานอย่างน้อย 1 กะ พนักงานทุกคนต้องเลือกกะก่อนเช็คอิน · กะที่เวลาออกน้อยกว่าเวลาเข้าคือกะข้ามคืน (เช่น 19:00–07:00)</p>
+        <p class="hint">เมื่อมีกะที่เปิดใช้งานอย่างน้อย 1 กะ พนักงานทุกคนยกเว้นคนขับต้องเลือกกะก่อนเช็คอิน · กะที่เวลาออกน้อยกว่าเวลาเข้าคือกะข้ามคืน (เช่น 19:00–07:00) · หน้าเช็คอินจัดกลุ่มกะตามช่อง "ทีม"</p>
         <div id="hrShiftRows">${shifts.map(hrShiftRow).join("") || `<p class="empty-state compact" id="hrShiftEmpty">ยังไม่มีกะ — ตอนนี้เช็คอินได้โดยไม่ต้องเลือกกะ</p>`}</div>
         <div class="hr-shift-actions">
           <button type="button" class="ghost-button" onclick="addHrShiftRow()">+ เพิ่มกะ</button>
@@ -8934,6 +8935,7 @@ function addHrShiftRow() {
 async function saveHrShifts() {
     const shifts = [ ...document.querySelectorAll("#hrShiftRows .hr-shift-row") ].map(row => ({
         id: row.dataset.shiftId || "",
+        team: row.querySelector(".hr-shift-team").value.trim(),
         name: row.querySelector(".hr-shift-name").value.trim(),
         start: row.querySelector(".hr-shift-start").value,
         end: row.querySelector(".hr-shift-end").value,

@@ -88,3 +88,14 @@ test('server, phone and desktop are wired', () => {
     assert.match(app, /api\("\/api\/hr\/attendance-shifts"/);
     assert.match(app, /ไม่ได้เช็คเอาต์ \(ปิดโดยระบบ\)/);
 });
+
+test('shifts carry a team, and the phone groups the picker by team', () => {
+  const s = shift.cleanShifts([{ name: 'WH กะ1', team: ' WH ', start: '09:00', end: '18:00' }, { name: 'BFS', start: '08:30', end: '17:30' }]);
+  assert.equal(s[0].team, 'WH');
+  assert.equal(s[1].team, '');
+  const mobile = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
+  assert.match(mobile, /class="att-shift-team"/);
+  assert.match(mobile, /class="att-shift-chip"/);
+  const app = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
+  assert.match(app, /hr-shift-team/);
+});

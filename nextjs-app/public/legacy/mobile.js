@@ -3148,7 +3148,22 @@ function renderAttShiftPicker() {
     const shifts = attState.shifts || [];
     const chosen = attState.shiftId && shifts.some(s => s.id === attState.shiftId) ? attState.shiftId : "";
     attState.shiftId = chosen;
-    list.innerHTML = shifts.map(s => '<label class="att-shift-option"><input type="radio" name="attShift" value="' + escapeHtmlMobile(s.id) + '"' + (s.id === chosen ? " checked" : "") + '><div><strong>' + escapeHtmlMobile(s.name) + '</strong><span>' + escapeHtmlMobile(s.start) + " – " + escapeHtmlMobile(s.end) + (s.overnight ? " (ข้ามคืน)" : "") + "</span></div></label>").join("");
+    // Grouped by team, each shift a small chip, so 13 shifts fit in about half a screen.
+    const groups = [];
+    shifts.forEach(s => {
+        const team = String(s.team || "").trim();
+        let group = groups.find(g => g.team === team);
+        if (!group) groups.push(group = { team, shifts: [] });
+        group.shifts.push(s);
+    });
+    const chip = s => {
+        const team = String(s.team || "").trim();
+        const short = team && s.name.startsWith(team) ? s.name.slice(team.length).trim() : s.name;
+        const time = escapeHtmlMobile(s.start) + "–" + escapeHtmlMobile(s.end) + (s.overnight ? " ข้ามคืน" : "");
+        return '<label class="att-shift-chip"><input type="radio" name="attShift" value="' + escapeHtmlMobile(s.id) + '"' + (s.id === chosen ? " checked" : "") + ' aria-label="' + escapeHtmlMobile(s.name + " " + s.start + "–" + s.end) + '">'
+            + (short ? '<strong>' + escapeHtmlMobile(short) + '</strong>' : "") + '<span>' + time + '</span></label>';
+    };
+    list.innerHTML = groups.map(g => '<div class="att-shift-group">' + (g.team ? '<div class="att-shift-team">' + escapeHtmlMobile(g.team) + '</div>' : "") + '<div class="att-shift-chips">' + g.shifts.map(chip).join("") + "</div></div>").join("");
     list.querySelectorAll('input[name="attShift"]').forEach(input => input.addEventListener("change", () => {
         attState.shiftId = input.value;
         box.classList.remove("att-shift-missing");

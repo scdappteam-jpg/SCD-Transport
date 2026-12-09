@@ -10379,7 +10379,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             records: enriched,
             date: today,
-            shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, start, end, overnight }) => ({ id, name, start, end, overnight }))
+            shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, team, start, end, overnight }) => ({ id, name, team: team || '', start, end, overnight }))
         });
     }
     if (req.method === "GET" && pathname === "/api/attendance/location-status") {
