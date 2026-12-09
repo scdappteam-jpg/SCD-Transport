@@ -27,6 +27,8 @@ const ALLOWED_PATHS = new Set([
     '/api/hr/leave-certificate', '/api/hr/leave-certificates/open',
     // Requests waiting for this person's decision (scoped by hr-security.canLead).
     '/api/hr/approvals',
+    // Phone reports why a check-in/out failed (camera, GPS); the list is scoped like attendance history.
+    '/api/attendance/client-failure', '/api/attendance/failures',
     '/api/hr/absences',
     '/api/hr/absence-action',
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',

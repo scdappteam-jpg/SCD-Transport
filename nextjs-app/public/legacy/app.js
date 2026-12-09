@@ -9288,6 +9288,57 @@ function hrShiftSection(rows) {
         }).join("") + '</tbody></table></div>';
 }
 
+// Failed check-ins/outs per person, with the reason (camera, GPS, outside area, PIN…).
+function hrAttFailRows() {
+    var emps = {};
+    hrReportEmployees().forEach(function (e) { emps[e.id] = e; });
+    var by = {};
+    (state.attFailures || []).forEach(function (f) {
+        if (!emps[f.userId] || !hrInRange(f.date)) return;
+        var p = by[f.userId] || (by[f.userId] = { e: emps[f.userId], total: 0, checkin: 0, checkout: 0, reasons: {}, last: null });
+        p.total++;
+        if (f.kind === "checkout") p.checkout++; else p.checkin++;
+        p.reasons[f.reasonLabel] = (p.reasons[f.reasonLabel] || 0) + 1;
+        if (!p.last || f.at > p.last.at) p.last = f;
+    });
+    return Object.keys(by).map(function (id) {
+        var p = by[id], list = Object.keys(p.reasons).map(function (k) { return [k, p.reasons[k]]; }).sort(function (x, y) { return y[1] - x[1]; });
+        return {
+            code: p.e.code || "", name: p.e.name || "", dept: hrDeptOf(p.e), total: p.total, checkin: p.checkin, checkout: p.checkout,
+            top: list[0] ? list[0][0] : "", others: list.slice(1).map(function (x) { return x[0] + " (" + x[1] + ")"; }).join(", "),
+            lastAt: p.last ? formatBangkok(p.last.at) : "", lastReason: p.last ? p.last.reasonLabel : ""
+        };
+    }).sort(function (x, y) { return y.total - x.total || x.code.localeCompare(y.code); });
+}
+
+var HR_ATTFAIL_HEAD = ["รหัส", "พนักงาน", "แผนก", "ไม่ผ่าน (ครั้ง)", "เช็คอิน", "เช็คเอาต์", "สาเหตุหลัก", "สาเหตุอื่น (ครั้ง)", "ครั้งล่าสุด", "สาเหตุครั้งล่าสุด"];
+
+function hrAttFailCells(r) {
+    return [r.code, r.name, r.dept, r.total, r.checkin, r.checkout, r.top, r.others, r.lastAt, r.lastReason];
+}
+
+function hrAttFailSection(rows) {
+    var total = rows.reduce(function (s, r) { return s + r.total; }, 0);
+    var ids = {}, counts = {};
+    hrReportEmployees().forEach(function (e) { ids[e.id] = true; });
+    (state.attFailures || []).forEach(function (f) { if (ids[f.userId] && hrInRange(f.date)) counts[f.reasonLabel] = (counts[f.reasonLabel] || 0) + 1; });
+    var top = Object.keys(counts).map(function (k) { return [k, counts[k]]; }).sort(function (x, y) { return y[1] - x[1]; }).slice(0, 3);
+    var kpi = '<div class="hr-rep-kpi">' +
+        '<div><span>ลงเวลาไม่ผ่าน</span><b>' + total + '</b><em>ครั้ง ในช่วงที่เลือก</em></div>' +
+        '<div><span>พนักงานที่ติดปัญหา</span><b>' + rows.length + '</b><em>คน</em></div>' +
+        top.map(function (t) { return '<div><span>' + safeHtml(t[0]) + '</span><b>' + t[1] + '</b><em>ครั้ง</em></div>'; }).join("") +
+      '</div>';
+    if (!rows.length) return kpi + '<div class="empty-state compact"><p>ไม่พบการลงเวลาไม่ผ่านในช่วงที่เลือก (เก็บย้อนหลัง 30 วัน เริ่มเก็บ 9 ธ.ค. 2569)</p></div>';
+    return kpi + '<p class="hint">นับทุกครั้งที่กดเช็คอิน/เช็คเอาต์แล้วไม่สำเร็จ ทั้งที่มือถือ (กล้อง, GPS, เน็ต) และที่ระบบปฏิเสธ (นอกพื้นที่, PIN, รูป) · ใช้ดูว่าใครต้องช่วยเรื่องอะไร</p>' +
+      '<div class="hr-rep-tblwrap"><table class="hr-rep-tbl" style="white-space:nowrap"><thead><tr>' +
+        HR_ATTFAIL_HEAD.map(function (h) { return '<th>' + safeHtml(h) + '</th>'; }).join("") + '</tr></thead><tbody>' +
+        rows.map(function (r) {
+            return '<tr>' + hrAttFailCells(r).map(function (c, i) {
+                return '<td>' + (i === 6 ? '<b>' + safeHtml(c) + '</b>' : safeHtml(c)) + '</td>';
+            }).join("") + '</tr>';
+        }).join("") + '</tbody></table></div>';
+}
+
 async function renderHrReport() {
     var box = document.getElementById("hrReportBox");
     if (!box) return;
@@ -9299,16 +9350,21 @@ async function renderHrReport() {
         const data = await api("/api/hr/attendance-history?from=" + encodeURIComponent(hrReportFilter.from) + "&to=" + encodeURIComponent(hrReportFilter.to), null, "GET");
         if (requestId !== state.hrReportRequestId || rangeKey !== hrReportFilter.from + "/" + hrReportFilter.to) return;
         state.attendanceAll = data.records || [];
-        state.hrReportReadyRange = rangeKey;
+        if (hrReportFilter.type === "attfail") {
+            const fails = await api("/api/attendance/failures?from=" + encodeURIComponent(hrReportFilter.from) + "&to=" + encodeURIComponent(hrReportFilter.to), null, "GET");
+            if (requestId !== state.hrReportRequestId) return;
+            state.attFailures = fails.rows || [];
+        }
+        state.hrReportReadyRange = rangeKey + "/" + hrReportFilter.type;
     } catch (error) {
         if (requestId !== state.hrReportRequestId) return;
         state.hrReportReadyRange = "";
         box.innerHTML = '<div class="empty-state">' + safeHtml(error.message || "โหลดรายงานไม่สำเร็จ") + '</div>';
         return;
     } finally { if (requestId === state.hrReportRequestId) state.hrReportLoading = false; }
-    var timesheet = hrReportFilter.type === "timesheet", shiftView = hrReportFilter.type === "shifts";
+    var timesheet = hrReportFilter.type === "timesheet", shiftView = hrReportFilter.type === "shifts", failView = hrReportFilter.type === "attfail";
     var sheet = timesheet ? hrTimesheetRows() : [];
-    var rows = timesheet || shiftView ? [] : hrReportRows();
+    var rows = timesheet || shiftView || failView ? [] : hrReportRows();
     var tot = rows.reduce(function (a, r) {
         a.sick += r.sick; a.personal += r.personal; a.vacation += r.vacation;
         a.ot += r.otHours; a.pay += r.otPay; return a;
@@ -9332,7 +9388,8 @@ async function renderHrReport() {
           '<option value="leave"' + (hrReportFilter.type === "leave" ? " selected" : "") + '>เฉพาะการลา</option>' +
           '<option value="ot"' + (hrReportFilter.type === "ot" ? " selected" : "") + '>เฉพาะโอที</option>' +
           '<option value="timesheet"' + (hrReportFilter.type === "timesheet" ? " selected" : "") + '>ตารางลงเวลารายวัน (เข้า-ออก)</option>' +
-          '<option value="shifts"' + (hrReportFilter.type === "shifts" ? " selected" : "") + '>สรุปกะที่เลือก (รายคน)</option></select></label>' +
+          '<option value="shifts"' + (hrReportFilter.type === "shifts" ? " selected" : "") + '>สรุปกะที่เลือก (รายคน)</option>' +
+          '<option value="attfail"' + (hrReportFilter.type === "attfail" ? " selected" : "") + '>ลงเวลาไม่ผ่าน (สาเหตุ รายคน)</option></select></label>' +
         '<label class="wide">พนักงาน (เลือกได้หลายคน)<select id="hrRepEmp" onchange="hrReportAddEmp()">' + empOpts + '</select></label>' +
       '</div>' +
       '<div class="hr-rep-chips">' + (hrReportFilter.employees.length
@@ -9345,7 +9402,7 @@ async function renderHrReport() {
           return '<span class="' + (hrReportFilter.preset === p[0] ? "on" : "") + '" onclick="hrSetPreset(\'' + p[0] + '\')">' + p[1] + '</span>';
         }).join("") +
         '<span class="rt" onclick="hrReportClear()">ล้างตัวกรอง</span></div>' +
-      (shiftView ? hrShiftSection(hrShiftSummaryRows()) : timesheet ? hrTimesheetSection(sheet) : '<div class="hr-rep-kpi">' +
+      (failView ? hrAttFailSection(hrAttFailRows()) : shiftView ? hrShiftSection(hrShiftSummaryRows()) : timesheet ? hrTimesheetSection(sheet) : '<div class="hr-rep-kpi">' +
         '<div><span>พนักงานในรายงาน</span><b>' + rows.length + '</b></div>' +
         '<div><span>วันลารวม</span><b>' + (tot.sick + tot.personal + tot.vacation) + '</b><em>ป่วย ' + tot.sick + ' · กิจ ' + tot.personal + ' · พักร้อน ' + tot.vacation + '</em></div>' +
         '<div><span>ชั่วโมงโอทีรวม</span><b>' + Math.round(tot.ot * 10) / 10 + '</b></div>' +
@@ -9369,18 +9426,18 @@ function hrReportTitle() {
     var parts = ["รายงาน HR", hrReportFilter.from + " ถึง " + hrReportFilter.to];
     if (hrReportFilter.dept) parts.push("แผนก: " + hrReportFilter.dept);
     if (hrReportFilter.employees.length) parts.push("พนักงาน: " + hrReportFilter.employees.map(hrEmployeeName).join(", "));
-    parts.push(hrReportFilter.type === "shifts" ? "สรุปกะที่เลือก" : hrReportFilter.type === "timesheet" ? "ตารางลงเวลารายวัน" : hrReportFilter.type === "leave" ? "เฉพาะการลา" : hrReportFilter.type === "ot" ? "เฉพาะโอที" : "ลา + โอที");
+    parts.push(hrReportFilter.type === "attfail" ? "ลงเวลาไม่ผ่าน (สาเหตุ)" : hrReportFilter.type === "shifts" ? "สรุปกะที่เลือก" : hrReportFilter.type === "timesheet" ? "ตารางลงเวลารายวัน" : hrReportFilter.type === "leave" ? "เฉพาะการลา" : hrReportFilter.type === "ot" ? "เฉพาะโอที" : "ลา + โอที");
     return parts.join(" | ");
 }
 
 function hrExportReport(kind) {
-    if (state.hrReportLoading || state.hrReportReadyRange !== hrReportFilter.from + "/" + hrReportFilter.to) return toast("กรุณารอรายงานโหลดสำเร็จก่อนส่งออก");
-    var timesheet = hrReportFilter.type === "timesheet", shiftView = hrReportFilter.type === "shifts";
-    var rows = shiftView ? hrShiftSummaryRows() : timesheet ? hrTimesheetRows() : hrReportRows();
+    if (state.hrReportLoading || state.hrReportReadyRange !== hrReportFilter.from + "/" + hrReportFilter.to + "/" + hrReportFilter.type) return toast("กรุณารอรายงานโหลดสำเร็จก่อนส่งออก");
+    var timesheet = hrReportFilter.type === "timesheet", shiftView = hrReportFilter.type === "shifts", failView = hrReportFilter.type === "attfail";
+    var rows = failView ? hrAttFailRows() : shiftView ? hrShiftSummaryRows() : timesheet ? hrTimesheetRows() : hrReportRows();
     if (!rows.length) return toast("ไม่มีข้อมูลให้ส่งออก");
-    var head = shiftView ? HR_SHIFT_HEAD : timesheet ? HR_TIMESHEET_HEAD : ["พนักงาน", "แผนก", "วันเข้างาน", "ลาป่วย", "ลากิจ", "พักร้อน", "ชม.โอที", "ค่า OT ร่าง"];
-    var body = shiftView ? rows.map(hrShiftCells) : timesheet ? rows.map(hrTimesheetCells) : rows.map(function (r) { return [r.name, r.dept, r.workDays, r.sick, r.personal, r.vacation, r.otHours, r.otPay === null ? "ยังไม่คำนวณ" : r.otPay]; });
-    var stamp = (shiftView ? "Shifts-" : timesheet ? "Timesheet-" : "") + (hrReportFilter.from || "") + "_" + (hrReportFilter.to || "");
+    var head = failView ? HR_ATTFAIL_HEAD : shiftView ? HR_SHIFT_HEAD : timesheet ? HR_TIMESHEET_HEAD : ["พนักงาน", "แผนก", "วันเข้างาน", "ลาป่วย", "ลากิจ", "พักร้อน", "ชม.โอที", "ค่า OT ร่าง"];
+    var body = failView ? rows.map(hrAttFailCells) : shiftView ? rows.map(hrShiftCells) : timesheet ? rows.map(hrTimesheetCells) : rows.map(function (r) { return [r.name, r.dept, r.workDays, r.sick, r.personal, r.vacation, r.otHours, r.otPay === null ? "ยังไม่คำนวณ" : r.otPay]; });
+    var stamp = (failView ? "AttendanceFailures-" : shiftView ? "Shifts-" : timesheet ? "Timesheet-" : "") + (hrReportFilter.from || "") + "_" + (hrReportFilter.to || "");
 
     if (kind === "pdf") {
         var w = window.open("", "_blank");

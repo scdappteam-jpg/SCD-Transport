@@ -83,6 +83,7 @@ const attendanceSpoof = require("./attendance-spoof-flags.cjs");
 const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
 const bulkRole = require("./bulk-role.cjs");
+const attendanceFailures = require("./attendance-failures.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
@@ -1235,6 +1236,14 @@ function escapeHtml(value) {
 }
 
 function sendJson(res, status, payload) {
+    // A refused check-in / check-out is logged with its reason, so HR can see why people get stuck.
+    if (status >= 400 && res?.scdAttendanceAttempt && !res.scdAttendanceLogged) {
+        res.scdAttendanceLogged = true;
+        try {
+            const failDb = readDb();
+            if (attendanceFailures.recordServer(failDb, { ...res.scdAttendanceAttempt, status, code: payload?.code, message: payload?.error, at: nowIso() })) writeDb(failDb);
+        } catch (error) { console.warn("attendance failure log skipped", error.message); }
+    }
     // EI accounts linked to customers only ever receive those customers' data.
     if (res?.scdEiScope) payload = eiScope.filterPayload(payload, res.scdEiScope, res.scdEiDb);
     const body = JSON.stringify(payload);
@@ -9989,6 +9998,22 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 200, { ok: true, faceReview });
         } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message, code: error.code }); }
     }
+    if (req.method === "POST" && pathname === "/api/attendance/client-failure") {
+        const payload = await parseBody(req);
+        const failDb = readDb();
+        try {
+            if (attendanceFailures.recordClient(failDb, sessionUser(failDb, req), payload, nowIso())) writeDb(failDb);
+            return sendJson(res, 200, { ok: true });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
+    if (req.method === "GET" && pathname === "/api/attendance/failures") {
+        const failDb = readDb();
+        const query = new URL(req.url, "http://localhost").searchParams;
+        const actor = sessionUser(failDb, req);
+        if (!actor) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบ" });
+        const rows = attendanceFailures.list(failDb, hrSecurity.scoped(failDb, actor, failDb.attendanceFailures || [], "userId"), { from: query.get("from"), to: query.get("to") });
+        return sendJson(res, 200, { rows, reasons: attendanceFailures.REASONS, keepDays: attendanceFailures.KEEP_DAYS });
+    }
     if (req.method === 'GET' && pathname === '/api/hr/attendance-history') {
         const db = readDb();
         const query = new URL(req.url, 'http://localhost').searchParams;
@@ -10436,6 +10461,7 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "POST" && pathname === "/api/attendance/checkin") {
         const payload = await parseBody(req);
+        if (payload.simulation !== true) res.scdAttendanceAttempt = { userId: String(payload.userId || ""), kind: "checkin" };
         const {userId: userId, photo: photo, gpsLat: gpsLat, gpsLon: gpsLon, accuracy: accuracy, zone: zone, jobType: jobType, simulation: simulation, testHouse: testHouse} = payload;
         if (!userId) return sendJson(res, 400, {
             error: "userId required"
@@ -10642,6 +10668,7 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "POST" && pathname === "/api/attendance/checkout") {
         const payload = await parseBody(req);
+        res.scdAttendanceAttempt = { userId: String(payload.userId || ""), kind: "checkout" };
         const {userId: userId, photo: photo, gpsLat: gpsLat, gpsLon: gpsLon, accuracy: accuracy} = payload;
         if (!userId) return sendJson(res, 400, {
             error: "userId required"

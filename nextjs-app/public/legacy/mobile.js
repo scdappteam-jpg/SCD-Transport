@@ -3190,12 +3190,16 @@ async function submitAttCheckin() {
         btn.disabled = true;
         btn.textContent = "กำลังตรวจตำแหน่ง...";
     }
+    let stage = "gps";
     try {
         const gps = await refreshGpsForAtt();
+        stage = "geofence";
         const geofence = await updateAttendanceGeofenceStatus(gps.gpsLat, gps.gpsLon);
         if (!geofence || geofence.canCheckIn === false) throw new Error("อยู่นอกจุดลงเวลาที่กำหนด จึงยังเช็กอินไม่ได้");
+        stage = "camera";
         const selfie = await takeAttSelfie("checkin");
-        if (!selfie) throw new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คอิน");
+        if (!selfie) throw Object.assign(new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คอิน"), { attCode: "CANCELLED" });
+        stage = "server";
         if (btn) btn.textContent = "กำลังบันทึก...";
         const res = await api("/api/attendance/checkin", {
             userId: user.id,
@@ -3210,6 +3214,7 @@ async function submitAttCheckin() {
         loadMyAttTasks();
         showAttResult("✓ เช็คอินสำเร็จ เวลา " + formatBangkokMobile(res.record.checkInTime), false);
     } catch (err) {
+        reportAttFailure("checkin", stage, err);
         const msg = err.message || "เกิดข้อผิดพลาด";
         showAttResult("✕ " + msg, true);
     } finally {
@@ -3260,6 +3265,19 @@ async function submitSimulatedAttCheckin() {
     }
 }
 
+// Tell HR why a check-in/out failed on the phone (camera, GPS, network): the server never sees these.
+// Server refusals are logged by the server itself. Reason only: no photo, no coordinates.
+function reportAttFailure(kind, stage, err) {
+    const msg = String(err?.message || "");
+    if (stage === "server") {
+        if (!(err instanceof TypeError || /เกิน 45 วินาที|Failed to fetch|NetworkError|Load failed|HTTP 5/.test(msg))) return;
+        stage = "network";
+    }
+    try {
+        api("/api/attendance/client-failure", { kind, stage, errorName: err?.cameraErrorName || err?.name || "", code: err?.attCode || "", message: msg.slice(0, 200), inApp: window.CameraHelp?.inAppKind?.() || "" }).catch(() => {});
+    } catch (e) { /* reporting must never block the person */ }
+}
+
 async function submitAttCheckout() {
     const user = currentUser();
     if (!user) return toast("กรุณาเข้าสู่ระบบก่อน");
@@ -3268,10 +3286,13 @@ async function submitAttCheckout() {
         btn.disabled = true;
         btn.textContent = "กำลังบันทึก...";
     }
+    let stage = "gps";
     try {
         const gps = await refreshGpsForAtt();
+        stage = "camera";
         const selfie = await takeAttSelfie("checkout");
-        if (!selfie) throw new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คเอาท์");
+        if (!selfie) throw Object.assign(new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คเอาท์"), { attCode: "CANCELLED" });
+        stage = "server";
         const res = await api("/api/attendance/checkout", {
             userId: user.id,
             ...selfie,
@@ -3284,6 +3305,7 @@ async function submitAttCheckout() {
         renderAttendanceStatus(null);
         showAttResult("เช็คเอาต์สำเร็จ เวลา " + formatBangkokMobile(res.record.checkOutTime), false);
     } catch (err) {
+        reportAttFailure("checkout", stage, err);
         showAttResult("✕ " + (err.message || "เกิดข้อผิดพลาด"), true);
     } finally {
         if (btn) {
