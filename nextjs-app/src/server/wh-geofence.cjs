@@ -4,6 +4,8 @@
 // check-in location. Admin / Executive are never blocked.
 "use strict";
 
+const attendanceShift = require("./attendance-shift.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
+
 const STAFF = new Set(["WH_Staff", "WH3_TeamLeader", "Tagging_Staff", "QA_Inspector", "Check_House"]);
 const DEFAULT_RADIUS = 100;
 
@@ -21,15 +23,13 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
     return 6371000 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
 }
 
-const bangkokDay = iso => new Date(iso).toLocaleDateString("sv-SE", { timeZone: "Asia/Bangkok" });
 
 function enforce(db, actor, nowIso) {
     const { enabled, radiusMeters } = settings(db);
     if (!enabled || !actor || !STAFF.has(actor.role)) return null;
     const points = (db.hr?.checkInLocations || []).filter(l => l.active !== false && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
     if (!points.length) fail("เปิดบังคับรัศมีคลังแล้ว แต่ยังไม่ได้ตั้งพิกัดคลัง กรุณาให้ Admin ตั้งพิกัดจุดเช็คอิน", 409);
-    const today = bangkokDay(nowIso);
-    const open = (db.attendance || []).filter(r => r.userId === actor.id && r.date === today && !r.checkOutTime && r.isSimulation !== true && Number.isFinite(Number(r.checkInLat)) && Number.isFinite(Number(r.checkInLon)));
+    const open = (db.attendance || []).filter(r => r.userId === actor.id && attendanceShift.isCurrent(r, Date.parse(nowIso)) && !r.checkOutTime && r.isSimulation !== true && Number.isFinite(Number(r.checkInLat)) && Number.isFinite(Number(r.checkInLon)));
     if (!open.length) fail(`ต้องลงเวลาเข้างานในรัศมี ${radiusMeters} ม. จากคลังก่อนสแกนหรือย้ายสินค้า`);
     const best = Math.min(...open.flatMap(r => points.map(l => distanceMeters(Number(r.checkInLat), Number(r.checkInLon), Number(l.latitude), Number(l.longitude)))));
     if (best > radiusMeters) fail(`ลงเวลาเข้างานห่างคลัง ${Math.round(best)} ม. (กำหนด ${radiusMeters} ม.) สแกน/ย้ายสินค้าไม่ได้`);

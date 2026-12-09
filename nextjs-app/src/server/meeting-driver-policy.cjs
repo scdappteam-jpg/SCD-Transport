@@ -2,8 +2,8 @@
 const crypto=require('node:crypto');
 const policy=require('./meeting-policy.cjs');
 const pickup=require('./pickup-flow.cjs');
+const attendanceShift=require('./attendance-shift.cjs');
 const evidence=require('./operations-control.cjs').evidence;
-const day = at => new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at));
 function fail(message,statusCode=422){throw Object.assign(new Error(message),{statusCode});}
 function simulation(db,actor,p) {
     if (p.simulation!==undefined && typeof p.simulation!=='boolean') fail('simulation ต้องเป็น boolean');
@@ -14,7 +14,7 @@ function simulation(db,actor,p) {
 }
 function attendance(db,actor,p,at) {
     if (simulation(db,actor,p)) return;
-    const records=(db.attendance || []).filter(r=>r.userId===actor.id && r.date===day(at) && !r.checkOutTime && !r.simulation);
+    const records=(db.attendance || []).filter(r=>r.userId===actor.id && attendanceShift.isCurrent(r,Date.parse(at)) && !r.checkOutTime && !r.simulation);
     if (!records.some(r=>!db.meetingSafety?.geofencingEnabled || r.attendanceStatus==='normal'&&r.checkInLocationId)) fail('ต้อง Check-in เริ่มงานก่อนเริ่มรอบรับงาน และอยู่ในจุดที่กำหนดเมื่อเปิด Geofencing',409);
 }
 function pickupEvidence(p) {

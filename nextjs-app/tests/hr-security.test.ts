@@ -47,6 +47,7 @@ async function request(db: ReturnType<typeof fixture>, actorId: string, path: st
         nowIso: () => at,
         attendanceSelfie: require('../src/server/attendance-selfie.cjs'),
         attendanceSpoof: require('../src/server/attendance-spoof-flags.cjs'),
+        attendanceShift: require('../src/server/attendance-shift.cjs'),
         telegramNotify: { send: async () => {}, effectiveEnv: () => ({}) },
         saveAttendancePhoto: async (bytes: unknown) => ({ url: bytes ? '/storage/attendance/ATT-1764558000000-' + 'a'.repeat(24) + '.jpg' : null, durable: true }),
         writeDb: () => { writes++; },
