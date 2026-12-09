@@ -50,7 +50,12 @@
         byId("mqTagBtn").hidden = !canTag;
         byId("mqQaBtn").hidden = !canQa;
         byId("mqTagFields").hidden = !canTag;
-        if (Date.now() - waitLoadedAt > 60000 && waitRole() && !waitBusy) loadWaiting().catch(() => {});
+        const who = ((typeof currentUser === "function" ? currentUser()?.id : "") || "") + "/" + r;
+        if (who !== waitLoadedFor) {
+            // Another person signed in on this phone: drop the previous person's House and list.
+            if (waitLoadedFor) { qualityJob = null; byId("mqWaitList").innerHTML = ""; byId("mqMsg").textContent = ""; }
+            if (!waitBusy) loadWaiting().catch(() => {});
+        } else if (Date.now() - waitLoadedAt > 60000 && !waitBusy) loadWaiting().catch(() => {});
         const next = byId("mqNext");
         if (!qualityJob) { box.innerHTML = ""; next.hidden = true; byId("mqTagSection").hidden = true; return; }
         const step = nextStep(qualityJob, r, (typeof currentUser === "function" ? currentUser()?.id : "") || "");
@@ -70,15 +75,16 @@
     }
     // ---------- Waiting list: Houses where it is this person's turn ----------
     const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "Admin" ];
-    let waitLoadedAt = 0, waitBusy = false;
-    const waitRole = () => INSPECTORS.includes(role()) || PAIR_SCANNERS.includes(role());
+    let waitLoadedAt = 0, waitBusy = false, waitLoadedFor = "";
+    const waitRole = () => TAGGERS.includes(role()) || INSPECTORS.includes(role()) || PAIR_SCANNERS.includes(role());
     async function loadWaiting() {
         const section = byId("mqWaitSection");
         if (!section) return;
-        if (!waitRole()) { section.hidden = true; return; }
+        waitLoadedFor = ((typeof currentUser === "function" ? currentUser()?.id : "") || "") + "/" + role();
+        if (!waitRole()) { section.hidden = true; byId("mqWaitList").innerHTML = ""; return; }
         waitBusy = true;
         try {
-            const kinds = INSPECTORS.includes(role()) ? [ "qa", "pair" ] : [ "pair" ];
+            const kinds = INSPECTORS.includes(role()) ? [ "qa", "pair" ] : TAGGERS.includes(role()) ? [ "tag" ] : [ "pair" ];
             const rows = [];
             for (const kind of kinds) {
                 const data = await api("/api/warehouse/quality?waiting=" + kind, null, "GET");
@@ -87,8 +93,8 @@
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${kind === "pair" ? "สแกนคู่ House + Master" : "รอ QA สแกนตรวจ"}</em></button>`).join("")
-                : '<p class="step-note">ไม่มีงานรอ QA ตอนนี้</p>';
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "รอติดแท็ก", qa: "รอ QA สแกนตรวจ" }[kind]}</em></button>`).join("")
+                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House ที่รับของแล้วรอติดแท็กตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
         } finally { waitBusy = false; }
     }
     // ---------- Pair scan (Master/Flight changed after QA) ----------
