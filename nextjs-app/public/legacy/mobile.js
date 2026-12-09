@@ -2634,15 +2634,7 @@ function initAttendanceTab() {
     if (!$("#attCheckinBtn")) return;
     attState.deviceVerified = new URLSearchParams(location.search).get("verified") === "device";
     loadAttendanceStatus();
-    loadAttendanceZones();
     setupAttendanceGps();
-    $("#attStartCameraBtn").addEventListener("click", startAttCamera);
-    $("#attPhotoFile")?.addEventListener("change", event => {
-        const file = event.target.files?.[0];
-        event.target.value = "";
-        if (file) handleAttPhotoFile(file);
-    });
-    $("#attRetakeBtn").addEventListener("click", retakeAttPhoto);
     $("#attCheckinBtn").addEventListener("click", submitAttCheckin);
     $("#attSimulatedCheckinBtn")?.addEventListener("click", submitSimulatedAttCheckin);
     $("#attCheckoutBtn").addEventListener("click", submitAttCheckout);
@@ -2744,7 +2736,6 @@ function showAttPhotoFull(src) {
 function renderAttendanceStatus(record) {
     const badge = $("#attStatusBadge");
     const card = $("#attCurrentCard");
-    const selectors = $("#attSelectors");
     const checkinBtn = $("#attCheckinBtn");
     const checkoutBtn = $("#attCheckoutBtn");
     if (!badge) return;
@@ -2767,7 +2758,6 @@ function renderAttendanceStatus(record) {
             const gpsEl = $("#attCardGps");
             if (gpsEl && record.checkInLat) gpsEl.textContent = "GPS: " + record.checkInLat.toFixed(5) + ", " + record.checkInLon.toFixed(5);
         }
-        if (selectors) selectors.hidden = true;
         if ($("#attShiftPicker")) $("#attShiftPicker").hidden = true;
         if (checkinBtn) checkinBtn.hidden = true;
         if (checkoutBtn) checkoutBtn.hidden = false;
@@ -2785,23 +2775,11 @@ function renderAttendanceStatus(record) {
         badge.textContent = "ยังไม่ได้เช็คอิน";
         badge.className = "att-status-badge att-status-out";
         if (card) card.hidden = true;
-        // Drivers do not pick a zone or job type: the check-in takes the place from GPS and the job type from the role.
-        if (selectors) selectors.hidden = currentUser()?.role === "Driver";
         if ($("#attShiftPicker")) $("#attShiftPicker").hidden = !(attState.shifts || []).length;
         if (checkinBtn) checkinBtn.hidden = false;
         if (checkoutBtn) checkoutBtn.hidden = true;
         stopAttendanceLocationTracking("inactive", false);
     }
-}
-
-async function loadAttendanceZones() {
-    const select = $("#attZoneSelect");
-    if (!select) return;
-    try {
-        const res = await api("/api/warehouse/zones");
-        const zones = res.zones || [];
-        select.innerHTML = '<option value="">— เลือกโซน —</option>' + zones.map(z => '<option value="' + escapeHtmlMobile(z.name) + '">' + escapeHtmlMobile(z.name) + "</option>").join("");
-    } catch (e) {}
 }
 
 // Attendance location: satellite GPS first; if it cannot get a fix in time
@@ -3009,11 +2987,6 @@ async function stopAttendanceLocationTracking(reason = "manual", notifyServer = 
     }
 }
 
-function startAttCamera() {
-    const fileInput = $("#attPhotoFile");
-    if (fileInput) fileInput.click();
-}
-
 function refreshGpsForAtt() {
     // Clear the previous reading: a failed refresh must not reuse check-in GPS.
     attState.gpsLat = null;
@@ -3026,85 +2999,6 @@ function refreshGpsForAtt() {
             resolve({ gpsLat: pos.coords.latitude, gpsLon: pos.coords.longitude, accuracy: pos.coords.accuracy });
         }, error => reject(new Error(attendanceGpsProblem(error).message)));
     });
-}
-
-function handleAttPhotoFile(file) {
-    const canvas = $("#attCameraCanvas");
-    const preview = $("#attPhotoPreview");
-    const startBtn = $("#attStartCameraBtn");
-    const retakeBtn = $("#attRetakeBtn");
-    if (!canvas || !file) return;
-    if (!file.type.startsWith("image/")) return toast("กรุณาเลือกรูปภาพ / Please choose an image");
-    const url = URL.createObjectURL(file);
-    const img = new Image;
-    img.onload = () => {
-        URL.revokeObjectURL(url);
-        const scale = Math.min(1, 1280 / (img.naturalWidth || 1280));
-        const W = Math.round((img.naturalWidth || 480) * scale);
-        const H = Math.round((img.naturalHeight || 640) * scale);
-        canvas.width = W;
-        canvas.height = H;
-        const ctx = canvas.getContext("2d");
-        ctx.drawImage(img, 0, 0, W, H);
-        const now = new Date;
-        const timeStr = new Intl.DateTimeFormat("th-TH", {
-            timeZone: "Asia/Bangkok",
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            hour12: false
-        }).format(now);
-        const gpsStr = attState.gpsLat && attState.gpsLon ? attState.gpsLat.toFixed(5) + ", " + attState.gpsLon.toFixed(5) : "GPS: ไม่ได้รับอนุญาต";
-        const user = typeof currentUser === "function" ? currentUser() : null;
-        const nameStr = user ? user.name : "";
-        const zoneStr = ($("#attZoneSelect")?.value ? "โซน: " + $("#attZoneSelect").value : "") + ($("#attJobTypeSelect")?.value ? "  " + $("#attJobTypeSelect").value : "");
-        const lines = [ nameStr, timeStr, gpsStr, zoneStr ].filter(Boolean);
-        const fontSize = Math.max(14, Math.round(W * .035));
-        const pad = Math.round(fontSize * .5);
-        const lineH = fontSize + Math.round(fontSize * .45);
-        const boxH = lines.length * lineH + pad * 2;
-        ctx.fillStyle = "rgba(0,0,0,0.58)";
-        ctx.fillRect(0, H - boxH, W, boxH);
-        ctx.font = "bold " + fontSize + "px 'Helvetica Neue', Arial, sans-serif";
-        ctx.textBaseline = "top";
-        lines.forEach((line, i) => {
-            const y = H - boxH + pad + i * lineH;
-            ctx.fillStyle = "rgba(0,0,0,0.5)";
-            ctx.fillText(line, pad + 1, y + 1);
-            ctx.fillStyle = i === 0 ? "#fbbf24" : "#ffffff";
-            ctx.fillText(line, pad, y);
-        });
-        attState.photoBase64 = canvas.toDataURL("image/jpeg", .82).split(",")[1];
-        if (preview) {
-            preview.src = "data:image/jpeg;base64," + attState.photoBase64;
-            preview.hidden = false;
-        }
-        if (startBtn) startBtn.hidden = true;
-        if (retakeBtn) retakeBtn.hidden = false;
-        refreshGpsForAtt().catch(() => {});
-    };
-    img.onerror = () => {
-        URL.revokeObjectURL(url);
-        toast("ไม่สามารถอ่านรูปภาพได้ / Cannot read image");
-    };
-    img.src = url;
-}
-
-function retakeAttPhoto() {
-    const preview = $("#attPhotoPreview");
-    const startBtn = $("#attStartCameraBtn");
-    const retakeBtn = $("#attRetakeBtn");
-    attState.photoBase64 = null;
-    if (preview) {
-        preview.src = "";
-        preview.hidden = true;
-    }
-    if (startBtn) startBtn.hidden = false;
-    if (retakeBtn) retakeBtn.hidden = true;
-    startAttCamera();
 }
 
 function stopAttCamera() {
@@ -3182,9 +3076,10 @@ async function submitAttCheckin() {
         showAttResult("✕ เลือกกะที่เข้าทำงานก่อนเช็คอิน", true);
         return;
     }
-    const zone = $("#attZoneSelect")?.value || attState.currentLocation?.name || "";
+    // No zone / job type to pick: the place comes from GPS, the job type from the role.
+    const zone = attState.currentLocation?.name || "";
     const roleJobType = {Driver:"Transport",WH_Staff:"Inbound",WH3_TeamLeader:"Inbound",Team_Transport:"Transport",Terminal:"XRay",Billing:"Other"}[user.role] || "Other";
-    const jobType = $("#attJobTypeSelect")?.value || roleJobType;
+    const jobType = roleJobType;
     const btn = $("#attCheckinBtn");
     if (btn) {
         btn.disabled = true;

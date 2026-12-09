@@ -1223,9 +1223,7 @@ body.attendance-entry .smart-scan-card,
 body.attendance-entry .hero-card,
 body.attendance-entry .action-grid,
 body.attendance-entry .fo-bottomnav,
-body.attendance-entry .list-panel,
-body.attendance-entry #attSelectors,
-body.attendance-entry .att-camera-area{display:none!important}
+body.attendance-entry .list-panel{display:none!important}
 body.attendance-entry main{padding-bottom:calc(24px + env(safe-area-inset-bottom))!important}
 body.attendance-entry #tab-attendance{display:block!important;margin-top:12px}
 body.attendance-entry .mobile-header{position:sticky;top:0}

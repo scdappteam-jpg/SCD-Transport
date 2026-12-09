@@ -357,7 +357,7 @@ test('HR notifications require exact recipient regardless of claimed role', () =
 });
 
 const mobileSource = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
-const gpsFunction = mobileSource.slice(mobileSource.indexOf('function attendancePosition('), mobileSource.indexOf('function setupAttendanceGps(')) + mobileSource.slice(mobileSource.indexOf('function refreshGpsForAtt()'), mobileSource.indexOf('function handleAttPhotoFile('));
+const gpsFunction = mobileSource.slice(mobileSource.indexOf('function attendancePosition('), mobileSource.indexOf('function setupAttendanceGps(')) + mobileSource.slice(mobileSource.indexOf('function refreshGpsForAtt()'), mobileSource.indexOf('function stopAttCamera('));
 const checkinFunction = mobileSource.slice(mobileSource.indexOf('async function submitAttCheckin()'), mobileSource.indexOf('async function submitSimulatedAttCheckin()'));
 const checkoutFunction = mobileSource.slice(mobileSource.indexOf('async function submitAttCheckout()'), mobileSource.indexOf('function showAttResult('));
 

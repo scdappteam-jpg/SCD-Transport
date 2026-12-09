@@ -16,10 +16,11 @@ test('drivers open the app on check-in first', () => {
     assert.match(fn, /showTab\("attendance"\)/);
 });
 
-test('drivers do not pick a zone or job type before check-in', () => {
-    assert.match(mobile, /if \(selectors\) selectors\.hidden = currentUser\(\)\?\.role === "Driver";/);
+test('nobody picks a zone or job type before check-in', () => {
+    assert.doesNotMatch(html, /attZoneSelect|attJobTypeSelect/);
     // Check-in still records a place and job type without the pickers.
-    assert.match(mobile, /const zone = \$\("#attZoneSelect"\)\?\.value \|\| attState\.currentLocation\?\.name \|\| "";/);
+    assert.match(mobile, /const zone = attState\.currentLocation\?\.name \|\| "";/);
+    assert.match(mobile, /const jobType = roleJobType;/);
     assert.match(mobile, /Driver:"Transport"/);
     assert.match(html, /drivercheckin=20261204/);
 });
