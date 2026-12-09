@@ -21,7 +21,7 @@ test('bulk role: preview changes nothing and lists who is skipped', () => {
   const d = db();
   const r = bulkRole.preview(d, { actor: admin, codes: ['scd005', 'SCD006', 'SCD007', 'SCD008', 'SIT001', 'NOPE'], fromRole: 'Employee', toRole: 'WH_Staff' });
   assert.deepEqual(r.codes, ['SCD005', 'SCD006']);
-  assert.deepEqual(r.skipped.map(x => x.code), ['SCD007', 'SCD008', 'SIT001', 'NOPE']);
+  assert.deepEqual(r.skipped.map((x: { code: string }) => x.code), ['SCD007', 'SCD008', 'SIT001', 'NOPE']);
   assert.equal(d.users[1].role, 'Employee');
 });
 
