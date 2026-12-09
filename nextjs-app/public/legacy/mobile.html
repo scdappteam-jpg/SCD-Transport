@@ -24,7 +24,7 @@
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
-    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=6">
+    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=7">
   </head>
   <body class="mobile-locked">
     <header class="mobile-header">
@@ -648,44 +648,59 @@
 
       
       <section class="mobile-panel" id="tab-quality">
-        <div class="bot-row">
-          <div class="bot-avatar">SCD</div>
-          <div class="bubble">สแกนหรือพิมพ์เลข House แล้วถ่ายรูปบาร์โค้ดแท็ก ผู้ติดแท็กกดลงทะเบียนแท็ก ส่วน QA ต้องเป็นคนละบัญชีและถ่ายรูปใหม่ทุกครั้ง</div>
+        <div class="mq-stepper" id="mqStepper">
+          <button id="mqBack" type="button" class="mq-back" hidden>‹ ย้อนกลับ</button>
+          <div class="mq-stepper-text"><span id="mqStepNo" data-no-i18n>ขั้นที่ 1</span><h2 id="mqStepTitle" data-no-i18n>เลือก House</h2></div>
+          <div id="mqDots" class="mq-dots" aria-hidden="true"></div>
         </div>
-        <section class="inbound-step" id="mqWaitSection" hidden>
-          <div class="mq-wait-head"><h3>งานรอคุณ</h3><button id="mqWaitRefresh" type="button" class="soft mq-wait-refresh">รีเฟรช</button></div>
-          <div id="mqWaitList" class="mq-wait-list" role="list"></div>
-        </section>
-        <section class="inbound-step">
-          <h3>1. เลือก House</h3>
-          <label for="mqHouse">House Number</label>
-          <input id="mqHouse" autocomplete="off" placeholder="เช่น 4840814312">
-          <div class="button-row two">
-            <button id="mqCameraBtn" type="button" class="soft">สแกนด้วยกล้อง</button>
-            <button id="mqFindBtn" type="button">ค้นหา</button>
-          </div>
+        <div id="mqStepPick">
+          <section class="inbound-step" id="mqWaitSection" hidden>
+            <div class="mq-wait-head"><h3>งานรอคุณ · แตะเพื่อเริ่ม</h3><button id="mqWaitRefresh" type="button" class="soft mq-wait-refresh">รีเฟรช</button></div>
+            <div id="mqWaitList" class="mq-wait-list" role="list"></div>
+          </section>
+          <section class="inbound-step">
+            <h3>หรือค้นหา House เอง</h3>
+            <label for="mqHouse">House Number</label>
+            <input id="mqHouse" autocomplete="off" placeholder="เช่น 4840814312">
+            <div class="button-row two">
+              <button id="mqCameraBtn" type="button" class="soft">สแกนด้วยกล้อง</button>
+              <button id="mqFindBtn" type="button">ค้นหา</button>
+            </div>
+          </section>
+        </div>
+        <section class="inbound-step" id="mqJobSection" hidden>
           <div id="mqJob" class="m-quality-job" role="status"></div>
           <p id="mqNext" class="mq-next" role="status" hidden></p>
+          <div id="mqNoneActions" class="mq-actions" hidden>
+            <button id="mqRetagBtn" type="button" class="soft" hidden>ลงทะเบียนแท็กใหม่ (แท็กผิด)</button>
+            <button id="mqOtherBtn" type="button" class="primary-command">เลือก House อื่น</button>
+          </div>
         </section>
         <section class="inbound-step" id="mqTagSection" hidden>
-          <h3>2. ถ่ายรูปบาร์โค้ดแท็ก</h3>
           <div id="mqTagFields">
-            <label for="mqMode">ชนิดแท็ก</label>
-            <select id="mqMode"><option value="Single">Single (1 รูป)</option><option value="Pair">Pair (2 รูป)</option></select>
+            <p class="mq-q">แท็กของ House นี้เป็นแบบไหน?</p>
+            <div class="mq-choice" role="radiogroup" aria-label="ชนิดแท็ก">
+              <button type="button" class="mq-choice-btn" data-mode="Single" role="radio"><b>Single</b><span>แท็กใบเดียว · ถ่าย 1 รูป</span></button>
+              <button type="button" class="mq-choice-btn" data-mode="Pair" role="radio"><b>Pair</b><span>แท็กคู่ · ถ่าย 2 รูป</span></button>
+            </div>
+            <select id="mqMode" hidden><option value="Single">Single</option><option value="Pair">Pair</option></select>
             <label for="mqColor">สีแท็ก (ถ้ามี)</label>
             <input id="mqColor" autocomplete="off" placeholder="เช่น เหลือง">
+            <button id="mqTypeNext" type="button" class="primary-command">ถัดไป: ถ่ายรูปบาร์โค้ด</button>
           </div>
-          <label for="mqImages">รูปบาร์โค้ด</label>
-          <input id="mqImages" type="file" accept="image/*" capture="environment" multiple>
-          <div class="button-row two">
-            <button id="mqTagBtn" type="button">ลงทะเบียนแท็ก</button>
-            <button id="mqQaBtn" type="button">QA สแกนตรวจ</button>
+          <div id="mqPhotoFields">
+            <p id="mqPhotoHint" class="mq-q"></p>
+            <label for="mqImages" class="mq-photo-btn">📷 ถ่ายรูปบาร์โค้ด</label>
+            <input id="mqImages" type="file" accept="image/*" capture="environment" class="mq-file">
+            <p id="mqPhotoCount" class="mq-photo-count" role="status"></p>
+            <button id="mqPhotoClear" type="button" class="soft" hidden>ถ่ายใหม่ทั้งหมด</button>
+            <button id="mqTagBtn" type="button" class="primary-command">ยืนยัน ลงทะเบียนแท็ก</button>
+            <button id="mqQaBtn" type="button" class="primary-command">ยืนยัน QA ผ่าน</button>
           </div>
           <p id="mqMsg" class="m-msg" role="status"></p>
         </section>
         <section class="inbound-step" id="mqPairSection" hidden>
-          <h3>3. สแกนคู่บาร์โค้ด House + Master</h3>
-          <p class="step-note">ใช้เมื่อ Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนให้ตรงก่อนปล่อยสินค้า</p>
+          <p class="step-note">Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนให้ตรงก่อนปล่อยสินค้า</p>
           <div id="mqPairInfo" class="soft-note" role="status"></div>
           <label for="mqPairHouse">บาร์โค้ดบน (House)</label>
           <div class="button-row two">
@@ -699,6 +714,11 @@
           </div>
           <button id="mqPairBtn" type="button" class="primary-command">ตรวจคู่บาร์โค้ด</button>
           <p id="mqPairMsg" class="m-msg" role="status"></p>
+        </section>
+        <section class="inbound-step mq-done" id="mqDoneSection" hidden>
+          <div class="mq-done-mark" aria-hidden="true">✓</div>
+          <p id="mqDoneText" class="mq-done-text" role="status"></p>
+          <button id="mqNextHouseBtn" type="button" class="primary-command">ทำ House ถัดไป</button>
         </section>
       </section>
 
@@ -1006,11 +1026,11 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=6"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=7"></script>
   <script src="driver-wizard.js?v=20261208-units"></script>
-  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=6"></script>
+  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=7"></script>
   <script src="wh-receive-wizard.js?v=20261208b"></script>
-  <script src="outbound-wizard.js?v=20261209&amp;wh3approve=1&amp;qcwait=6"></script>
+  <script src="outbound-wizard.js?v=20261209&amp;wh3approve=1&amp;qcwait=7"></script>
   </body>
 </html>
 
