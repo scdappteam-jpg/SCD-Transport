@@ -30,7 +30,7 @@
     function nextStep(j, r, me) {
         const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
         if (INSPECTORS.includes(r)) {
-            if (j.pairScanRequired) return { text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ให้สแกนคู่บาร์โค้ดในขั้นที่ 3", act: false };
+            if (j.pairScanRequired && (j.qaApproval || j.lastPairScan)) return { text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ให้สแกนคู่บาร์โค้ดในขั้นที่ 3", act: false };
             if (qaCurrent) return { text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", act: false, done: true };
             if (!tag) return { text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน", act: false };
             if (tag.taggedBy === me) return { text: "คุณเป็นคนติดแท็ก House นี้ ต้องให้ QA คนอื่นสแกนตรวจ", act: false };
