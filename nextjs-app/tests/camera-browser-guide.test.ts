@@ -33,7 +33,7 @@ test('camera failures open the help popup; attendance errors stay on screen', ()
 
 test('the wall QR and its sign-in page also leave LINE', () => {
   const qr = readFileSync(new URL('../src/app/attendance-qr/page.tsx', import.meta.url), 'utf8');
-  assert.match(qr, /\/attendance-auth\?openExternalBrowser=1"/);
+  assert.match(qr, /"https:\/\/scd-transport\.co\.th\/attendance-auth\?openExternalBrowser=1"/);
   const auth = readFileSync(new URL('../src/app/attendance-auth/page.tsx', import.meta.url), 'utf8');
   assert.match(auth, /<Script id="camera-browser-guide" src="\/legacy\/browser-guide\.js\?v=20261209"/);
 });

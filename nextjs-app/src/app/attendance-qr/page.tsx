@@ -6,7 +6,7 @@ import "./attendance-qr.css";
 // it only opens the sign-in page and carries no employee ID or password.
 // openExternalBrowser=1: LINE's QR scanner opens the link in the phone's own browser, where the camera works.
 export default function AttendanceQrPage(){
- const url="https://scd-transport.onrender.com/attendance-auth?openExternalBrowser=1";
+ const url="https://scd-transport.co.th/attendance-auth?openExternalBrowser=1";
  return <main className="aq-screen">
   <section className="aq-card">
    <header className="aq-head">
