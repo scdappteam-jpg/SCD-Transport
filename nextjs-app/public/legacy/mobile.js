@@ -1609,6 +1609,7 @@ function showTab(tab) {
     $$(".action-card").forEach(button => button.classList.toggle("active", button.dataset.mobileTab === tab));
     $$(".mobile-panel[id^='tab-']").forEach(panel => panel.classList.toggle("active", panel.id === `tab-${tab}`));
     if (tab === "attendance") initAttendanceTab();
+    if (tab === "quality") window.MobileQuality?.renderQuality();
 }
 
 function applyRoleVisibility() {

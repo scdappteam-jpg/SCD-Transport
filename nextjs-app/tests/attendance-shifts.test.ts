@@ -99,3 +99,27 @@ test('shifts carry a team, and the phone groups the picker by team', () => {
   const app = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
   assert.match(app, /hr-shift-team/);
 });
+
+test('HR report summarises which shift each person picked, most often first', () => {
+  const src = app.slice(app.indexOf('function hrShiftSummaryRows()'), app.indexOf('var HR_SHIFT_HEAD'));
+  const state: { attendanceAll: unknown[] } = { attendanceAll: [] };
+  const emps = [{ id: 'u1', code: 'SCD900', name: 'A' }, { id: 'u2', code: 'SCD901', name: 'B' }];
+  const run = new Function('state', 'hrReportEmployees', 'hrInRange', 'hrDeptOf', src + '; return hrShiftSummaryRows();');
+  const rec = (userId: string, shiftName: string | null, late = 0, extra = {}) => ({ userId, date: '2026-12-10', shiftName, shiftStart: '09:00', shiftEnd: '18:00', shiftLateMinutes: late, ...extra });
+  state.attendanceAll = [
+    rec('u1', 'WH กะ1'), rec('u1', 'WH กะ1', 10), rec('u1', 'WH กะ1'), rec('u1', 'Inter เช้า', 20),
+    rec('u2', null), rec('u2', 'BFS', 0, { isSimulation: true }), rec('x', 'WH กะ1'),
+  ];
+  const rows = run(state, () => emps, () => true, () => 'WH3');
+  const a = rows.find((r: { code: string }) => r.code === 'SCD900');
+  assert.equal(a.total, 4);
+  assert.equal(a.top, 'WH กะ1 09:00–18:00');
+  assert.equal(a.topShare, 75);
+  assert.equal(a.others, 'Inter เช้า 09:00–18:00 (1)');
+  assert.equal(a.late, 2);
+  assert.equal(a.avgLate, 15);
+  const b = rows.find((r: { code: string }) => r.code === 'SCD901');
+  assert.deepEqual([b.total, b.noShift, b.top, b.topShare], [1, 1, '', null], 'simulations ignored; no-shift counted');
+  assert.equal(rows.length, 2, 'people outside the report are left out');
+  assert.match(app, /<option value="shifts"[^>]*>สรุปกะที่เลือก \(รายคน\)/);
+});
