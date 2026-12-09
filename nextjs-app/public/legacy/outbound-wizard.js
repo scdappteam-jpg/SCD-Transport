@@ -1,0 +1,474 @@
+'use strict';
+// Outbound (WH3 → Terminal), one step at a time like the driver and WH3 receive screens.
+// Several people work one House: WH3 finds and picks, EI approves, the WH3 lead books the
+// AOT queue, Admin approves it, Terminal unloads, weighs, X-Rays and closes. Each step shows
+// whose turn it is; anyone else sees "รอ …" and nothing to press. It is a guide on top of the
+// existing form: every step presses the same buttons and saves through the same server steps.
+// "เมนูเต็ม" switches back to the old form.
+(function (root) {
+  var WH = ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff'];
+  var TERMINAL = ['Admin', 'Executive', 'Terminal'];
+  var STEPS = [
+    { key: 'scan', title: 'สแกน House', hint: 'ยิงบาร์โค้ด หรือกดสแกนด้วยกล้อง หรือแตะงานในรายการ', roles: null },
+    { key: 'locate', title: 'หาสินค้าที่ Location', hint: 'ไปที่ Location ตามด้านล่าง แล้วยิงป้าย House ที่ตัวสินค้า', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_locate' },
+    { key: 'pick', title: 'เบิกสินค้าออกจากคลัง', hint: 'ถ่ายรูปเอกสารขาออก ใส่หมายเหตุ Cargo Transfer / Permit ถ้ามี แล้วกดเบิก', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_picking' },
+    { key: 'ei', title: 'EI อนุมัติ', hint: 'แนบรูปเอกสารที่ EI เซ็น แล้วกดอนุมัติ', roles: ['Admin', 'Executive', 'EI_Customer'], who: 'EI', stage: 'outbound_picking' },
+    { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กเอกสารตัวจริงให้ครบ แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
+    { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วใส่ทะเบียนรถและคนขับ', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
+    { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive'], who: 'ผู้บริหารหรือแอดมิน', stage: 'outbound_delivery' },
+    { key: 'load', title: 'โหลดขึ้นรถ ออกจาก WH3', hint: 'กดเริ่มโหลดตอนเริ่มขึ้นของ เมื่อโหลดเสร็จถ่ายรูปท้ายรถก่อนปิด แล้วกดออกจาก WH3', roles: WH.concat(['Terminal', 'Team_Transport']), who: 'พนักงาน WH3', stage: 'outbound_delivery' },
+    { key: 'arrive', title: 'รับคิวและถึง Terminal', hint: 'กดเมื่อได้รับคิว Terminal แล้ว และกดอีกครั้งเมื่อรถถึง Terminal', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_delivery' },
+    { key: 'tdocs', title: 'ตรวจเอกสาร Terminal', hint: 'ติ๊กเอกสารที่มากับสินค้าให้ครบ แนบเอกสาร Lithium ถ้ามี แล้วกดตรวจ', roles: TERMINAL.concat(['WH3_TeamLeader', 'WH_Staff', 'Check_House']), who: 'ทีม Terminal หรือ Check House', stage: 'outbound_terminal' },
+    { key: 'weigh', title: 'ลงสินค้า ชั่งและวัด', hint: 'กดเริ่มลงสินค้า เมื่อลงเสร็จใส่น้ำหนักและขนาด แล้วกดบันทึก', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
+    { key: 'xray', title: 'ผล X-Ray', hint: 'เลือกผลตรวจ X-Ray ของ House นี้', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
+    { key: 'close', title: 'Loading Detail และปิดงาน', hint: 'ใส่เลข ULD / Pallet ถ่ายรูปพาเลท แนบ Loading Detail 2 ใบ แล้วกดปิดงาน', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_close' },
+    { key: 'done', title: 'ส่งออกเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย', roles: null }
+  ];
+  var ROLES = ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff', 'Team_Transport', 'EI_Customer', 'Check_House', 'Terminal'];
+
+  // Which step a House is on, from its saved state. Each step ends on the field its server
+  // route writes, in the order the server enforces.
+  function stepFor(job) {
+    if (!job) return 'scan';
+    if (job.terminalClosedAt) return 'done';
+    if (!job.outboundPickedAt) return job.locationId && !job.outboundFoundAt ? 'locate' : 'pick';
+    if (!job.eiApproved) return 'ei';
+    if (!job.wh3PreDispatchReady) return 'wh3docs';
+    if (!job.aotBookedAt) return 'book';
+    if (!job.aotApprovedAt) return 'approve';
+    if (!job.goodsLoadedAt) return 'load';
+    if (!job.terminalArrivedAt) return 'arrive';
+    if (!job.documentValidated) return 'tdocs';
+    if (!job.weighEndedAt) return 'weigh';
+    if (job.xrayStatus !== 'Passed') return 'xray';
+    return 'close';
+  }
+
+  // What stops the step before anyone presses anything (the server checks the same).
+  function blocker(job, key) {
+    if (!job) return '';
+    if (job.status === 'Cancelled') return 'งานนี้ถูกยกเลิก';
+    if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้';
+    return '';
+  }
+
+  function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
+  function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
+
+  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, indexOf: indexOf, canAct: canAct };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.OutboundWizard = api;
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+  // ---------- screen ----------
+  var OFF_KEY = 'scdOutWizardOff', HOUSE_KEY = 'scdOutWizardHouse';
+  var $ = function (id) { return document.getElementById(id); };
+  var built = false, current = '', clicked = {}, finished = {};
+  var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var user = function () { try { return currentUser(); } catch (e) { return null; } };
+  var role = function () { var u = user(); return (u && u.role) || ''; };
+  var eligible = function () { return ROLES.indexOf(role()) >= 0; };
+  var off = function () { try { return sessionStorage.getItem(OFF_KEY) === '1'; } catch (e) { return false; } };
+  var at = function (v) { var t = Date.parse(v || ''); return Number.isFinite(t) ? t : 0; };
+  var time = function (v) { try { return v ? formatBangkokMobile(v).slice(-8, -3) : ''; } catch (e) { return ''; } };
+
+  function job() {
+    try {
+      var h = state.outboundUnlockedHouse;
+      var j = h ? findAnyJob(h) : null;
+      return j && j.houseNumber === h ? j : null;
+    } catch (e) { return null; }
+  }
+  // The House being worked survives a reload: reopen it where it was.
+  function restore() {
+    try {
+      if (state.outboundUnlockedHouse) { sessionStorage.setItem(HOUSE_KEY, state.outboundUnlockedHouse); return; }
+      var saved = sessionStorage.getItem(HOUSE_KEY);
+      var j = saved && findAnyJob(saved);
+      if (!j || j.houseNumber !== saved || j.terminalClosedAt) return;
+      unlockOutboundWorkflow(saved, 'restore');
+    } catch (e) {}
+  }
+
+  var css = '' +
+    'body.ow-on #tab-outbound>:not(#owRoot){display:none!important}' +
+    '#owRoot{padding:4px 0 24px}#owRoot .ow-bar{display:flex;gap:3px;margin:2px 0 10px}#owRoot .ow-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
+    '#owRoot .ow-bar i.d{background:#16a34a}#owRoot .ow-bar i.a{background:#0b4ea2}#owRoot .ow-k{font-size:14px;color:#64748b}' +
+    '#owRoot .ow-title{font-size:24px;margin:2px 0 4px;color:#0f172a}#owRoot .ow-hint{margin:0 0 12px;color:#334155;font-size:15px;line-height:1.6}' +
+    '#owRoot .ow-step[hidden]{display:none}#owRoot label.ow-l{display:block;margin:12px 0 4px;font-weight:600;color:#0f172a;line-height:1.5}' +
+    '#owRoot label:has(>input[type=checkbox]){display:flex;align-items:center;gap:12px;min-height:52px;margin:6px 0;padding:8px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;font-size:16px;line-height:1.5;color:#0f172a;flex-direction:row}' +
+    '#owRoot label:has(>input[type=checkbox]:checked){border-color:#16a34a;background:#f0fdf4}#owRoot label>input[type=checkbox]{width:26px!important;height:26px!important;min-width:26px;min-height:0!important;margin:0!important;padding:0!important;flex:none;display:inline-block!important}' +
+    '#owRoot .wh3-dispatch-card{border:0;padding:0;background:none;box-shadow:none}#owRoot .wh3-dispatch-card>strong,#owRoot #wh3DispatchCheckBtn{display:none}' +
+    '#owRoot .ow-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px}' +
+    '#owRoot .ow-go:disabled{opacity:.5}#owRoot .ow-why{margin:10px 0 0;color:#b45309;font-size:14px;line-height:1.5}' +
+    '#owRoot .ow-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#owRoot .ow-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
+    '#owRoot .ow-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;color:#0f172a;line-height:1.5}' +
+    '#owRoot .ow-card b{font-size:17px}#owRoot .ow-card small{display:block;color:#475569;margin-top:2px}' +
+    '#owRoot .ow-house{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#eef4fb;border-radius:12px;padding:10px 12px;margin:0 0 10px}' +
+    '#owRoot .ow-house b{font-size:18px;color:#0b4ea2}#owRoot .ow-house small{color:#475569}' +
+    '#owRoot .ow-block{background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
+    '#owRoot .ow-wait{background:#eef2f7;color:#1e293b;border-radius:12px;padding:14px;margin:10px 0;line-height:1.6;font-size:16px}#owRoot .ow-wait b{display:block;font-size:18px}' +
+    '#owRoot .ow-done{color:#15803d;font-weight:600;margin:6px 0}' +
+    '#owRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#owRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
+    '#owRoot .ow-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#owRoot .ow-row span{color:#64748b}' +
+    '#owRoot .ow-xray{display:grid;gap:10px;margin-top:14px}#owRoot .ow-xray button{min-height:56px;font-size:18px;font-weight:700;border-radius:14px;width:100%}' +
+    '#owRoot .ow-full{display:block;margin:18px auto 0;background:none!important;color:#64748b!important;border:0!important;box-shadow:none!important;font-size:14px;text-decoration:underline;min-height:44px;width:auto}' +
+    '#owRoot button.ow-pick{display:block;width:100%;text-align:left;font:inherit;box-shadow:none;min-height:64px}#owRoot .ow-list-h{margin:18px 0 4px;color:#334155;font-weight:600}#owRoot .ow-empty{margin:18px 0;color:#64748b}' +
+    '#owBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}';
+
+  function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
+  // Move an existing control into a step. Its handlers come along; the old stage lock no longer applies.
+  function take(box, id, label) {
+    var node = typeof id === 'string' ? $(id) : id;
+    if (!node) return null;
+    if (label) box.appendChild(el('label', { for: node.id || '', class: 'ow-l', 'data-no-i18n': '' }, esc(label)));
+    box.appendChild(node);
+    if ('disabled' in node) node.disabled = false;
+    if (node.querySelectorAll) node.querySelectorAll('input,select,textarea,button').forEach(function (c) { c.disabled = false; });
+    node.hidden = false;
+    return node;
+  }
+  function keep(box, ids) { var k = el('div', { hidden: '' }); ids.forEach(function (id) { take(k, id); }); box.appendChild(k); }
+
+  function build() {
+    var panel = $('tab-outbound');
+    if (!panel || built) return;
+    built = true;
+    var style = el('style', { id: 'owStyle' }); style.textContent = css; document.head.appendChild(style);
+    var rootEl = el('div', { id: 'owRoot' });
+    rootEl.innerHTML = '<div class="ow-bar" id="owBar"></div><div class="ow-k" id="owK" data-no-i18n></div><h2 class="ow-title" id="owTitle" data-no-i18n></h2>' +
+      '<p class="ow-hint" id="owHint" data-no-i18n></p><div id="owHouse" data-no-i18n></div><div id="owBlock" class="ow-block" data-no-i18n hidden></div>' +
+      '<div id="owWait" class="ow-wait" data-no-i18n hidden></div><div id="owBody"></div><p class="ow-why" id="owWhy" data-no-i18n hidden></p>' +
+      '<button type="button" class="ow-go" id="owGo" data-no-i18n></button><div class="ow-sub" data-no-i18n><button type="button" id="owBackBtn">← สแกน House อื่น</button><button type="button" id="owReturn">สินค้าตีกลับ</button></div>' +
+      '<button type="button" class="ow-full" id="owFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
+    panel.insertBefore(rootEl, panel.firstChild);
+    var body = $('owBody');
+    var step = function (key) { var s = el('div', { class: 'ow-step', 'data-step': key, hidden: '' }); body.appendChild(s); return s; };
+    var form = function (key) { var s = step(key); var f = el('div', { class: 'ow-form' }); s.appendChild(f); return f; };
+
+    var scan = step('scan');
+    scan.appendChild(el('label', { for: 'terminalHouse', class: 'ow-l', 'data-no-i18n': '' }, 'เลข House'));
+    var row = el('div', { class: 'scan-input-row' });
+    take(row, 'terminalHouse'); take(row, 'outboundCameraScanBtn');
+    scan.appendChild(row);
+    take(scan, 'outboundScanFile'); $('outboundScanFile').hidden = true;
+    keep(scan, ['confirmOutboundHouseBtn']);
+    scan.appendChild(el('div', { id: 'owJobs', 'data-no-i18n': '' }));
+
+    var locate = form('locate');
+    take(locate, 'outboundLocationInfo');
+    take(locate, 'outboundFoundScan', 'ยิงป้าย House ที่ตัวสินค้า');
+    keep(locate, ['locateGoodsBtn']);
+
+    var pick = form('pick');
+    take(pick, 'outboundDocs', 'ถ่ายรูปเอกสารขาออก');
+    take(pick, 'cargoTransferNote', 'หมายเหตุ Cargo Transfer / Permit (ถ้ามี)');
+    keep(pick, ['pickingBtn']);
+
+    var ei = form('ei');
+    take(ei, 'eiProofImage', 'รูปเอกสารที่ EI เซ็น');
+    keep(ei, ['eiApproveBtn']);
+
+    var docs = form('wh3docs');
+    take(docs, 'terminalDestination', 'Terminal ปลายทาง');
+    take(docs, document.querySelector('#tab-outbound .wh3-dispatch-card'));
+    if ($('wh3DispatchNote')) $('wh3DispatchNote').before(el('label', { for: 'wh3DispatchNote', class: 'ow-l', 'data-no-i18n': '' }, 'หมายเหตุ (ถ้ามี)'));
+    if ($('wh3DispatchEvidence')) $('wh3DispatchEvidence').before(el('label', { for: 'wh3DispatchEvidence', class: 'ow-l', 'data-no-i18n': '' }, 'รูปเอกสาร (ถ้ามี)'));
+
+    var book = form('book');
+    take(book, 'mobileAotQueueLink');
+    take(book, 'aotVehiclePlate', 'ทะเบียนรถ');
+    take(book, 'aotDriverName', 'ชื่อคนขับ');
+    take(book, 'aotVehicleType', 'ชนิดรถ');
+    take(book, 'aotVehicleModel', 'รุ่นรถ (ถ้ามี)');
+    take(book, 'terminalProfileNote');
+    keep(book, ['aotBookingBtn']);
+
+    var approve = step('approve');
+    approve.appendChild(el('div', { id: 'owApproveInfo', 'data-no-i18n': '' }));
+    var approveForm = el('div', { class: 'ow-form' }); approve.appendChild(approveForm);
+    keep(approveForm, ['aotApproveBtn']);
+
+    var load = step('load');
+    load.appendChild(el('div', { id: 'owLoadInfo', 'data-no-i18n': '' }));
+    var loadForm = el('div', { class: 'ow-form', id: 'owLoadPhoto' }); load.appendChild(loadForm);
+    take(loadForm, 'preLoadPhoto', 'ถ่ายรูปท้ายรถก่อนปิด');
+    keep(loadForm, ['wh3LoadStartBtn', 'loadBayBtn']);
+
+    var arrive = step('arrive');
+    arrive.appendChild(el('div', { id: 'owArriveInfo', 'data-no-i18n': '' }));
+    keep(arrive, ['terminalQueueReceivedBtn', 'terminalArrivalBtn']);
+
+    var tdocs = form('tdocs');
+    document.querySelectorAll('#tab-outbound .terminal-doc-check').forEach(function (c) { take(tdocs, c.closest('label')); });
+    take(tdocs, 'lithiumDoc', 'แนบเอกสาร Terminal / Permit / Lithium');
+    if ($('lithiumDocLabel')) keep(tdocs, ['lithiumDocLabel']);
+    keep(tdocs, ['validateDocBtn']);
+
+    var weigh = step('weigh');
+    weigh.appendChild(el('div', { id: 'owWeighInfo', 'data-no-i18n': '' }));
+    var weighForm = el('div', { class: 'ow-form', id: 'owWeighFields' }); weigh.appendChild(weighForm);
+    take(weighForm, 'terminalWeight', 'น้ำหนัก (kg)');
+    take(weighForm, 'terminalDimension', 'ขนาด กว้าง x ยาว x สูง (cm)');
+    keep(weighForm, ['terminalUnloadStartBtn', 'weightDimensionBtn']);
+
+    var xray = step('xray');
+    xray.appendChild(el('div', { id: 'owXrayInfo', 'data-no-i18n': '' }));
+    var choices = el('div', { class: 'ow-xray ow-form', 'data-no-i18n': '' });
+    xray.appendChild(choices);
+    take(choices, 'xrayPassedBtn').textContent = '✓ X-Ray ผ่าน';
+    take(choices, 'rescanBtn').textContent = 'ต้อง X-Ray ใหม่';
+    take(choices, 'xrayHoldBtn').textContent = 'Hold (ระงับ)';
+
+    var close = form('close');
+    take(close, 'trayNumber', 'เลข ULD / Pallet / Lot');
+    take(close, 'palletPhoto', 'รูปพาเลท / Tray / Lot');
+    take(close, 'loadingImage', 'Loading Detail ใบที่ 1 (สำเนาเก็บ)');
+    take(close, 'loadingImage2', 'Loading Detail ใบที่ 2 (ส่งลูกค้า / EI)');
+    var pack = el('details', {}, '<summary data-no-i18n>Packing / Consolidation (ถ้ามี)</summary>');
+    take(pack, 'packingBtn');
+    close.appendChild(pack);
+    keep(close, ['loadingBtn']);
+    if ($('closeBlockNote')) keep(close, ['closeBlockNote']);
+
+    step('done').appendChild(el('div', { id: 'owDone', 'data-no-i18n': '' }));
+
+    $('owGo').addEventListener('click', onGo);
+    $('owBackBtn').addEventListener('click', nextHouse);
+    $('owReturn').addEventListener('click', function () {
+      if (!job()) return;
+      state.outboundReturnMode = true;
+      try { renderOutboundWorkflow(); } catch (e) {}
+      render();
+    });
+    $('owFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
+    $('terminalHouse').addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
+    document.body.classList.add('ow-on');
+  }
+
+  // In the old form, a button back to the steps.
+  function offerBack() {
+    var panel = $('tab-outbound');
+    if (!panel || $('owBack2')) return;
+    var b = el('button', { type: 'button', id: 'owBack2' }, 'กลับไปหน้า Outbound แบบทีละขั้น');
+    b.addEventListener('click', function () { try { sessionStorage.removeItem(OFF_KEY); } catch (e) {} location.reload(); });
+    panel.insertBefore(b, panel.firstChild);
+  }
+
+  // The stage timer (KPI) starts with the first action of a stage; nobody presses "เริ่มขั้นตอน" any more.
+  function startStage(j, key) {
+    var s = STEPS[indexOf(key)];
+    var tracked = j && s.stage && j.stepTracking && j.stepTracking[s.stage];
+    if (!s.stage || (tracked && tracked.status && tracked.status !== 'NotStarted')) return Promise.resolve();
+    return window.api('/api/activity/step', { houseNumber: j.houseNumber, userId: state.currentUserId, stepKey: s.stage, stepName: s.title, action: 'start' }).catch(function () {});
+  }
+  // ...and stops when everything in it is done.
+  function finishStages(j) {
+    if (!j || !j.stepTracking) return;
+    ['outbound_locate', 'outbound_picking', 'outbound_delivery', 'outbound_terminal', 'outbound_close'].forEach(function (stage) {
+      var t = j.stepTracking[stage], id = j.houseNumber + ':' + stage;
+      if (!t || t.status !== 'InProgress' || finished[id]) return;
+      try { if (outboundStepMissing(j, stage).length) return; } catch (e) { return; }
+      finished[id] = true;
+      window.api('/api/activity/step', { houseNumber: j.houseNumber, userId: state.currentUserId, stepKey: stage, stepName: stage, action: 'finish' }).catch(function () {});
+    });
+  }
+
+  function press(j, key, id) {
+    var b = $(id);
+    if (!b) return;
+    clicked[id] = true;
+    b.disabled = false;
+    startStage(j, key).then(function () { b.click(); render(); });
+    render();
+  }
+  function hasFile(id) { var f = $(id); return Boolean(f && f.files && f.files.length); }
+  function val(id) { return String(($(id) || {}).value || '').trim(); }
+
+  // The main button of a step: [label, what it presses or a function].
+  function action(key, j) {
+    switch (key) {
+      case 'scan': return ['เปิดงานนี้', function () {
+        if (!val('terminalHouse')) return why('ยิงหรือพิมพ์เลข House ก่อน');
+        $('confirmOutboundHouseBtn').click();
+      }];
+      case 'locate': return ['เจอสินค้าแล้ว', function () {
+        if (!val('outboundFoundScan')) return why('ยิงป้าย House ที่ตัวสินค้าก่อน');
+        press(j, key, 'locateGoodsBtn');
+      }];
+      case 'pick': return ['ยืนยันเบิกสินค้า', 'pickingBtn'];
+      case 'ei': return ['EI อนุมัติ', function () {
+        if (!hasFile('eiProofImage')) return why('แนบรูปเอกสารที่ EI เซ็นก่อน');
+        press(j, key, 'eiApproveBtn');
+      }];
+      case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', 'wh3DispatchCheckBtn'];
+      case 'book': return ['บันทึกการจองคิว', function () {
+        if (!val('aotVehiclePlate') || !val('aotDriverName')) return why('ใส่ทะเบียนรถและชื่อคนขับก่อน');
+        press(j, key, 'aotBookingBtn');
+      }];
+      case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
+      case 'load': return j && j.wh3LoadingStartedAt ? ['โหลดเสร็จ ออกจาก WH3', function () {
+        if (!hasFile('preLoadPhoto')) return why('ถ่ายรูปท้ายรถก่อนปิด');
+        press(j, key, 'loadBayBtn');
+      }] : ['เริ่มโหลดที่ WH3', 'wh3LoadStartBtn'];
+      case 'arrive': return j && j.queueReceivedAt ? ['รถถึง Terminal แล้ว', 'terminalArrivalBtn'] : ['ได้รับคิว Terminal แล้ว', 'terminalQueueReceivedBtn'];
+      case 'tdocs': return ['ตรวจเอกสาร Terminal', 'validateDocBtn'];
+      case 'weigh': return j && j.weighStartedAt ? ['บันทึกน้ำหนักและขนาด', function () {
+        if (!val('terminalWeight') || !val('terminalDimension')) return why('ใส่น้ำหนักและขนาดก่อน');
+        press(j, key, 'weightDimensionBtn');
+      }] : ['เริ่มลงสินค้า', 'terminalUnloadStartBtn'];
+      case 'xray': return [null];
+      case 'close': return ['ปิดงาน โหลดเสร็จ', function () {
+        if (!val('trayNumber')) return why('ใส่เลข ULD / Pallet ก่อน');
+        if (!hasFile('loadingImage') || !hasFile('loadingImage2')) return why('แนบ Loading Detail ให้ครบ 2 ใบ');
+        press(j, key, 'loadingBtn');
+      }];
+      case 'done': return ['สแกน House ถัดไป', nextHouse];
+    }
+    return [null];
+  }
+  function why(text) { var w = $('owWhy'); w.textContent = text || ''; w.hidden = !text; }
+  function nextHouse() {
+    why('');
+    try { state.outboundUnlockedHouse = ''; state.outboundReturnMode = false; sessionStorage.removeItem(HOUSE_KEY); } catch (e) {}
+    var input = $('terminalHouse'); if (input) { input.value = ''; setTimeout(function () { input.focus(); }, 50); }
+    try { updateTerminalRequirements(); } catch (e) {}
+    current = ''; render();
+  }
+  function onGo() {
+    why('');
+    var j = job(), key = current;
+    if (!canAct(key, role()) || $('owGo').disabled) return;
+    var a = action(key, j)[1];
+    if (typeof a === 'function') return a();
+    if (a) press(j, key, a);
+  }
+  function busyButton(key, j) {
+    var a = action(key, j)[1];
+    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], load: ['loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
+    return ids.some(function (id) {
+      var b = $(id);
+      if (b && !b.disabled) clicked[id] = false;
+      return Boolean(clicked[id] && b && b.disabled);
+    });
+  }
+
+  // Houses received at WH3 and not closed at Terminal yet: tap one instead of typing.
+  var jobsSig = '';
+  function waitingJobs() {
+    var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
+    return all.filter(function (j) { return j.inboundClosedAt && !j.terminalClosedAt && j.status !== 'Cancelled' && !j.csRejected; })
+      .sort(function (a, b) { return (at(a.flightTime) || 9e15) - (at(b.flightTime) || 9e15); }).slice(0, 40);
+  }
+  function renderJobs() {
+    var box = $('owJobs'); if (!box) return;
+    var list = waitingJobs(), r = role();
+    var sig = r + '|' + list.map(function (j) { return j.houseNumber + ':' + stepFor(j); }).join('|');
+    if (sig === jobsSig) return;
+    jobsSig = sig;
+    if (!list.length) { box.innerHTML = '<p class="ow-empty">ยังไม่มี House ที่รอส่งออก</p>'; return; }
+    // My turn first, then the rest by flight time.
+    list.sort(function (a, b) { return (canAct(stepFor(b), r) ? 1 : 0) - (canAct(stepFor(a), r) ? 1 : 0); });
+    box.innerHTML = '<p class="ow-list-h">รอส่งออก ' + list.length + ' House · แตะเพื่อเปิดงาน</p>' + list.map(function (j) {
+      var s = STEPS[indexOf(stepFor(j))], mine = canAct(s.key, r);
+      var flight = j.flightNumber || j.flightNo || '';
+      return '<button type="button" class="ow-card ow-pick" data-ow-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
+        '<small>' + esc(j.customerName || '') + (flight ? ' · ' + esc(flight) : '') + (j.flightTime ? ' ' + esc(time(j.flightTime)) : '') + '</small>' +
+        '<small>' + (mine ? '▶ ถึงตาคุณ: ' : 'รอ ' + esc(s.who || '') + ': ') + esc(s.title) + '</small></button>';
+    }).join('');
+    box.querySelectorAll('[data-ow-house]').forEach(function (b) {
+      b.addEventListener('click', function () { $('terminalHouse').value = b.getAttribute('data-ow-house'); onGo(); });
+    });
+  }
+
+  function houseCard(j) {
+    if (!j) return '';
+    var st = ''; try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; }
+    var dest = j.terminalDestination ? ' · ' + esc(j.terminalDestination) : '';
+    return '<div class="ow-house"><div><b>' + esc(j.houseNumber) + '</b><br><small>' + esc(j.customerName || '') + dest + '</small></div><small>' + esc(st) + '</small></div>';
+  }
+  function rows(list) { return '<div class="ow-card">' + list.map(function (r) { return '<div class="ow-row"><span>' + esc(r[0]) + '</span><b>' + esc(r[1] || '-') + '</b></div>'; }).join('') + '</div>'; }
+
+  function stepInfo(key, j) {
+    if (!j) return;
+    if (key === 'approve') $('owApproveInfo').innerHTML = rows([['ปลายทาง', j.terminalDestination], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['คนขับ', j.aotDriverName || j.driverName], ['เลขคิว', j.aotQueueNo], ['จองเมื่อ', time(j.aotBookedAt)]]);
+    if (key === 'load') {
+      $('owLoadInfo').innerHTML = j.wh3LoadingStartedAt ? '<p class="ow-done">✓ เริ่มโหลดเมื่อ ' + esc(time(j.wh3LoadingStartedAt)) + '</p>' : '';
+      $('owLoadPhoto').querySelector('label') && ($('owLoadPhoto').querySelector('label').hidden = !j.wh3LoadingStartedAt);
+      $('preLoadPhoto').hidden = !j.wh3LoadingStartedAt;
+    }
+    if (key === 'arrive') $('owArriveInfo').innerHTML = rows([['ออกจาก WH3', time(j.goodsLoadedAt)], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['ปลายทาง', j.terminalDestination]]) +
+      (j.queueReceivedAt ? '<p class="ow-done">✓ ได้รับคิว Terminal เมื่อ ' + esc(time(j.queueReceivedAt)) + '</p>' : '');
+    if (key === 'weigh') {
+      $('owWeighInfo').innerHTML = j.weighStartedAt ? '<p class="ow-done">✓ เริ่มลงสินค้าเมื่อ ' + esc(time(j.weighStartedAt)) + '</p>' : '';
+      $('owWeighFields').querySelectorAll('label.ow-l, input').forEach(function (n) { n.hidden = !j.weighStartedAt; });
+    }
+    if (key === 'xray') {
+      var again = j.xrayStatus === 'Hold' ? 'House นี้ถูก Hold ไว้ เมื่อแก้ไขแล้วเลือกผลใหม่ได้' : (j.requiresRescan || j.status === 'ReXRayRequired') ? 'ต้อง X-Ray ใหม่ (ครั้งที่ ' + ((Number(j.reXrayCount) || 1) + 1) + ')' : '';
+      $('owXrayInfo').innerHTML = rows([['น้ำหนัก', j.terminalWeight ? j.terminalWeight + ' kg' : ''], ['ขนาด', j.terminalDimension]]) + (again ? '<div class="ow-block">⚠ ' + esc(again) + '</div>' : '');
+    }
+    if (key === 'locate') {
+      var info = $('outboundLocationInfo');
+      if (info && !info.textContent.trim()) info.textContent = 'Location: ' + (j.warehouseLocation || j.locationId || '-');
+    }
+  }
+
+  function render() {
+    if (!built) return;
+    var j = job();
+    // Returned goods use the old return form; the steps come back with "กลับ Flow ปกติ".
+    var returning = Boolean(j && state.outboundReturnMode);
+    document.body.classList.toggle('ow-on', !returning);
+    $('owRoot').hidden = returning;
+    if (returning) return;
+    finishStages(j);
+    // A House leaves this person's list once it moves past their part (e.g. WH3 after it leaves WH3).
+    var handed = !j && Boolean(state.outboundUnlockedHouse);
+    var key = handed ? 'done' : stepFor(j), idx = indexOf(key), info = STEPS[idx], r = role();
+    var mine = canAct(key, r);
+    if (key !== current) {
+      current = key;
+      why('');
+      document.querySelectorAll('#owBody .ow-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
+      $('owBar').innerHTML = STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'd' : i === idx ? 'a' : '') + '"></i>'; }).join('');
+      $('owK').textContent = key === 'done' ? '' : 'ขั้นที่ ' + (idx + 1) + ' จาก ' + (STEPS.length - 1) + (info.who ? ' · ' + info.who : '');
+      $('owTitle').textContent = info.title;
+      $('owBackBtn').style.visibility = key === 'scan' ? 'hidden' : 'visible';
+      $('owReturn').style.visibility = key === 'scan' || key === 'done' || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
+      if (key === 'scan') { var input = $('terminalHouse'); if (input) setTimeout(function () { input.focus(); }, 50); }
+      try { var top = $('owRoot').getBoundingClientRect().top + window.scrollY - 70; window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) {}
+    }
+    $('owHint').textContent = mine ? info.hint : '';
+    $('owHouse').innerHTML = key === 'scan' ? '' : houseCard(j);
+    if (key === 'scan') renderJobs(); else jobsSig = '';
+    stepInfo(key, j);
+    var block = key === 'scan' || key === 'done' ? '' : blocker(j, key);
+    $('owBlock').hidden = !block; $('owBlock').textContent = block ? '⚠ ' + block : '';
+    // Not my turn: say who it is waiting for; the step's form stays hidden.
+    var wait = $('owWait');
+    wait.hidden = mine;
+    if (!mine) wait.innerHTML = '<b>รอ ' + esc(info.who || '') + '</b>ขั้นนี้เป็นหน้าที่ของ' + esc(info.who || '') + ' เมื่อทำเสร็จ หน้านี้จะไปขั้นต่อไปเอง';
+    document.querySelectorAll('#owBody .ow-form').forEach(function (f) { f.hidden = !mine; });
+    if (key === 'done') $('owDone').innerHTML = j ? '<div class="ow-card"><b>' + esc(j.houseNumber) + ' ส่งออกเสร็จแล้ว ✓</b><small>ปิดงานเมื่อ ' + esc(time(j.terminalClosedAt)) + ' · พร้อมวางบิล</small></div>'
+      : handed ? '<div class="ow-card"><b>' + esc(state.outboundUnlockedHouse) + ' ส่งต่อแล้ว ✓</b><small>ขั้นต่อไปเป็นหน้าที่ของทีมอื่น งานนี้จึงไม่อยู่ในรายการของคุณแล้ว</small></div>' : '';
+    $('owTitle').textContent = handed ? 'ส่งต่อเรียบร้อย' : info.title;
+    var a = action(key, j), go = $('owGo');
+    go.hidden = !a[0] || !mine;
+    var busy = busyButton(key, j);
+    document.querySelectorAll('#owRoot .ow-xray button').forEach(function (b) { b.disabled = busy || Boolean(block); });
+    if (a[0] && mine) {
+      go.textContent = busy ? 'กำลังบันทึก…' : a[0];
+      go.disabled = Boolean(block) || busy;
+    }
+  }
+
+  function tick() {
+    if (!eligible()) { if (built) location.reload(); return; }
+    if (off()) { offerBack(); return; }
+    if (!built) build();
+    restore();
+    render();
+  }
+  function start() { tick(); setInterval(tick, 1000); document.addEventListener('change', function () { if (built) render(); }, true); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setTimeout(start, 700); }); else setTimeout(start, 700);
+})(typeof window !== 'undefined' ? window : globalThis);
