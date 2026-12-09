@@ -80,6 +80,7 @@ const adminPinReset = require("./admin-pin-reset.cjs");
 const pinResetRequest = require("./pin-reset-request.cjs");
 const receiptCorrection = require("./receipt-count-correction.cjs");
 const attendanceSpoof = require("./attendance-spoof-flags.cjs");
+const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -10323,7 +10324,8 @@ async function handleApi(req, res, pathname) {
         const today = (new Date).toLocaleDateString("en-CA", {
             timeZone: TZ
         });
-        const records = hrSecurity.scoped(db, sessionUser(db, req), db.attendance, 'userId').filter(r => r.date === today);
+        // Includes a night shift checked in yesterday that is still open.
+        const records = attendanceShift.todayRecords(hrSecurity.scoped(db, sessionUser(db, req), db.attendance, 'userId'));
         const users = db.users || [];
         const enriched = records.map(r => {
             const u = users.find(u => u.id === r.userId);
@@ -10423,7 +10425,10 @@ async function handleApi(req, res, pathname) {
         const today = (new Date).toLocaleDateString("en-CA", {
             timeZone: TZ
         });
-        const existing = db.attendance.find(r => r.userId === userId && r.date === today && (isSimulation ? r.isSimulation === true : r.isSimulation !== true));
+        // An overnight shift still open from yesterday also counts: the phone
+        // must check it out, not start a second shift.
+        const existing = db.attendance.find(r => r.userId === userId && r.date === today && (isSimulation ? r.isSimulation === true : r.isSimulation !== true))
+            || attendanceShift.openShift(db.attendance, userId, { isSimulation });
         if (existing) return sendJson(res, 409, {
             error: existing.checkOutTime ? "ลงเวลาเข้างานสำหรับวันนี้ครบแล้ว" : "เช็คอินไปแล้ว กรุณาเช็คเอาต์ตามเวลา",
             code: existing.checkOutTime ? "ATTENDANCE_ALREADY_COMPLETED" : "ATTENDANCE_ALREADY_CHECKED_IN",
@@ -10608,9 +10613,12 @@ async function handleApi(req, res, pathname) {
         const today = (new Date).toLocaleDateString("en-CA", {
             timeZone: TZ
         });
-        const record = db.attendance.find(r => r.userId === userId && r.date === today && !r.checkOutTime);
+        // A night shift checked in before midnight is closed the next morning.
+        const record = db.attendance.find(r => r.userId === userId && r.date === today && !r.checkOutTime)
+            || attendanceShift.openShift(db.attendance, userId, { isSimulation: false })
+            || attendanceShift.openShift(db.attendance, userId, { isSimulation: true });
         if (!record) return sendJson(res, 404, {
-            error: "ไม่พบการเช็คอินวันนี้"
+            error: "ไม่พบการเช็คอินที่ยังไม่เช็คเอาต์"
         });
         let selfieBytes = null;
         if (!record.isSimulation) {
