@@ -82,6 +82,7 @@ const receiptCorrection = require("./receipt-count-correction.cjs");
 const attendanceSpoof = require("./attendance-spoof-flags.cjs");
 const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
+const bulkRole = require("./bulk-role.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
@@ -4269,6 +4270,21 @@ async function handleApi(req, res, pathname) {
         const payload=await parseBody(req);
         try { const result=attendanceDeviceAuth.resetBinding(db,sessionUser(db,req),payload.userId,payload.reason,nowIso());writeDb(db);return sendJson(res,200,result); }
         catch(error){return sendJson(res,Number(error.statusCode)||422,{error:error.message,code:error.code});}
+    }
+    if (req.method === "POST" && pathname === "/api/admin/users/bulk-role") {
+        const payload = await parseBody(req);
+        await refreshDbIfSharedStateChanged(true, true);
+        const currentDb = readDb();
+        try {
+            const input = { actor: sessionUser(currentDb, req), codes: payload.codes, fromRole: payload.fromRole, toRole: payload.toRole, reason: payload.reason };
+            if (payload.preview !== false) return sendJson(res, 200, bulkRole.preview(currentDb, input));
+            const result = bulkRole.apply(currentDb, input, nowIso());
+            writeDb(currentDb);
+            if (sharedStateEnabled()) { dbCache = currentDb; await dbPersistPromise; }
+            return sendJson(res, 200, result);
+        } catch (error) {
+            return sendJson(res, Number(error.statusCode) || 422, { error: error.message });
+        }
     }
     if (req.method === "POST" && pathname === "/api/admin/users/reset-pin") {
         const payload = await parseBody(req);
