@@ -19,7 +19,7 @@ test('phone QC is one step per screen: pick a House, tag type, photo + confirm, 
   assert.match(js, /ต้องให้เพื่อนคนอื่นสแกนตรวจ QA/, 'tagger cannot QA their own tag');
   assert.match(js, /const FLOW_STEPS = \{ tag: \[ "pick", "type", "photo" \], qa: \[ "pick", "photo" \]/);
   assert.match(js, /byId\("mqTagBtn"\)\.disabled = byId\("mqQaBtn"\)\.disabled = photos\.length < need/, 'confirm only after enough photos');
-  assert.match(html, /mobile-quality\.js\?v=[^"]*qcwait=8/);
+  assert.match(html, /mobile-quality\.js\?v=[^"]*qcwait=9/);
 });
 
 test('WH staff may QA a House someone else tagged, never their own', async () => {
@@ -42,7 +42,18 @@ test('receive wizard opens the step QC screen and QC offers the way back to rece
   const wiz = readFileSync(new URL('../public/legacy/wh-receive-wizard.js', import.meta.url), 'utf8');
   assert.match(html, /id="mqReturnBtn"/);
   assert.match(html, /id="mqReturnBtn2"/);
-  assert.match(js, /window\.MobileQuality = \{ findQuality, openFromInbound,/);
-  assert.match(js, /กลับไปงานรับเข้า House/);
+  assert.match(js, /window\.MobileQuality = \{ findQuality, openFromInbound, openFromOutbound,/);
+  assert.match(js, /"กลับไปงานรับเข้า"/);
   assert.match(wiz, /window\.MobileQuality\.openFromInbound\(j\.houseNumber\)/);
+});
+
+test('WH staff may pair-scan; outbound load step sends them to it when Master/Flight changed', async () => {
+  const { createRequire } = await import('node:module');
+  const pair = createRequire(import.meta.url)('../src/server/pair-scan.cjs');
+  assert.ok(pair.SCAN_ROLES.includes('WH_Staff') && pair.SCAN_ROLES.includes('WH3_TeamLeader'));
+  assert.ok(!pair.SCAN_ROLES.includes('Driver'));
+  const wiz = readFileSync(new URL('../public/legacy/outbound-wizard.js', import.meta.url), 'utf8');
+  assert.match(wiz, /if \(j && j\.pairScanRequired\) return \['สแกนคู่ House \+ Master ก่อนโหลด'/);
+  const api = readFileSync(new URL('../src/server/legacy-api.cjs', import.meta.url), 'utf8');
+  assert.match(api, /pairScanRequired: Boolean\(job\.qaApproval \|\| job\.pairScanRef \|\| job\.pairScanAt\) && pairScan\.required\(job\)/);
 });

@@ -2044,6 +2044,7 @@ function normalizeJob(job) {
         ...publicJob,
         inboundReceiptSummary: inboundReceipts.house(job),
         qaVerified: warehouseQuality.approved(job),
+        pairScanRequired: Boolean(job.qaApproval || job.pairScanRef || job.pairScanAt) && pairScan.required(job),
         terminalProfile: TERMINAL_PROFILES[terminal],
         wh3Documents: wh3Documents,
         processTracking: processTrackingStatus(job),
