@@ -3299,7 +3299,9 @@ function showAttResult(msg, isError) {
     el.textContent = msg;
     el.className = "result " + (isError ? "error" : "success");
     el.hidden = false;
-    setTimeout(() => {
+    // Errors stay until the next try, so the person (or whoever helps them) can read what went wrong.
+    clearTimeout(showAttResult.timer);
+    if (!isError) showAttResult.timer = setTimeout(() => {
         el.hidden = true;
     }, 5e3);
 }

@@ -36,7 +36,7 @@
     function capture({ title = "ถ่ายรูป", facing = "environment", extraLines = [], hint = "" } = {}) {
         const selfie = facing === "user";
         return new Promise((resolve, reject) => {
-            if (!navigator.mediaDevices?.getUserMedia) return reject(new Error("อุปกรณ์นี้เปิดกล้องในแอปไม่ได้ กรุณาใช้เบราว์เซอร์ Chrome หรือ Safari บนมือถือ"));
+            if (!navigator.mediaDevices?.getUserMedia) { window.CameraHelp?.cameraFailed(null); return reject(new Error("อุปกรณ์นี้เปิดกล้องในแอปไม่ได้ กรุณาใช้เบราว์เซอร์ Chrome หรือ Safari บนมือถือ")); }
             const overlay = el("div", "position:fixed;inset:0;z-index:100000;background:#000;display:flex;flex-direction:column");
             overlay.className = "live-photo-overlay";
             const head = el("div", "padding:14px 16px;color:#fff;font:600 17px Kanit,sans-serif;display:flex;justify-content:space-between;align-items:center;gap:12px");
@@ -62,7 +62,7 @@
             navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: selfie ? "user" : "environment" }, width: { ideal: selfie ? 1280 : 1920 }, height: { ideal: selfie ? 960 : 1440 } }, audio: false })
                 .then(s => { stream = s; video.srcObject = s; return video.play(); })
                 .then(() => { shutter.disabled = false; status.textContent = readyText; })
-                .catch(() => { if (done) return; done = true; close(); reject(new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้เว็บนี้ใช้กล้องในการตั้งค่าเบราว์เซอร์")); });
+                .catch(error => { if (done) return; done = true; close(); window.CameraHelp?.cameraFailed(error); reject(new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้เว็บนี้ใช้กล้องในการตั้งค่าเบราว์เซอร์")); });
             shutter.onclick = async () => {
                 if (done || !video.videoWidth) return;
                 shutter.disabled = true; status.textContent = "กำลังบันทึกรูป…";
