@@ -32,11 +32,16 @@ function pickupStatus(job) {
     return { rows, missing: rows.filter(row => !row.count), complete: rows.every(row => row.count > 0) };
 }
 
-// Attach photos. kind: "invoice" or "pickup" (pickup needs legId for a split House).
+// The Pickup Form is covered when every truck's form is attached, or EI's confirmation was attached
+// in its place (a driver who lost the form). The phone asks for one of these at the documents step.
+function pickupCovered(job) { return pickupStatus(job).complete || Number(job.inboundEiEvidenceCount || 0) > 0; }
+
+// Attach photos. kind: "invoice", "pickup" (needs legId for a split House) or "ei" (EI's confirmation
+// that replaces a lost Pickup Form).
 function attach(job, payload, actor, saveFiles, now) {
     if (job.inboundClosedAt) fail("ปิดงานรับเข้าแล้ว แนบเอกสารเพิ่มที่ขั้นนี้ไม่ได้", 409);
     const kind = String(payload.kind || "");
-    if (!["invoice", "pickup"].includes(kind)) fail("ต้องระบุชนิดเอกสาร: invoice หรือ pickup");
+    if (!["invoice", "pickup", "ei"].includes(kind)) fail("ต้องระบุชนิดเอกสาร: invoice, pickup หรือ ei");
     const files = Array.isArray(payload.files) ? payload.files.filter(Boolean) : [];
     if (!files.length) fail("ต้องแนบรูปหรือไฟล์อย่างน้อย 1 ไฟล์");
     if (files.length > 10) fail("แนบได้ครั้งละไม่เกิน 10 ไฟล์");
@@ -45,6 +50,14 @@ function attach(job, payload, actor, saveFiles, now) {
         job.inboundInvoicePhotoCount = Number(job.inboundInvoicePhotoCount || 0) + saved;
         job.updatedAt = now;
         return { kind, count: job.inboundInvoicePhotoCount };
+    }
+    if (kind === "ei") {
+        const saved = saveFiles("InboundEvidence", files);
+        job.inboundEiEvidenceCount = Number(job.inboundEiEvidenceCount || 0) + saved;
+        job.inboundEiEvidenceAt = job.inboundEiEvidenceAt || now;
+        job.inboundEiEvidenceBy = job.inboundEiEvidenceBy || actor;
+        job.updatedAt = now;
+        return { kind, count: job.inboundEiEvidenceCount };
     }
     const list = trucks(job);
     const legId = list.length === 1 ? list[0].legId : String(payload.legId || "");
@@ -62,4 +75,4 @@ function attach(job, payload, actor, saveFiles, now) {
     return { kind, legId, pickup: status };
 }
 
-module.exports = { HOUSE, trucks, pickupStatus, attach };
+module.exports = { HOUSE, trucks, pickupStatus, pickupCovered, attach };

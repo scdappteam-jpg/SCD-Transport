@@ -6,14 +6,14 @@
 (function (root) {
   var STEPS = [
     { key: 'scan', title: 'สแกน House', hint: 'ยิงบาร์โค้ด หรือกดสแกนด้วยกล้อง แล้วกด เปิดงานนี้' },
-    { key: 'docs', title: 'ตรวจเอกสาร + ใบ Pickup', hint: 'เลือกว่าพบ Invoice / PO หรือไม่ กด + เพิ่ม Invoice ได้หลายใบ และแนบใบ Cargo Pickup Form ที่คนขับถือมา ถ้ามาหลายคัน แนบให้ครบทุกคัน' },
+    { key: 'docs', title: 'ตรวจเอกสาร + ใบ Pickup', hint: 'แนบเอกสารที่ขั้นนี้ขั้นเดียว: เลือกว่าพบ Invoice / PO หรือไม่ กด + เพิ่ม Invoice ได้หลายใบ และต้องแนบใบ Cargo Pickup Form ที่คนขับถือมาให้ครบทุกคันก่อนไปต่อ ถ้าใบหาย แนบหลักฐานจาก EI แทน' },
     { key: 'open', title: 'เปิดงานรับเข้า', hint: 'กดเปิดงาน ระบบเริ่มนับเวลารับเข้า' },
     { key: 'inspect', title: 'ตรวจสภาพสินค้า', hint: 'ดูของจริงเทียบกับเอกสาร ติ๊กให้ครบทุกข้อ' },
     { key: 'count', title: 'นับและยืนยันยอด', hint: 'ช่องด้านล่างใส่ยอดที่คนขับนับไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกด แจ้งแก้ยอด + แนบอินวอย' },
     { key: 'tag', title: 'ติดแท็ก', hint: 'ติดแท็กที่สินค้า แล้วถ่ายรูปแท็กแนบไว้' },
     { key: 'putaway', title: 'เก็บเข้า Location', hint: 'ยิงบาร์โค้ด Location หรือกดเลือกโซน ใส่จำนวนพาเลท / กล่อง แล้วล็อกตำแหน่ง' },
-    { key: 'qa', title: 'QA ตรวจที่ Location', hint: 'ให้ QA (คนละคนกับคนติดแท็ก) ไปตรวจของที่ Location แล้วถ่ายรูปแท็กยืนยัน' },
-    { key: 'close', title: 'ปิดงานรับเข้า', hint: 'ตรวจสรุปแล้วกดปิดงาน ใบ Cargo Pickup Form ต้องครบทุกคัน ถ้าคันไหนยังไม่ได้แนบ แนบด้านล่างได้' },
+    { key: 'qa', title: 'ส่งต่อให้ QA แล้ว', hint: 'ของอยู่ที่ Location แล้ว QA (คนละคนกับคนติดแท็ก) จะไปตรวจและปิดงานรับเข้าเอง ไม่ต้องรอ สแกน House ถัดไปได้เลย' },
+    { key: 'close', title: 'รอ QA ปิดงานรับเข้า', hint: 'QA ผ่านแล้ว ปกติ QA เป็นคนกดปิดงานที่แท็บแท็ก/QA ถ้าจำเป็นกดปิดที่นี่ได้' },
     { key: 'done', title: 'รับเข้าเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย' }
   ];
   var DOCS = ['Found', 'Missing'];
@@ -170,12 +170,14 @@
       return { legId: leg.legId, label: 'รถคันที่ ' + (i + 1) + (leg.vehiclePlate ? ' · ' + leg.vehiclePlate : '') + (leg.driverName ? ' · ' + leg.driverName : '') + (leg.pieceCount ? ' · ' + leg.pieceCount + ' ชิ้น' : ''), count: Number(f && f.count || 0) };
     });
   }
+  // The Pickup Form is needed at the documents step: every truck's form, or EI's confirmation in its place.
+  function pickupCovered(j) { return Boolean(j) && (pickupRows(j).every(function (r) { return r.count > 0; }) || Number(j.inboundEiEvidenceCount || 0) > 0); }
   var attachBusy = '';
   function renderAttach(j) {
     var boxes = document.querySelectorAll('#wwBody .ww-attach');
     if (!j || !boxes.length) return;
-    var rows = pickupRows(j), inv = Number(j.inboundInvoicePhotoCount || 0);
-    var sig = j.houseNumber + '|' + inv + '|' + attachBusy + '|' + rows.map(function (r) { return r.legId + ':' + r.count; }).join(',');
+    var rows = pickupRows(j), inv = Number(j.inboundInvoicePhotoCount || 0), ei = Number(j.inboundEiEvidenceCount || 0);
+    var sig = j.houseNumber + '|' + inv + '|' + ei + '|' + attachBusy + '|' + rows.map(function (r) { return r.legId + ':' + r.count; }).join(',');
     var html = '<div class="ww-card"><div class="ww-row"><span>Invoice / PO</span><b>' + (inv ? 'แนบแล้ว ' + inv + ' รูป ✓' : 'ยังไม่มีรูป') + '</b></div>' +
       '<button type="button" class="ww-add" data-kind="invoice"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'invoice' ? 'กำลังแนบ…' : '+ เพิ่ม Invoice') + '</button></div>' +
       '<div class="ww-card"><b>ใบ Cargo Pickup Form' + (rows.length > 1 ? ' (มา ' + rows.length + ' คัน ต้องแนบครบทุกคัน)' : ' (คนขับถือมา)') + '</b>' +
@@ -183,7 +185,10 @@
         return '<div class="ww-row"><span>' + esc(r.label) + '</span><b>' + (r.count ? 'แนบแล้ว ' + r.count + ' รูป ✓' : 'ยังไม่แนบ') + '</b></div>' +
           '<button type="button" class="ww-add" data-kind="pickup" data-leg="' + esc(r.legId) + '"' + (attachBusy ? ' disabled' : '') + '>' +
           (attachBusy === 'pickup:' + r.legId ? 'กำลังแนบ…' : '+ แนบใบ Pickup' + (rows.length > 1 ? ' คันนี้' : '')) + '</button>';
-      }).join('') + '</div>';
+      }).join('') + '</div>' +
+      // A driver who lost the form: EI's confirmation is attached here instead.
+      '<div class="ww-card"><div class="ww-row"><span>ใบ Pickup หาย? หลักฐานยืนยันจาก EI</span><b>' + (ei ? 'แนบแล้ว ' + ei + ' รูป ✓' : 'ไม่มี') + '</b></div>' +
+      '<button type="button" class="ww-add" data-kind="ei"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'ei' ? 'กำลังแนบ…' : '+ แนบหลักฐานจาก EI แทนใบ Pickup') + '</button></div>';
     boxes.forEach(function (box) { if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } });
   }
   // One photo (or a few) per press; each press adds to what is already attached.
@@ -194,7 +199,7 @@
     input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.setAttribute('capture', 'environment');
     input.addEventListener('change', function () {
       if (!input.files || !input.files.length) return;
-      attachBusy = kind === 'pickup' ? 'pickup:' + legId : 'invoice'; why(''); render();
+      attachBusy = kind === 'pickup' ? 'pickup:' + legId : kind; why(''); render();
       // One wait pop-up from choosing the photo until the list shows it (shrinking photos takes a few seconds).
       var work = function () {
         return window.filesToCompressedBase64(input).then(function (files) {
@@ -221,7 +226,7 @@
     rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK" data-no-i18n></div><h2 class="ww-title" id="wwTitle" data-no-i18n></h2>' +
       '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" data-no-i18n hidden></p>' +
       '<button type="button" class="ww-go" id="wwGo" data-no-i18n></button><div class="ww-sub" data-no-i18n><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
-      '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (ย้าย Location / แบบเดิม)</button>';
+      '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('wwBody');
     body.addEventListener('click', function (e) {
@@ -286,8 +291,8 @@
     var close = step('close');
     close.appendChild(el('div', { id: 'wwCloseInfo', 'data-no-i18n': '' }));
     close.appendChild(el('div', { class: 'ww-attach', 'data-no-i18n': '' }));
-    take(close, 'inboundEvidenceFiles', 'หลักฐานการยืนยันจาก EI (ใช้แทนใบ Pickup ที่หาย)');
-    var closeKeep = el('div', { hidden: '' }); take(closeKeep, 'closeInboundBtn'); close.appendChild(closeKeep);
+    // EI's proof is attached with "+ แนบ" at the documents step (or here for a House that passed it before).
+    var closeKeep = el('div', { hidden: '' }); take(closeKeep, 'inboundEvidenceFiles'); take(closeKeep, 'closeInboundBtn'); close.appendChild(closeKeep);
 
     step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
 
@@ -315,7 +320,10 @@
         if (!String(($('scanHouse') || {}).value || '').trim()) return why('ยิงหรือพิมพ์เลข House ก่อน');
         $('confirmInboundHouseBtn').click();
       }];
-      case 'docs': return ['บันทึกเอกสาร', 'docCheckBtn'];
+      case 'docs': return ['บันทึกเอกสาร', function () {
+        if (j && !pickupCovered(j)) return why(pickupRows(j).length > 1 ? 'แนบใบ Cargo Pickup Form ให้ครบทุกคันก่อน (ถ้าใบหาย แนบหลักฐานจาก EI แทน)' : 'แนบใบ Cargo Pickup Form ที่คนขับถือมาก่อน (ถ้าใบหาย แนบหลักฐานจาก EI แทน)');
+        var b = $('docCheckBtn'); if (b && !b.disabled) b.click();
+      }];
       case 'open': return ['เปิดงานรับเข้า', function () {
         if (j && j.inboundDocStatus === 'Missing' && !($('inboundEiConfirmed') || {}).checked) return why('เอกสารไม่พบ ต้องรอ EI ยืนยันก่อน แล้วติ๊กช่อง EI');
         $('openInboundBtn').click();
@@ -337,8 +345,8 @@
           save.click();
         }];
       }
-      // QA is another person, at the Location: this screen waits and moves on when QA passes.
-      case 'qa': return [null];
+      // QA is another person, at the Location, and closes the receipt: the receiver goes on to the next House.
+      case 'qa': return ['สแกน House ถัดไป', nextHouse];
       case 'tag': return qa.tagged ? [null] : ['ไปติดแท็ก', function () {
         try { showTab('quality'); } catch (e) {}
         // Open the House on the step QC screen, which then offers the way back here.
@@ -357,7 +365,7 @@
         var f = $('inboundEvidenceFiles');
         // The Pickup Form is normally attached at the documents step (the driver brings it).
         var missing = j ? pickupRows(j).filter(function (x) { return !x.count; }) : [];
-        if (missing.length && !(f && f.files && f.files.length)) return why(missing.length > 1 || pickupRows(j).length > 1 ? 'ยังไม่ได้แนบใบ Cargo Pickup Form ของ ' + missing.map(function (x) { return x.label.split(' · ').slice(0, 2).join(' '); }).join(', ') + ' (หรือแนบหลักฐาน EI)' : 'แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
+        if (missing.length && !pickupCovered(j) && !(f && f.files && f.files.length)) return why(missing.length > 1 || pickupRows(j).length > 1 ? 'ยังไม่ได้แนบใบ Cargo Pickup Form ของ ' + missing.map(function (x) { return x.label.split(' · ').slice(0, 2).join(' '); }).join(', ') + ' (หรือแนบหลักฐาน EI)' : 'แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
         $('closeInboundBtn').click();
       }];
       case 'done': return ['สแกน House ถัดไป', nextHouse];
@@ -513,14 +521,15 @@
     if (key === 'qa' && j) {
       $('wwQa').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
         '<div class="ww-row"><span>แท็ก</span><b>ติดแล้ว ✓' + (qa.by ? ' · ' + esc(qa.by) : '') + '</b></div>' +
-        '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : 'รอ QA ไปตรวจที่ Location') + '</b></div>' +
-        '<small>QA ต้องเป็นคนละคนกับคนติดแท็ก เปิดแท็บแท็ก/QA จะเห็น House นี้พร้อม Location เมื่อ QA ผ่าน หน้านี้ไปขั้นปิดงานเอง</small></div>';
+        '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : 'รอ QA ตรวจและปิดงาน') + '</b></div>' +
+        '<small>House นี้ขึ้นในรายการรอตรวจของ QA ที่แท็บแท็ก/QA แล้ว QA ตรวจที่ Location แล้วกดปิดงานรับเข้าเอง</small></div>';
     }
     if ((key === 'docs' || key === 'close') && j) renderAttach(j);
+    if (key === 'close' && j) { var closeAttach = document.querySelector('#wwBody .ww-step[data-step="close"] .ww-attach'); if (closeAttach) closeAttach.hidden = pickupCovered(j); }
     if (key === 'close' && j) {
       $('wwCloseInfo').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
         '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QA</span><b>ผ่าน ✓</b></div>' +
-        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
+        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : Number(j.inboundEiEvidenceCount || 0) > 0 ? 'ใช้หลักฐาน EI แทน ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
     $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
@@ -531,7 +540,7 @@
       go.textContent = a[0];
       var target = typeof a[1] === 'string' ? $(a[1]) : null;
       // runAction disables the real button while it saves.
-      var real = { scan: 'confirmInboundHouseBtn', open: 'openInboundBtn', inspect: 'mInspectBtn', putaway: 'twinScanBtn', close: 'closeInboundBtn' }[key];
+      var real = { scan: 'confirmInboundHouseBtn', docs: 'docCheckBtn', open: 'openInboundBtn', inspect: 'mInspectBtn', putaway: 'twinScanBtn', close: 'closeInboundBtn' }[key];
       var busy = Boolean(real && $(real) && $(real).disabled && key !== 'putaway' && key !== 'close');
       go.disabled = Boolean(block) || Boolean(target && target.disabled) || busy;
       if (busy || (target && target.disabled)) go.textContent = 'กำลังบันทึก…';

@@ -55,7 +55,7 @@ test('Invoice photos add up; one-truck House keeps the earlier single form; noth
 test('server and phone use the per-truck forms', () => {
     const api = read('../src/server/legacy-api.cjs');
     assert.match(api, /pathname === "\/api\/inbound\/attach"[\s\S]{0,700}workflowIntegrity\.inbound\(job, 'documents'\);\s*result = inboundAttachments\.attach\(/);
-    assert.match(api, /const pickupForms = inboundAttachments\.pickupStatus\(job\);\s*if \(!closeFiles\.length && !pickupForms\.complete\)/);
+    assert.match(api, /const pickupForms = inboundAttachments\.pickupStatus\(job\);\s*if \(!closeFiles\.length && !inboundAttachments\.pickupCovered\(job\)\)/);
     const wiz = read('../public/legacy/wh-receive-wizard.js');
     assert.match(wiz, /window\.api\('\/api\/inbound\/attach', \{ houseNumber: j\.houseNumber, kind: kind, legId: legId, files: files \}\)/);
     assert.match(wiz, /'\+ เพิ่ม Invoice'/);

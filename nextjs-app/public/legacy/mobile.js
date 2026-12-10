@@ -620,14 +620,14 @@ function allowedMobileTabs(role) {
     if ([ "Tagging_Staff", "QA_Inspector" ].includes(role)) return [ "quality", "attendance" ];
     if ([ "CS", "Employee", "Console_Office" ].includes(role)) return [ "attendance" ];
     if (role === "Driver") return [ "attendance", "pickup" ];
-    if (role === "WH_Staff") return [ "inbound", "quality", "outbound", "attendance" ];
-    if (role === "WH3_TeamLeader") return [ "inbound", "quality", "outbound", "attendance" ];
+    if (role === "WH_Staff") return [ "inbound", "quality", "move", "outbound", "attendance" ];
+    if (role === "WH3_TeamLeader") return [ "inbound", "quality", "move", "outbound", "attendance" ];
     if (role === "Team_Transport") return [ "inbound", "outbound", "attendance" ];
     if (role === "EI_Customer") return [ "outbound" ];
     if (role === "Check_House") return [ "outbound", "quality" ];
     if (role === "Terminal") return [ "outbound" ];
     if (role === "Billing") return [ "billing" ];
-    if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "outbound", "billing", "attendance" ];
+    if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "move", "outbound", "billing", "attendance" ];
     return [];
 }
 
@@ -1616,6 +1616,7 @@ function showTab(tab) {
     $$(".mobile-panel[id^='tab-']").forEach(panel => panel.classList.toggle("active", panel.id === `tab-${tab}`));
     if (tab === "attendance") initAttendanceTab();
     if (tab === "quality") window.MobileQuality?.renderQuality();
+    if (tab === "move") window.MoveTab?.init();
 }
 
 function applyRoleVisibility() {
@@ -2266,6 +2267,8 @@ function bindEvents() {
     $("#twinScanBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         if (!$("#scanLocation").value.trim()) throw new Error("กรุณายิงหรือเลือก Location ก่อน");
         if (window.MoveCartons.sendRelocationToMove(findAnyJob($("#scanHouse").value), $("#scanLocation").value, () => {
+            // Moving has its own menu now; the old form stays for the full menu.
+            if (window.MoveTab?.open(normalizeHouseBarcode($("#scanHouse").value), $("#scanLocation").value.trim())) return;
             state.inboundMoveHouse = normalizeHouseBarcode($("#scanHouse").value);
             showOperation("inbound-move");
         }, toast)) return;

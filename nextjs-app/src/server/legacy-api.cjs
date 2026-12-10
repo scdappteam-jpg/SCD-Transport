@@ -7324,7 +7324,8 @@ async function handleApi(req, res, pathname) {
         await refreshDbIfSharedStateChanged();
         db = readDb();
         const payload = await parseBody(req);
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ]);
+        // QA closes the receipt right after passing it at the Location (the receiver does not come back).
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ปิดงานขาเข้า" });
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
@@ -7342,7 +7343,7 @@ async function handleApi(req, res, pathname) {
         if(!/^[A-Za-z0-9-]{8,100}$/.test(String(payload.requestId||'')))return sendJson(res,422,{error:'ต้องมีรหัสคำขอปิดรับเพื่อป้องกันการบันทึกซ้ำ'});
         const closeFiles = Array.isArray(payload.evidenceFiles) ? payload.evidenceFiles : [];
         const pickupForms = inboundAttachments.pickupStatus(job);
-        if (!closeFiles.length && !pickupForms.complete) {
+        if (!closeFiles.length && !inboundAttachments.pickupCovered(job)) {
             const plates = pickupForms.rows.length > 1 ? pickupForms.missing.map(row => row.vehiclePlate || row.legId).join(", ") : "";
             return sendJson(res, 422, {
                 error: plates ? `ยังไม่ได้แนบใบ Cargo Pickup Form ของรถ ${plates} (หรือแนบหลักฐานการยืนยันจาก EI)` : "ต้องแนบใบ Cargo Pickup Form หรือหลักฐานการยืนยันจาก EI"
