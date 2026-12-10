@@ -137,6 +137,12 @@
 
     // ---------- Waiting list: Houses where it is this person's turn ----------
     let waitLoadedAt = 0, waitBusy = false, waitLoadedFor = "";
+    // Say what this account can do, so an account that cannot QA (e.g. Admin) is not told "no QA work".
+    function emptyWaitText(kinds, r) {
+        if (kinds.includes("tag")) return "ไม่มี House รอติดแท็กหรือรอ QA ตอนนี้";
+        if (kinds.includes("qa")) return "ไม่มีงานรอ QA ตอนนี้";
+        return `ไม่มี House รอสแกนคู่ House + Master ตอนนี้ · บัญชี ${r} ไม่ได้ติดแท็กหรือตรวจ QA ถ้าจะติดแท็กหรือ QA ให้เข้าระบบด้วยบัญชีตำแหน่ง QA หรือ WH`;
+    }
     async function loadWaiting() {
         const section = byId("mqWaitSection");
         if (!section) return;
@@ -158,7 +164,7 @@
             section.hidden = false;
             byId("mqWaitList").innerHTML = rows.length
                 ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" }[kind]}</em></button>`).join("")
-                : `<p class="step-note">${kinds.includes("tag") ? "ไม่มี House รอติดแท็กหรือรอ QA ตอนนี้" : "ไม่มีงานรอ QA ตอนนี้"}</p>`;
+                : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`;
         } finally { waitBusy = false; }
     }
     // ---------- Pair scan (Master/Flight changed after QA) ----------
