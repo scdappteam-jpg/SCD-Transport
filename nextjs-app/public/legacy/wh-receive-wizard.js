@@ -6,14 +6,14 @@
 (function (root) {
   var STEPS = [
     { key: 'scan', title: 'สแกน House', hint: 'ยิงบาร์โค้ด หรือกดสแกนด้วยกล้อง แล้วกด เปิดงานนี้' },
-    { key: 'docs', title: 'ตรวจเอกสาร', hint: 'ดู Invoice / PO ที่มากับสินค้า เลือกว่าพบหรือไม่พบ แล้วถ่ายรูปเอกสาร' },
+    { key: 'docs', title: 'ตรวจเอกสาร + ใบ Pickup', hint: 'ดู Invoice / PO ที่มากับสินค้า เลือกว่าพบหรือไม่พบ ถ่ายรูปเอกสาร และถ่ายรูปใบ Cargo Pickup Form ที่คนขับถือมา' },
     { key: 'open', title: 'เปิดงานรับเข้า', hint: 'กดเปิดงาน ระบบเริ่มนับเวลารับเข้า' },
     { key: 'inspect', title: 'ตรวจสภาพสินค้า', hint: 'ดูของจริงเทียบกับเอกสาร ติ๊กให้ครบทุกข้อ' },
     { key: 'count', title: 'นับและยืนยันยอด', hint: 'ช่องด้านล่างใส่ยอดที่คนขับนับไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกด แจ้งแก้ยอด + แนบอินวอย' },
     { key: 'tag', title: 'ติดแท็ก', hint: 'ติดแท็กที่สินค้า แล้วถ่ายรูปแท็กแนบไว้' },
     { key: 'putaway', title: 'เก็บเข้า Location', hint: 'ยิงบาร์โค้ด Location หรือกดเลือกโซน ใส่จำนวนพาเลท / กล่อง แล้วล็อกตำแหน่ง' },
     { key: 'qa', title: 'QA ตรวจที่ Location', hint: 'ให้ QA (คนละคนกับคนติดแท็ก) ไปตรวจของที่ Location แล้วถ่ายรูปแท็กยืนยัน' },
-    { key: 'close', title: 'ปิดงานรับเข้า', hint: 'แนบใบ Cargo Pickup Form (หรือหลักฐาน EI) แล้วกดปิดงาน' },
+    { key: 'close', title: 'ปิดงานรับเข้า', hint: 'ตรวจสรุปแล้วกดปิดงาน (ถ้ายังไม่ได้แนบใบ Cargo Pickup Form ตอนตรวจเอกสาร ให้แนบที่นี่)' },
     { key: 'done', title: 'รับเข้าเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย' }
   ];
   var DOCS = ['Found', 'Missing'];
@@ -187,6 +187,7 @@
     take(docs, 'inboundDocStatus', 'เอกสาร Invoice / PO');
     take(docs, 'inboundDocNote', 'หมายเหตุ (ถ้ามี)');
     take(docs, 'inboundDocFiles', 'ถ่ายรูปเอกสาร');
+    take(docs, 'inboundPickupFormFiles', 'ถ่ายรูปใบ Cargo Pickup Form (คนขับถือมา)');
     var docKeep = el('div', { hidden: '' }); take(docKeep, 'docCheckBtn'); take(docKeep, 'openInboundBtn'); docs.appendChild(docKeep);
 
     var open = step('open');
@@ -226,7 +227,7 @@
 
     var close = step('close');
     close.appendChild(el('div', { id: 'wwCloseInfo', 'data-no-i18n': '' }));
-    take(close, 'inboundEvidenceFiles', 'แนบใบ Cargo Pickup Form / หลักฐาน EI');
+    take(close, 'inboundEvidenceFiles', 'แนบใบ Cargo Pickup Form / หลักฐาน EI (ถ้ายังไม่ได้แนบตอนตรวจเอกสาร)');
     var closeKeep = el('div', { hidden: '' }); take(closeKeep, 'closeInboundBtn'); close.appendChild(closeKeep);
 
     step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
@@ -295,7 +296,8 @@
       }];
       case 'close': return ['ปิดงานรับเข้า', function () {
         var f = $('inboundEvidenceFiles');
-        if (!(f && f.files && f.files.length)) return why('แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
+        // The Pickup Form is normally attached at the documents step (the driver brings it).
+        if (!(j && j.inboundPickupFormAt) && !(f && f.files && f.files.length)) return why('แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
         $('closeInboundBtn').click();
       }];
       case 'done': return ['สแกน House ถัดไป', nextHouse];
@@ -456,7 +458,8 @@
     }
     if (key === 'close' && j) {
       $('wwCloseInfo').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
-        '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QA</span><b>ผ่าน ✓</b></div></div>';
+        '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QA</span><b>ผ่าน ✓</b></div>' +
+        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (j.inboundPickupFormAt ? 'แนบแล้ว ✓' : 'ยังไม่แนบ แนบด้านล่าง') + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
     $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
