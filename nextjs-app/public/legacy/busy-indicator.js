@@ -12,10 +12,11 @@
     var GIVE_UP_MS = 90000;        // never leave a button stuck if a request hangs
     // Phone page (<html data-busy-popup="1">): a wait the user started that lasts longer than this shows a
     // pop-up in the middle of the screen, so staff can see the app is working and do not tap again.
-    var POPUP_AFTER_MS = 600;
+    var POPUP_AFTER_MS = 400;
     var SLOW_MS = 5000;            // then say the network may be slow
     var HIDE_OFFER_MS = 20000;     // then offer to hide the pop-up, so nobody is stuck behind it
     var writes = 0;                // active requests that save something (not GET)
+    var tracked = 0;               // user actions in progress (ScdBusy.track): their requests count however late they start
     var popupTimer = null, popupTick = null, popupShownAt = 0;
     function popupMode() {
         var html = document.documentElement;
@@ -176,7 +177,9 @@
 
     function begin(isWrite) {
         var now = Date.now();
-        if (now - lastInteraction > INTERACTION_MS && now - loadedAt > PAGE_LOAD_MS) return function () {};
+        // A request belongs to the user when it starts soon after a press, during the first page load, or
+        // inside a tracked action (photos are shrunk first, so the upload can start seconds after the tap).
+        if (now - lastInteraction > INTERACTION_MS && now - loadedAt > PAGE_LOAD_MS && tracked <= 0) return function () {};
         if (isWrite) writes++;
         var button = pressed && now - pressed.at <= BUTTON_MS && pressed.el.isConnected ? pressed.el : null;
         active++;
@@ -215,7 +218,16 @@
         track: function (promise) {
             lastInteraction = Date.now();
             var finish = begin();
-            return Promise.resolve(promise).then(function (value) { finish(); return value; }, function (error) { finish(); throw error; });
+            tracked++;
+            var end = function () { tracked = Math.max(0, tracked - 1); finish(); };
+            return Promise.resolve(promise).then(function (value) { end(); return value; }, function (error) { end(); throw error; });
+        },
+        // Run a user action (an async function) as one wait from the tap to the end, photo work included.
+        run: function (task) {
+            lastInteraction = Date.now();
+            var p;
+            try { p = task(); } catch (error) { p = Promise.reject(error); }
+            return this.track(p);
         },
         get active() { return active; }
     };

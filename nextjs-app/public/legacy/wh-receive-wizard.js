@@ -195,12 +195,17 @@
     input.addEventListener('change', function () {
       if (!input.files || !input.files.length) return;
       attachBusy = kind === 'pickup' ? 'pickup:' + legId : 'invoice'; why(''); render();
-      window.filesToCompressedBase64(input).then(function (files) {
-        return window.api('/api/inbound/attach', { houseNumber: j.houseNumber, kind: kind, legId: legId, files: files });
-      }).then(function () {
-        attachBusy = '';
-        return typeof window.refresh === 'function' ? window.refresh() : null;
-      }).catch(function (e) { attachBusy = ''; why((e && e.message) || 'แนบไม่สำเร็จ ลองใหม่'); }).then(render);
+      // One wait pop-up from choosing the photo until the list shows it (shrinking photos takes a few seconds).
+      var work = function () {
+        return window.filesToCompressedBase64(input).then(function (files) {
+          return window.api('/api/inbound/attach', { houseNumber: j.houseNumber, kind: kind, legId: legId, files: files });
+        }).then(function () {
+          attachBusy = '';
+          return typeof window.refresh === 'function' ? window.refresh() : null;
+        });
+      };
+      (window.ScdBusy && window.ScdBusy.run ? window.ScdBusy.run(work) : work())
+        .catch(function (e) { attachBusy = ''; why((e && e.message) || 'แนบไม่สำเร็จ ลองใหม่'); }).then(render);
     });
     input.click();
   }

@@ -68,3 +68,29 @@ test('phone page turns the pop-up on; texts and hide offer are there', () => {
     assert.match(src, /ซ่อนหน้าต่างนี้ \(ระบบยังทำงานต่อ\)/);
     assert.match(src, /var HIDE_OFFER_MS = 20000;/);
 });
+
+test('phone: a whole action (photos shrunk first, upload starts late) shows the pop-up throughout', async () => {
+    const h = harness(true);
+    const busy = h.window.ScdBusy as { run: (task: () => Promise<unknown>) => Promise<unknown> };
+    let request: Promise<unknown> | null = null;
+    const action = busy.run(async () => {
+        await sleep(1700); // longer than the 1.5 s "soon after a press" window
+        request = (h.window.fetch as (u: string, i: unknown) => Promise<unknown>)('/api/x', { method: 'POST' });
+        await request;
+    });
+    await sleep(500);
+    assert.ok(h.root()?.classList.contains('scd-busy-pop-on'), 'shows while the photos are being prepared');
+    await sleep(1400);
+    assert.ok(request, 'the upload has started');
+    assert.equal(h.pending.length, 1, 'the late upload is counted as part of the action');
+    assert.ok(h.root()?.classList.contains('scd-busy-pop-on'));
+    h.pending.shift()!();
+    await action;
+    assert.ok(!h.root()?.classList.contains('scd-busy-pop-on'), 'closes when the action ends');
+});
+
+test('phone actions (runAction, wizard attach) run as one tracked wait', () => {
+    assert.match(legacy('mobile.js'), /const work = async \(\) => \{ await task\(\); await refresh\(\); \};\s*await \(window\.ScdBusy\?\.run \? window\.ScdBusy\.run\(work\) : work\(\)\);/);
+    assert.match(legacy('wh-receive-wizard.js'), /\(window\.ScdBusy && window\.ScdBusy\.run \? window\.ScdBusy\.run\(work\) : work\(\)\)/);
+    assert.match(legacy('busy-indicator.js'), /now - loadedAt > PAGE_LOAD_MS && tracked <= 0\) return function \(\) \{\};/);
+});
