@@ -68,7 +68,8 @@ test('the photo API checks the role; drivers and customers are left out', () => 
 
 test('web and phone open the same gallery', () => {
     const web = read('../public/legacy/app.js');
-    assert.match(web, /window\.JobPhotos\.open\(houseNumber, \{\n\s+url: apiUrl,/);
+    assert.match(web, /window\.JobPhotos\.open\(houseNumber, jobPhotoWebOptions\(step \? \{ step \} : null\)\);/);
+    assert.match(web, /function jobPhotoWebOptions\(extra\) \{\n\s+return Object\.assign\(\{\n\s+url: apiUrl,/);
     assert.match(web, /id="jqvPhotos" data-no-i18n>ดูรูปทั้งหมดของงาน<\/button>/);
     assert.match(read('../public/legacy/index.html'), /id="selectedOrderPhotos" data-no-i18n hidden>ดูรูปทั้งหมดของงาน<\/button>/);
     const mobile = read('../public/legacy/mobile.js');
@@ -78,5 +79,26 @@ test('web and phone open the same gallery', () => {
     assert.match(html, /<section class="mobile-panel" id="tab-photos" data-no-i18n>/);
     const g = read('../public/legacy/job-photos.js');
     assert.match(g, /'\/api\/jobs\/photos\/zip\?houseNumber=' \+ encodeURIComponent\(data\.houseNumber\)/);
-    assert.match(g, /window\.JobPhotos = \{ open: open, close: close \};/);
+    assert.match(g, /window\.JobPhotos = \{ open: open, close: close, counts: counts, STEPS: STEPS \};/);
+});
+
+test('each operation timeline step opens only its own photos', () => {
+    const vm = require('node:vm');
+    const ctx: Record<string, unknown> = { window: {}, document: { getElementById: () => null, head: { appendChild() {} }, createElement: () => ({}) } };
+    vm.createContext(ctx);
+    vm.runInContext(read('../public/legacy/job-photos.js'), ctx);
+    const steps = (ctx.window as { JobPhotos: { STEPS: Record<string, { test: (f: unknown) => boolean }> } }).JobPhotos.STEPS;
+    const hit = (f: { stage: string; fileType: string }) => Object.keys(steps).filter(k => steps[k].test(f));
+    assert.deepEqual(hit({ stage: 'wh3', fileType: 'WH3ArrivalPhoto' }), ['pickup']);
+    assert.deepEqual(hit({ stage: 'quality', fileType: 'QABarcodeEvidence' }), ['inbound']);
+    assert.deepEqual(hit({ stage: 'outbound', fileType: 'CargoTransferPermit' }), ['docs']);
+    assert.deepEqual(hit({ stage: 'terminal', fileType: 'TerminalQueueEvidence' }), ['aot']);
+    assert.deepEqual(hit({ stage: 'terminal', fileType: 'MasterWeightSlip' }), ['weight']);
+    assert.deepEqual(hit({ stage: 'terminal', fileType: 'MasterReXRayEvidence' }), ['xray']);
+    assert.deepEqual(hit({ stage: 'outbound', fileType: 'LoadingDetail_3' }), ['loading']);
+    assert.deepEqual(hit({ stage: 'billing', fileType: 'InvoiceDocument' }), ['billing']);
+    const web = read('../public/legacy/app.js');
+    for (const key of Object.keys(steps)) assert.match(web, new RegExp(`photoKey: "${key}"`));
+    assert.match(web, /data-photo-step="\$\{step\.photoKey \|\| ""\}"/);
+    assert.match(web, /fillTimelinePhotos\(job\);/);
 });

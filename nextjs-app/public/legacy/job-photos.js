@@ -5,7 +5,43 @@
   'use strict';
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var opts = { url: function (p) { return p; }, headers: function () { return {}; } };
-  var data = null, flat = [], viewing = -1, stageFilter = '';
+  var data = null, flat = [], viewing = -1, stageFilter = '', stepFilter = '';
+
+  // Steps of the Orders page operation timeline → which files belong to each.
+  var DOC_RE = /Lithium|^DG|CargoTransfer|EISign|OutboundDocument|ReturnEvidence/;
+  var STEPS = {
+    pickup: { th: 'รับสินค้า (Pickup)', test: function (f) { return f.stage === 'pickup' || f.stage === 'wh3'; } },
+    inbound: { th: 'รับเข้าคลัง (Inbound)', test: function (f) { return f.stage === 'inbound' || f.stage === 'quality'; } },
+    docs: { th: 'ตรวจเอกสาร', test: function (f) { return DOC_RE.test(f.fileType); } },
+    aot: { th: 'AOT Booking', test: function (f) { return f.fileType === 'TerminalQueueEvidence'; } },
+    weight: { th: 'น้ำหนัก / Dimension', test: function (f) { return /^(MasterWeightSlip|TerminalArrivalEvidence|TransportEventEvidence)$/.test(f.fileType); } },
+    xray: { th: 'X-Ray', test: function (f) { return /^Master(Re)?XRayEvidence$/.test(f.fileType); } },
+    loading: { th: 'Loading Detail', test: function (f) { return /^(PreLoadPhoto|WH3PreDispatchEvidence|LoadingDetail(_\d+)?|PalletPhoto_\d+)$/.test(f.fileType); } },
+    billing: { th: 'วางบิล (Billing)', test: function (f) { return f.stage === 'billing'; } }
+  };
+  function stepCounts(list) {
+    var out = {};
+    Object.keys(STEPS).forEach(function (k) { out[k] = 0; });
+    (list.groups || []).forEach(function (g) { g.files.forEach(function (f) {
+      Object.keys(STEPS).forEach(function (k) { if (STEPS[k].test(f)) out[k] += 1; });
+    }); });
+    return out;
+  }
+  // File list for one House, kept 30 seconds so the timeline can redraw without refetching.
+  var cache = {};
+  function fetchList(houseNumber) {
+    var hit = cache[houseNumber];
+    if (hit && Date.now() - hit.at < 30000) return hit.p;
+    var p = fetch(opts.url('/api/jobs/photos?houseNumber=' + encodeURIComponent(houseNumber)), { headers: opts.headers() })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'โหลดรูปไม่สำเร็จ'); return j; }); });
+    cache[houseNumber] = { at: Date.now(), p: p };
+    p.catch(function () { delete cache[houseNumber]; });
+    return p;
+  }
+  function counts(houseNumber, options) {
+    if (options) { if (options.url) opts.url = options.url; if (options.headers) opts.headers = options.headers; }
+    return fetchList(houseNumber).then(stepCounts);
+  }
 
   var STATUS_TH = function (s) {
     try { if (typeof window.jobStatusTh === 'function') return window.jobStatusTh(s); } catch (e) { /* ignore */ }
@@ -55,6 +91,9 @@
     '#jpView .jv-close{position:absolute;top:10px;right:12px;min-width:44px;min-height:44px;border-radius:10px;border:0;background:#334155;color:#fff;font-size:20px}' +
     // The "see all photos" button in the web job quick view.
     '.jqv-photos{display:block;width:100%;min-height:46px;margin:0 0 12px;border-radius:10px;border:1.5px solid #0b4ea2;background:#fff;color:#0b4ea2;font-weight:600;font-size:15px;cursor:pointer}' +
+    '#jpRoot .jp-step{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:#eff6ff;color:#1e3a8a;font-size:14px;line-height:1.5}' +
+    '.op-step-photos{margin-top:8px;min-height:32px;padding:4px 10px;border-radius:999px;border:1px solid #0b4ea2;background:#fff;color:#0b4ea2;font-size:13px;font-weight:600;cursor:pointer}' +
+    '.op-step-photos[hidden]{display:none}' +
     '.jqv-photos[hidden]{display:none}.shipment-hero .selected-order-photos{grid-column:1/-1;margin:8px 0 0}';
   (function addStyle() { var st = document.createElement('style'); st.id = 'jpStyle'; st.textContent = css; (document.head || document.documentElement).appendChild(st); })();
 
@@ -80,7 +119,7 @@
     document.getElementById('jpBody').addEventListener('click', function (e) {
       var t = e.target.closest('[data-jp-i]'); if (t) return show(Number(t.getAttribute('data-jp-i')));
       var z = e.target.closest('[data-jp-zip]'); if (z) return downloadZip(z.getAttribute('data-jp-zip'), z);
-      var c = e.target.closest('[data-jp-stage]'); if (c) { stageFilter = c.getAttribute('data-jp-stage'); render(); }
+      var c = e.target.closest('[data-jp-stage]'); if (c) { stageFilter = c.getAttribute('data-jp-stage'); stepFilter = ''; render(); }
     });
     document.addEventListener('keydown', function (e) {
       if (document.getElementById('jpView').hidden) { if (e.key === 'Escape' && !root.hidden) close(); return; }
@@ -97,18 +136,21 @@
     var body = document.getElementById('jpBody');
     if (!data) { body.innerHTML = '<p class="jp-msg">กำลังโหลดรูป…</p>'; return; }
     flat = [];
-    var chips = '<button type="button" class="jp-chip" data-jp-stage="" aria-pressed="' + (!stageFilter) + '">ทั้งหมด <b>' + data.total + '</b></button>';
+    var chips = '<button type="button" class="jp-chip" data-jp-stage="" aria-pressed="' + (!stageFilter && !stepFilter) + '">ทั้งหมด <b>' + data.total + '</b></button>';
     data.groups.forEach(function (g) {
       if (!g.files.length && g.key !== data.currentStage) return;
       chips += '<button type="button" class="jp-chip" data-jp-stage="' + esc(g.key) + '" aria-pressed="' + (stageFilter === g.key) + '">' + esc(g.th) + ' <b>' + g.files.length + '</b></button>';
     });
+    var step = STEPS[stepFilter];
     var html = '<div class="jp-bar">' + chips + '</div>';
+    if (step) html += '<p class="jp-step">แสดงเฉพาะขั้น <b>' + esc(step.th) + '</b> · กด "ทั้งหมด" เพื่อดูทุกขั้น</p>';
     html += '<div class="jp-bar"><button type="button" class="jp-zip" data-jp-zip=""' + (data.total ? '' : ' disabled') + '>ดาวน์โหลดทั้งหมด (.zip)</button></div>';
     var shown = 0;
     data.groups.forEach(function (g) {
       if (stageFilter && g.key !== stageFilter) return;
       var now = g.key === data.currentStage;
-      if (!g.files.length && !now) return;
+      if (step) { g = { key: g.key, th: g.th, files: g.files.filter(step.test) }; if (!g.files.length) return; }
+      else if (!g.files.length && !now) return;
       shown += 1;
       html += '<section><h3>' + esc(g.th) + (now ? ' <span class="jp-now">ตอนนี้งานอยู่ขั้นนี้</span>' : '') +
         ' <span class="jp-n">' + g.files.length + ' ไฟล์</span>' +
@@ -126,7 +168,7 @@
       }
       html += '</section>';
     });
-    if (!shown) html += '<p class="jp-msg">House นี้ยังไม่มีรูปหรือไฟล์แนบ</p>';
+    if (!shown) html += '<p class="jp-msg">' + (step ? 'ขั้นนี้ยังไม่มีรูปหรือไฟล์แนบ' : 'House นี้ยังไม่มีรูปหรือไฟล์แนบ') + '</p>';
     body.innerHTML = html;
   }
 
@@ -180,13 +222,14 @@
     if (options) { if (options.url) opts.url = options.url; if (options.headers) opts.headers = options.headers; }
     build();
     data = null; stageFilter = ''; viewing = -1;
+    stepFilter = options && STEPS[options.step] ? options.step : '';
     document.getElementById('jpTitle').textContent = 'รูปทั้งหมด · House ' + houseNumber;
     document.getElementById('jpSub').textContent = '';
     document.getElementById('jpRoot').hidden = false;
     document.body.style.overflow = 'hidden';
     render();
-    return fetch(opts.url('/api/jobs/photos?houseNumber=' + encodeURIComponent(houseNumber)), { headers: opts.headers() })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'โหลดรูปไม่สำเร็จ'); return j; }); })
+    delete cache[houseNumber];
+    return fetchList(houseNumber)
       .then(function (j) {
         data = j;
         document.getElementById('jpSub').textContent = [j.customerName, STATUS_TH(j.status)].filter(Boolean).join(' · ');
@@ -201,5 +244,5 @@
     document.body.style.overflow = '';
   }
 
-  window.JobPhotos = { open: open, close: close };
+  window.JobPhotos = { open: open, close: close, counts: counts, STEPS: STEPS };
 })();

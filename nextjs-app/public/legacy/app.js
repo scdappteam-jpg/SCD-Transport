@@ -7772,15 +7772,53 @@ function renderSelectedOrderPhotos(job) {
     }
 }
 
-function openJobPhotosWeb(houseNumber) {
-    if (!window.JobPhotos) return;
-    window.JobPhotos.open(houseNumber, {
+function jobPhotoWebOptions(extra) {
+    return Object.assign({
         url: apiUrl,
         headers: () => {
             const token = localStorage.getItem(WEB_SESSION_TOKEN_KEY);
             return token ? { Authorization: `Bearer ${token}` } : {};
         }
-    });
+    }, extra || {});
+}
+
+// Operation timeline: each step shows "รูป N" and opens only that step's photos.
+function fillTimelinePhotos(job) {
+    const list = document.getElementById("timelineList");
+    if (!list || !job || !window.JobPhotos || !JOB_PHOTO_ROLES.includes(currentWebUser()?.role)) return;
+    const house = job.houseNumber;
+    if (!list.dataset.photosWired) {
+        list.dataset.photosWired = "1";
+        list.addEventListener("click", event => {
+            const btn = event.target.closest("[data-step-photos]");
+            if (btn) openJobPhotosWeb(btn.dataset.house, btn.dataset.stepPhotos);
+        });
+    }
+    window.JobPhotos.counts(house, jobPhotoWebOptions()).then(counts => {
+        list.querySelectorAll("[data-photo-step]").forEach(card => {
+            if (list.dataset.photoHouse !== house) return;
+            const key = card.dataset.photoStep;
+            const n = counts[key] || 0;
+            let btn = card.querySelector(".op-step-photos");
+            if (!n) { if (btn) btn.remove(); return; }
+            if (!btn) {
+                btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "op-step-photos";
+                btn.setAttribute("data-no-i18n", "");
+                card.querySelector(".operation-step-copy").appendChild(btn);
+            }
+            btn.dataset.stepPhotos = key;
+            btn.dataset.house = house;
+            btn.textContent = `ดูรูป ${n}`;
+            btn.setAttribute("aria-label", `ดูรูปขั้นนี้ ${n} ไฟล์`);
+        });
+    }).catch(() => {});
+}
+
+function openJobPhotosWeb(houseNumber, step) {
+    if (!window.JobPhotos) return;
+    window.JobPhotos.open(houseNumber, jobPhotoWebOptions(step ? { step } : null));
 }
 
 function closeJobQuickView() {
@@ -11109,42 +11147,50 @@ function renderTimeline() {
     const terminalProfileHtml = job.terminalProfile ? `<div style="margin-bottom:10px;padding:8px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:12px;color:#1e3a8a">\n    <strong>${safeHtml(job.terminalProfile.label)}</strong> · SLA ${safeHtml(String(job.terminalProfile.slaMinutes || "-"))} นาที\n    <div>${safeHtml(job.terminalProfile.note || "")}</div>\n  </div>` : "";
     const trackBadge = job.trackType ? `<div style="margin-bottom:10px;padding:6px 12px;background:${job.trackType === "Pair" ? "#eff6ff" : "#f0fdf4"};border-radius:8px;font-size:12px;font-weight:700;color:${job.trackType === "Pair" ? "#1d4ed8" : "#15803d"}">\n    ${job.trackType === "Pair" ? "Track คู่ — ส่งออก Terminal ทันที" : "Track เดี่ยว — พักคลัง WH3"}\n  </div>` : "";
     const steps = [ {
+        photoKey: "pickup",
         label: "รับสินค้า (Pickup)",
         desc: "รับจากลูกค้า · ถ่ายรูป · GPS · ลายเซ็น",
         done: PICKUP_DONE_STATUSES.includes(job.status),
         detail: job.pickupStartedAt ? `✓ ${formatBangkok(job.pickupStartedAt)}` : ""
     }, {
+        photoKey: "inbound",
         label: "รับเข้าคลัง (Inbound)",
         desc: "Twin-scan · จัดตำแหน่ง · WD checklist",
         done: InboundReceipts.house(job).complete,
         detail: job.inboundDocStatus === "Missing" ? "รอ EI Confirm" : job.locationId ? `Location: ${job.locationId}` : ""
     }, {
+        photoKey: "docs",
         label: "ตรวจเอกสาร",
         desc: "Permit · Cargo Transfer · ลิเธียม",
         done: Boolean(job.eiApproved || job.inboundDocStatus === "Found"),
         detail: job.eiApprovedAt ? `EI ✓ ${formatBangkok(job.eiApprovedAt)}` : job.requiresLithiumDocs ? "⚠ ต้องมีใบลิเธียม" : ""
     }, {
+        photoKey: "aot",
         label: "AOT Booking",
         desc: "จอง AOT · รออนุมัติ · เข้าส่งได้",
         done: [ "AOTQueueApproved", "GoodsLoaded", "TerminalArrived", "WeightDimensionRecorded", "XRayPassed", "PackingConsolidation", "ReadyForBilling", "Billed" ].includes(job.status),
         detail: job.aotApprovedAt ? `✓ ${formatBangkok(job.aotApprovedAt)}` : job.aotBookedAt ? "รออนุมัติ..." : ""
     }, {
+        photoKey: "weight",
         label: `น้ำหนัก / Dimension${job.terminalWeight ? " (" + job.terminalWeight + "kg)" : ""}`,
         desc: "ชั่งน้ำหนัก · วัดขนาด · บันทึก",
         done: [ "WeightDimensionRecorded", "PackingConsolidation", "XRayPassed", "ReadyForBilling", "Billed" ].includes(job.status),
         detail: job.weighStartedAt ? `เริ่ม ${formatBangkok(job.weighStartedAt)}${job.weighEndedAt ? " → สิ้นสุด " + formatBangkok(job.weighEndedAt) : ""}` : ""
     }, {
+        photoKey: "xray",
         label: `X-Ray ${job.xrayStatus === "Passed" ? "✓" : job.xrayStatus === "Hold" ? "Hold" : job.requiresRescan ? "Re-Scan!" : ""}`,
         desc: "ตรวจสอบความปลอดภัย ก่อนโหลดถาด",
         done: job.xrayStatus === "Passed",
         detail: job.xrayStatus === "Passed" ? "ผ่านการตรวจ" : isReXray ? "⚠ ต้อง Re-X-Ray — แจ้งหัวหน้างาน" : "รอตรวจ X-Ray",
         danger: isReXray
     }, {
+        photoKey: "loading",
         label: "Loading Detail",
         desc: "แพ็คถาด · ถ่ายรูปแทร็ก · อัปโหลด",
         done: Boolean(job.loadingDetailUploaded),
         detail: job.trayNumber ? `Tray: ${job.trayNumber}` : ""
     }, {
+        photoKey: "billing",
         label: "วางบิล (Billing)",
         desc: "สร้าง Invoice · ส่งอีเมล · ติดตาม Due Date",
         done: [ "Billed", "InvoiceSent" ].includes(job.status),
@@ -11153,8 +11199,10 @@ function renderTimeline() {
     const firstOpen = steps.findIndex(step => !step.done);
     const activeIndex = firstOpen === -1 ? steps.length - 1 : firstOpen;
     const terminalEvents = (job.terminalWorkflowEvents || []).slice(-5).map(event => `\n    <span class="operation-event-chip ${event.status === "ReXRayRequired" || event.status === "XRayHold" ? "risk" : ""}">\n      <b>${safeHtml(event.status || "-")}</b>\n      <em>${safeHtml(formatBangkok(event.at) || "-")}${event.reason ? " - " + safeHtml(event.reason) : ""}</em>\n    </span>`).join("");
-    const horizontalTimeline = `\n    <section class="operation-timeline-card">\n      <div class="operation-timeline-head">\n        <div>\n          <h3>${localizeText("ไทม์ไลน์ปฏิบัติการ")}</h3>\n          <p>${localizeText("ติดตามสถานะงานตั้งแต่ Pickup ถึง Billing แบบเรียลไทม์")}</p>\n        </div>\n        <span class="operation-live-pill">LIVE UPDATE</span>\n      </div>\n      <div class="operation-timeline-horizontal" aria-label="Horizontal operation timeline">\n        ${steps.map((step, i) => `\n          <article class="operation-step ${step.done ? "done" : ""} ${i === activeIndex ? "active" : ""} ${step.danger ? "risk" : ""}">\n            <span class="operation-step-node">${step.done ? "OK" : String(i + 1).padStart(2, "0")}</span>\n            <div class="operation-step-copy">\n              <strong>${step.label}</strong>\n              <p>${step.desc}</p>\n              ${step.detail ? `<small>${step.detail}</small>` : ""}\n            </div>\n          </article>\n        `).join("")}\n      </div>\n      ${terminalEvents ? `<div class="operation-events"><strong>${localizeText("เหตุการณ์ล่าสุด / Latest events")}</strong><div>${terminalEvents}</div></div>` : ""}\n    </section>`;
+    const horizontalTimeline = `\n    <section class="operation-timeline-card">\n      <div class="operation-timeline-head">\n        <div>\n          <h3>${localizeText("ไทม์ไลน์ปฏิบัติการ")}</h3>\n          <p>${localizeText("ติดตามสถานะงานตั้งแต่ Pickup ถึง Billing แบบเรียลไทม์")}</p>\n        </div>\n        <span class="operation-live-pill">LIVE UPDATE</span>\n      </div>\n      <div class="operation-timeline-horizontal" aria-label="Horizontal operation timeline">\n        ${steps.map((step, i) => `\n          <article class="operation-step ${step.done ? "done" : ""} ${i === activeIndex ? "active" : ""} ${step.danger ? "risk" : ""}" data-photo-step="${step.photoKey || ""}">\n            <span class="operation-step-node">${step.done ? "OK" : String(i + 1).padStart(2, "0")}</span>\n            <div class="operation-step-copy">\n              <strong>${step.label}</strong>\n              <p>${step.desc}</p>\n              ${step.detail ? `<small>${step.detail}</small>` : ""}\n            </div>\n          </article>\n        `).join("")}\n      </div>\n      ${terminalEvents ? `<div class="operation-events"><strong>${localizeText("เหตุการณ์ล่าสุด / Latest events")}</strong><div>${terminalEvents}</div></div>` : ""}\n    </section>`;
     $("#timelineList").innerHTML = alertBanner + trackBadge + wh3DocHtml + terminalProfileHtml + aotHtml + horizontalTimeline;
+    $("#timelineList").dataset.photoHouse = job.houseNumber;
+    fillTimelinePhotos(job);
 }
 
 function getGps() {
