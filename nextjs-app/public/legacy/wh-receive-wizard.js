@@ -107,10 +107,10 @@
 
   // Tag / QA state is not in the dashboard; ask the quality list for this House (every 10 s on that step).
   function loadQa(j, force) {
-    if (!j || qa.loading) return;
-    if (!force && qa.house === j.houseNumber && Date.now() - qa.checkedAt < 10000) return;
+    if (!j || qa.loading) return Promise.resolve();
+    if (!force && qa.house === j.houseNumber && Date.now() - qa.checkedAt < 10000) return Promise.resolve();
     qa.loading = true;
-    window.api('/api/warehouse/quality?query=' + encodeURIComponent(j.houseNumber), null, 'GET').then(function (res) {
+    return window.api('/api/warehouse/quality?query=' + encodeURIComponent(j.houseNumber), null, 'GET').then(function (res) {
       var row = (res.jobs || []).filter(function (x) { return x.houseNumber === j.houseNumber; })[0] || {};
       qa = { house: j.houseNumber, approved: Boolean(row.qaApproved), tagged: Boolean(row.tagInspection), by: row.taggedByName || '', checkedAt: Date.now(), loading: false };
       render();
@@ -143,7 +143,11 @@
     '#wwRoot #inboundReceiptPanel .rc-card{order:1;padding:0;border:0;background:none;box-shadow:none}#wwRoot #inboundReceiptPanel .rc-source,#wwRoot #inboundReceiptPanel .receipt-form>strong,#wwRoot #inboundReceiptPanel .receipt-form>p,#wwRoot #inboundReceiptPanel [data-receipt-save],#wwRoot #inboundReceiptPanel label:has([data-receipt-reason]){display:none}' +
     '#wwRoot #inboundReceiptPanel input[data-receipt-unit]{font-size:24px;font-weight:700;text-align:center}#wwRoot .ww-driver{font-size:18px;line-height:1.6;margin:0 0 6px}' +
     '#wwRoot .ww-add{display:block;width:100%;min-height:48px;margin:6px 0 10px;border-radius:12px;font-weight:700;border:1.5px dashed #2563eb;background:#eff6ff;color:#1d4ed8}#wwRoot .ww-attach .ww-card{margin-bottom:12px}#wwRoot .ww-attach .ww-row b{white-space:nowrap}' +
-    '#wwBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}';
+    '#wwBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}' +
+    // Refresh and Move Location under the hand-off, close and done steps.
+    '#wwRoot .ww-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}#wwRoot .ww-tools[hidden]{display:none}' +
+    '#wwRoot .ww-tools button{min-height:52px;border-radius:12px;font-weight:700;font-size:16px;background:#fff!important;color:#0b4ea2!important;border:1.5px solid #0b4ea2!important;box-shadow:none!important}' +
+    '#wwRoot .ww-tools button[hidden]{display:none}#wwRoot .ww-tools button:only-child{grid-column:1/-1}';
 
   function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
   // Move an existing control into a step. Its handlers come along.
@@ -226,6 +230,7 @@
     rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK" data-no-i18n></div><h2 class="ww-title" id="wwTitle" data-no-i18n></h2>' +
       '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" data-no-i18n hidden></p>' +
       '<button type="button" class="ww-go" id="wwGo" data-no-i18n></button><div class="ww-sub" data-no-i18n><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
+      '<div class="ww-tools" id="wwTools" data-no-i18n hidden><button type="button" id="wwRefresh">↻ รีเฟรชสถานะ</button><button type="button" id="wwMoveLoc">ย้าย Location</button></div>' +
       '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('wwBody');
@@ -299,6 +304,19 @@
     $('wwGo').addEventListener('click', onGo);
     $('wwBackBtn').addEventListener('click', onBack);
     $('wwSkip').addEventListener('click', onSkip);
+    // Refresh: reload the jobs and this House's tag/QA state (QA may have passed or closed it meanwhile).
+    $('wwRefresh').addEventListener('click', function (e) {
+      var j = job(), btn = e.currentTarget; why(''); btn.disabled = true;
+      var work = function () {
+        return Promise.resolve(typeof window.refresh === 'function' ? window.refresh() : null)
+          .then(function () { var k = job() || j; return k ? loadQa(k, true) : null; });
+      };
+      (window.ScdBusy && window.ScdBusy.run ? window.ScdBusy.run(work) : work())
+        .catch(function (err) { why((err && err.message) || 'รีเฟรชไม่สำเร็จ ลองใหม่'); })
+        .then(function () { btn.disabled = false; render(); });
+    });
+    // Move Location, in case the goods went to the wrong place: opens the Move menu with this House.
+    $('wwMoveLoc').addEventListener('click', function () { var j = job(); if (j && window.MoveTab) window.MoveTab.open(j.houseNumber); });
     $('wwFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
     var houseInput = $('scanHouse');
     if (houseInput) houseInput.addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
@@ -532,8 +550,12 @@
         '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : Number(j.inboundEiEvidenceCount || 0) > 0 ? 'ใช้หลักฐาน EI แทน ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
-    $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
-    $('wwSkip').style.visibility = key === 'qa' || key === 'tag' ? 'visible' : 'hidden';
+    $('wwSkip').textContent = key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
+    $('wwSkip').style.visibility = key === 'tag' ? 'visible' : 'hidden';
+    var tools = ['qa', 'close', 'done'].indexOf(key) >= 0 && Boolean(j);
+    $('wwTools').hidden = !tools;
+    var u = user();
+    $('wwMoveLoc').hidden = !tools || !(j.warehouseLocation || j.locationId) || !window.MoveTab || !(u && ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff'].indexOf(u.role) >= 0);
     var a = action(key, j), go = $('wwGo');
     go.hidden = !a[0];
     if (a[0]) {

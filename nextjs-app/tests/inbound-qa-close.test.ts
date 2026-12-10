@@ -64,3 +64,13 @@ test('Move Location is its own menu with a three-step screen', () => {
     assert.match(tab, /window\.MoveTab = \{ open: open, init: init \};/);
     assert.match(read('../public/legacy/mobile-quality.js'), /if \(house && window\.MoveTab\) window\.MoveTab\.open\(house\);/);
 });
+
+test('Receiving wizard: Refresh and Move Location buttons on the hand-off, close and done steps', () => {
+    const w = read('../public/legacy/wh-receive-wizard.js');
+    assert.match(w, /<div class="ww-tools" id="wwTools" data-no-i18n hidden><button type="button" id="wwRefresh">↻ รีเฟรชสถานะ<\/button><button type="button" id="wwMoveLoc">ย้าย Location<\/button><\/div>/);
+    assert.match(w, /var tools = \['qa', 'close', 'done'\]\.indexOf\(key\) >= 0 && Boolean\(j\);/);
+    assert.match(w, /\$\('wwMoveLoc'\)\.hidden = !tools \|\| !\(j\.warehouseLocation \|\| j\.locationId\) \|\| !window\.MoveTab/);
+    assert.match(w, /if \(j && window\.MoveTab\) window\.MoveTab\.open\(j\.houseNumber\);/);
+    // Refresh reloads the jobs and this House's tag/QA state under the wait pop-up.
+    assert.match(w, /\.then\(function \(\) \{ var k = job\(\) \|\| j; return k \? loadQa\(k, true\) : null; \}\);/);
+});
