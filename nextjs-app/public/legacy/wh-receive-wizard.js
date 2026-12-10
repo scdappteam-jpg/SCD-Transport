@@ -81,6 +81,23 @@
   }
   function receiptComplete(j) { try { return Boolean(j && InboundReceipts.house(j).complete); } catch (e) { return false; } }
   function isWd(j) { return /wd|western digital/i.test((j && j.customerName) || ''); }
+  var WD_KEYS = ['house_tag', 'piece_count', 'packing_type', 'condition', 'docs', 'corner', 'seal'];
+  function savedWd(j) { return [].concat((j && j.wdChecklist) || [], (j && j.inboundInspection && j.inboundInspection.wdChecklist) || []); }
+  // The WD checklist is filled at the inspect step. Put-away needs it too (the server checks it), so when the
+  // saved list is incomplete the card moves to the put-away step; items already saved come ticked.
+  function placeWd(key, j) {
+    var wd = $('wdInboundCard'); if (!wd) return;
+    var saved = savedWd(j);
+    var missing = WD_KEYS.some(function (k) { return saved.indexOf(k) < 0; });
+    var show = isWd(j) && (key === 'inspect' || (key === 'putaway' && missing));
+    var box = document.querySelector('#wwBody .ww-step[data-step="' + (key === 'putaway' && show ? 'putaway' : 'inspect') + '"]');
+    if (box && wd.parentNode !== box) box.insertBefore(wd, key === 'putaway' ? box.firstChild : null);
+    if (show && wd.dataset.wwHouse !== (j && j.houseNumber)) {
+      wd.dataset.wwHouse = (j && j.houseNumber) || '';
+      document.querySelectorAll('.inbound-wd-check').forEach(function (c) { c.checked = saved.indexOf(c.value) >= 0; });
+    }
+    wd.hidden = !show;
+  }
 
   // Tag / QA state is not in the dashboard; ask the quality list for this House (every 10 s on that step).
   function loadQa(j, force) {
@@ -103,7 +120,7 @@
     '#wwRoot .ww-step>section[hidden]{display:none!important}#wwRoot .ww-step>section>h3,#wwRoot .ww-step .step-note{display:none}#wwRoot label.ww-l{display:block;margin:10px 0 4px;font-weight:600;color:#0f172a;line-height:1.5}' +
     '#wwRoot label:has(>input[type=checkbox]){display:flex;align-items:center;gap:12px;min-height:52px;margin:6px 0;padding:8px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;font-size:16px;line-height:1.5;color:#0f172a;flex-direction:row}' +
     '#wwRoot label:has(>input[type=checkbox]:checked){border-color:#16a34a;background:#f0fdf4}#wwRoot label>input[type=checkbox]{width:26px!important;height:26px!important;min-width:26px;min-height:0!important;margin:0!important;padding:0!important;flex:none;display:inline-block!important}' +
-    '#wwRoot .ww-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px}' +
+    '#wwRoot .ww-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
     '#wwRoot .ww-go:disabled{opacity:.5}#wwRoot .ww-why{margin:10px 0 0;color:#b45309;font-size:14px;line-height:1.5}' +
     '#wwRoot .ww-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#wwRoot .ww-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
     '#wwRoot .ww-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;color:#0f172a;line-height:1.5}' +
@@ -387,6 +404,12 @@
       if (key === 'putaway' && j && j.trackType && $('trackType')) $('trackType').value = j.trackType;
       // Pallets / cartons start from the confirmed count.
       if (key === 'putaway' && j) {
+        // A new House starts clean: the Location and counts typed for the previous House must not carry over.
+        var putBox = document.querySelector('#wwBody .ww-step[data-step="putaway"]');
+        if (putBox && putBox.dataset.house !== j.houseNumber) {
+          putBox.dataset.house = j.houseNumber;
+          ['scanLocation', 'inboundPallets', 'inboundBoxes', 'dimensionText'].forEach(function (id) { var e = $(id); if (e) e.value = ''; });
+        }
         var got = (j.inboundReceipt && j.inboundReceipt.counts) || {};
         [['inboundPallets', 'PLT'], ['inboundBoxes', 'CTN']].forEach(function (p) { var e = $(p[0]); if (e && (!e.value || e.value === '0') && got[p[1]] != null) e.value = got[p[1]]; });
       }
@@ -405,7 +428,7 @@
       $('wwEi').hidden = !missing;
     }
     if (key === 'count' && j) prefillCounts(j);
-    if (key === 'inspect') { var wd = $('wdInboundCard'); if (wd) wd.hidden = !isWd(j); }
+    if (key === 'inspect' || key === 'putaway') placeWd(key, j);
     if (key === 'qa') {
       $('wwQa').innerHTML = '<div class="ww-card"><div class="ww-row"><span>แท็ก</span><b>' + (qa.tagged ? 'ติดแล้ว ✓' + (qa.by ? ' · ' + esc(qa.by) : '') : 'ยังไม่ติดแท็ก') + '</b></div>' +
         '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : qa.tagged ? 'รอ QA สแกนตรวจ' : 'รอติดแท็กก่อน') + '</b></div>' +

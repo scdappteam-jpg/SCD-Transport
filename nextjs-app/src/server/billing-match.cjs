@@ -27,4 +27,20 @@ function match(db, actor, payload, now) {
 
 const isMatched = job => job?.physicalDocMatch?.matched === true;
 
-module.exports = { ROLES, match, isMatched };
+// Plain Thai for the billing review blockers, so a refused review says what to do (not "connection failed").
+const BLOCKER_TEXT = {
+    physical_documents_not_matched: "ยังไม่ Match เอกสารจริง (กด Match ที่หน้า งานปฏิบัติการ → วางบิล)",
+    missing_weight_record: "ยังไม่มีบันทึกน้ำหนัก",
+    missing_cargo_transfer: "ยังไม่ออก Cargo Transfer",
+    missing_loading_detail: "ยังไม่มี Loading Detail",
+    missing_field_evidence: "ยังไม่มีหลักฐานหน้างาน",
+    missing_plan_or_cs_approval: "ยังไม่มีแผนหรือ CS อนุมัติ",
+    missing_cs_evidence: "ยังไม่มีหลักฐาน CS",
+    missing_work_date: "ยังไม่มีวันงาน",
+    missing_plan_version: "ยังไม่มีเวอร์ชันแผน"
+};
+function problemsMessage(problems) {
+    return "เอกสารวางบิลยังไม่ครบ: " + problems.map(p => `${p.houseNumber} ${((p.documents && p.documents.blockers) || []).map(code => BLOCKER_TEXT[code] || code).join(", ")}`).join(" · ");
+}
+
+module.exports = { ROLES, match, isMatched, BLOCKER_TEXT, problemsMessage };

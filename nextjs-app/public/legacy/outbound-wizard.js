@@ -45,17 +45,49 @@
   }
 
   // What stops the step before anyone presses anything (the server checks the same).
-  function blocker(job, key) {
+  // `all` is the dashboard job list (optional): closing at the Terminal closes every House of the same
+  // Master and Flight, so the step names the Houses that are not ready yet before anyone fills the form.
+  var CTF_WHERE = 'ให้หัวหน้า WH3 หรือทีมขนส่งออกใบในเว็บ เมนู งานปฏิบัติการ → Outbound → ออกใบ Cargo Transfer';
+  function masterKey(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
+  function flightGroup(job, all) {
+    var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
+    if (!m || !f) return [job];
+    var list = (all || []).filter(function (x) { return masterKey(x.mawbNumber || x.masterNumber) === m && String(x.flightNo || '').trim() === f && x.status !== 'Cancelled'; });
+    return list.length ? list : [job];
+  }
+  function notReady(x) {
+    if (!x.terminalArrivedAt) return 'ยังไม่ถึง Terminal';
+    if (!x.weighEndedAt) return 'ยังไม่ชั่ง/วัด';
+    if (x.xrayStatus !== 'Passed' || x.requiresRescan) return 'ยังไม่ผ่าน X-Ray';
+    return '';
+  }
+  function blocker(job, key, all) {
     if (!job) return '';
     if (job.status === 'Cancelled') return 'งานนี้ถูกยกเลิก';
+    if (key === 'load' && !job.cargoTransferIssuedAt) return 'ยังไม่ออกใบ Cargo Transfer จึงยังโหลดออกจาก WH3 ไม่ได้ ' + CTF_WHERE;
     if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้';
+    if (key === 'close' && all) {
+      var wait = flightGroup(job, all).filter(function (x) { return x.houseNumber !== job.houseNumber && notReady(x); });
+      if (wait.length) return 'ปิดงานพร้อมกันทั้ง Master ' + job.mawbNumber + ' Flight ' + (job.flightNo || '-') + ' ยังรอ: ' +
+        wait.map(function (x) { return x.houseNumber + ' (' + notReady(x) + ')'; }).join(', ');
+    }
+    return '';
+  }
+  // Heads-up that does not stop the step.
+  function notice(job, key, all) {
+    if (!job) return '';
+    if ((key === 'wh3docs' || key === 'book' || key === 'approve') && !job.cargoTransferIssuedAt) return 'ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE;
+    if (key === 'close') {
+      var group = flightGroup(job, all);
+      if (group.length > 1) return 'กดปิดงานครั้งเดียว ปิดทั้ง ' + group.length + ' House ใน Master ' + (job.mawbNumber || '-') + ' Flight ' + (job.flightNo || '-') + ': ' + group.map(function (x) { return x.houseNumber; }).join(', ');
+    }
     return '';
   }
 
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
   function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
 
-  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, indexOf: indexOf, canAct: canAct };
+  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OutboundWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -99,7 +131,7 @@
     '#owRoot label:has(>input[type=checkbox]){display:flex;align-items:center;gap:12px;min-height:52px;margin:6px 0;padding:8px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;font-size:16px;line-height:1.5;color:#0f172a;flex-direction:row}' +
     '#owRoot label:has(>input[type=checkbox]:checked){border-color:#16a34a;background:#f0fdf4}#owRoot label>input[type=checkbox]{width:26px!important;height:26px!important;min-width:26px;min-height:0!important;margin:0!important;padding:0!important;flex:none;display:inline-block!important}' +
     '#owRoot .wh3-dispatch-card{border:0;padding:0;background:none;box-shadow:none}#owRoot .wh3-dispatch-card>strong,#owRoot #wh3DispatchCheckBtn{display:none}' +
-    '#owRoot .ow-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px}' +
+    '#owRoot .ow-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
     '#owRoot .ow-go:disabled{opacity:.5}#owRoot .ow-why{margin:10px 0 0;color:#b45309;font-size:14px;line-height:1.5}' +
     '#owRoot .ow-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#owRoot .ow-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
     '#owRoot .ow-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;color:#0f172a;line-height:1.5}' +
@@ -447,8 +479,10 @@
     $('owHouse').innerHTML = key === 'scan' ? '' : houseCard(j);
     if (key === 'scan') renderJobs(); else jobsSig = '';
     stepInfo(key, j);
-    var block = key === 'scan' || key === 'done' ? '' : blocker(j, key);
-    $('owBlock').hidden = !block; $('owBlock').textContent = block ? '⚠ ' + block : '';
+    var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
+    var block = key === 'scan' || key === 'done' ? '' : blocker(j, key, all);
+    var note = block || key === 'scan' || key === 'done' ? '' : notice(j, key, all);
+    $('owBlock').hidden = !block && !note; $('owBlock').textContent = block ? '⚠ ' + block : note ? 'ℹ ' + note : '';
     // Not my turn: say who it is waiting for; the step's form stays hidden.
     var wait = $('owWait');
     wait.hidden = mine;

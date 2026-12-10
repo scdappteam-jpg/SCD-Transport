@@ -17,11 +17,14 @@ function assertUnloaded(job){
     if(rows[2].at!==job.wh3UnloadCompletedAt)fail('เวลาลงสินค้าไม่ตรงกับประวัติ Dock กรุณาตรวจผู้รับผิดชอบ');
 }
 function assertNotHeld(job){if(job.inboundHold?.state==='Open'||job.inboundHold?.state==='Rejected')fail('งานรับเข้าถูกพัก: '+job.inboundHold.reason+' ต้องให้หัวหน้าตรวจและบันทึกการตัดสินใจก่อน');}
+// WD items ticked now or already saved at the inspect step (inboundInspection) count:
+// put-away is often done after a reload or by someone else, with the boxes no longer ticked.
+function wdChecklistComplete(job,p){
+    const set=new Set([...(Array.isArray(p?.wdChecklist)?p.wdChecklist:[]),...(job.wdChecklist||[]),...(job.inboundInspection?.wdChecklist||[])]);
+    return wdKeys.every(key=>set.has(key));
+}
 function assertChecklist(job,p){
-    if(/wd|western digital/i.test(job.customerName||'')){
-        const set=new Set(p.wdChecklist||job.wdChecklist||[]);
-        if(wdKeys.some(key=>!set.has(key)))fail('สินค้า WD ต้องตรวจ Checklist ครบทุกข้อ',422);
-    }
+    if(/wd|western digital/i.test(job.customerName||'')&&!wdChecklistComplete(job,p))fail('สินค้า WD ต้องตรวจ Checklist ครบทุกข้อ',422);
 }
 function locations(db){return [...(db.locations||[]),...(db.warehouseMap?.locations||[]),...(db.warehouseMaps||[]).flatMap(m=>(m.zones||[]).flatMap(z=>z.slots||[]))];}
 function validateLocation(db,job,p){
@@ -146,4 +149,4 @@ async function handle({db,actor,method,p={},query={},at,saveFiles}){
     job.inboundControlHistory=[...(job.inboundControlHistory||[]),{requestId:p.requestId,fingerprint:crypto.createHash('sha256').update(JSON.stringify([p.action,p.kind||'',p.reason||'',p.decision||'',p.checks||null,p.wdChecklist||null,p.evidence||null])).digest('hex'),action:p.action,revision:job.inboundControlRevision,at,by:actor.id,hold:job.inboundHold?{...job.inboundHold}:null}];job.updatedAt=at;
     return {...snapshot(db,job),mutated:true,activity:'InboundControl:'+p.action};
 }
-module.exports={assertUnloaded,assertNotHeld,assertChecklist,assertPutaway,assertRelease,validateLocation,storageQuantities,handle,wdKeys};
+module.exports={assertUnloaded,assertNotHeld,assertChecklist,wdChecklistComplete,assertPutaway,assertRelease,validateLocation,storageQuantities,handle,wdKeys};

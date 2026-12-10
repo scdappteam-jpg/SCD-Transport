@@ -1391,3 +1391,7 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .rc-status.warn { background: #fef3c7; color: #92400e; }
 .rc-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 6px; }
 .rc-actions label { display: grid; gap: 4px; font-size: 13px; flex: 1 1 260px; }
+/* Error / action popup stays inside a narrow phone: long House numbers and codes wrap instead of pushing the card past the right edge. */
+.mobile-modal-backdrop{box-sizing:border-box;overflow-y:auto}
+.mobile-action-modal{box-sizing:border-box;max-width:calc(100vw - 36px);max-height:calc(100dvh - 36px);overflow-y:auto;overflow-wrap:anywhere;word-break:break-word}
+.mobile-action-modal h2,.mobile-action-modal p{overflow-wrap:anywhere}

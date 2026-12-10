@@ -93,6 +93,9 @@
       '  #liveScanView video { width:100% !important; height:100% !important; object-fit:cover !important; display:block; }' +
       '  #liveScanView canvas { display:none !important; }' +
       '  @media (max-height:700px) { #liveScanView { height:34dvh; min-height:170px; } }' +
+      // The app's mobile CSS makes buttons full width, which squeezed the typed-number box to ~30px.
+      '  #liveScanManual { flex:1 1 auto !important; width:auto !important; min-width:0 !important; font-size:16px !important; }' +
+      '  #liveScanManualAdd { flex:0 0 auto !important; width:auto !important; white-space:nowrap; }' +
       '</style>' +
       '<div style="width:min(560px,96vw);max-height:96dvh;display:flex;flex-direction:column;background:#fff;border-radius:20px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.4)">' +
       '  <div style="display:flex;align-items:center;justify-content:space-between;background:#0b4ea2;color:#fff;padding:13px 18px">' +
