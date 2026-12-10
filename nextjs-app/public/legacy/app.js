@@ -3187,7 +3187,7 @@ function renderAdminCustomerOptions() {
     const select = $("#adminCustomer");
     if (!select || !state.customers?.length) return;
     const current = select.value;
-    const customers = state.customers.filter(customer => !isDemoCustomer(customer));
+    const customers = state.customers.filter(customer => !isDemoCustomer(customer) && !customer.mergedInto);
     select.innerHTML = customers.map(customer => `<option value="${customer.id}">${customer.name}</option>`).join("");
     if (customers.some(customer => customer.id === current)) {
         select.value = current;
@@ -9528,7 +9528,7 @@ function renderStaffEiCustomers(selectedIds = null) {
     if (!list) return;
     const selected = new Set(selectedIds || [...list.querySelectorAll("input:checked")].map(box => box.value));
     const query = String($("#staffEiCustomerSearch")?.value || "").trim().toLowerCase();
-    const customers = (state.customers || []).filter(c => !isDemoCustomer(c)).sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || String(a.name).localeCompare(String(b.name), "th"));
+    const customers = (state.customers || []).filter(c => !isDemoCustomer(c) && !c.mergedInto).sort((a, b) => Number(selected.has(b.id)) - Number(selected.has(a.id)) || String(a.name).localeCompare(String(b.name), "th"));
     list.innerHTML = customers.map(c => {
         const hidden = query && !String(c.name || "").toLowerCase().includes(query) && !selected.has(c.id);
         return `<label${hidden ? " hidden" : ""}><input type="checkbox" value="${escapeAttr(c.id)}"${selected.has(c.id) ? " checked" : ""}> ${escapeAttr(c.name || c.id)}</label>`;

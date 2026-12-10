@@ -1,0 +1,95 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- server-only domain service */
+// Customer names cut at 20 characters by an import source ("CELESTICA (THAILAND)") created
+// duplicates of customers that already exist with the full name ("CELESTICA (THAILAND) LIMITED"),
+// usually the one that has the billing address. Merging moves the jobs and bills of the cut record
+// to the full one. Nothing is deleted: the cut record is kept and marked mergedInto.
+'use strict';
+const crypto = require('node:crypto');
+
+const CUT_LENGTH = 20;
+const norm = value => String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+const fail = (message, statusCode = 409) => { throw Object.assign(new Error(message), { statusCode }); };
+const active = customer => customer && !customer.mergedInto;
+const hasAddress = customer => Boolean(String(customer?.address || '').trim());
+
+// The full-name customer a cut name stands for: the longer active names that start with it,
+// the one used by most jobs first (then one with an address).
+function fullMatches(db, name, exceptId) {
+    const key = norm(name);
+    if (!key || String(name).trim().length !== CUT_LENGTH) return [];
+    const jobsOf = id => (db.jobs || []).filter(job => job.customerId === id).length;
+    return (db.customers || [])
+        .filter(other => active(other) && other.id !== exceptId && String(other.name || '').trim().length > CUT_LENGTH && norm(other.name).startsWith(key))
+        .sort((a, b) => jobsOf(b.id) - jobsOf(a.id) || Number(hasAddress(b)) - Number(hasAddress(a)) || String(a.name).localeCompare(String(b.name)));
+}
+
+function plan(db) {
+    const isOpen = job => !['Cancelled', 'Completed'].includes(job.status);
+    const merges = [], unmatched = [];
+    for (const source of (db.customers || []).filter(active)) {
+        if (String(source.name || '').trim().length !== CUT_LENGTH) continue;
+        const matches = fullMatches(db, source.name, source.id);
+        const jobs = (db.jobs || []).filter(job => job.customerId === source.id);
+        const row = { sourceId: source.id, sourceName: source.name, jobs: jobs.length, openJobs: jobs.filter(isOpen).length };
+        if (!matches.length) { if (jobs.length) unmatched.push(row); continue; }
+        const target = matches[0];
+        merges.push({ ...row, targetId: target.id, targetName: target.name, targetHasAddress: hasAddress(target), targetHasTaxId: Boolean(target.taxId), otherCandidates: matches.slice(1).map(c => c.name),
+            bills: (db.billing || []).filter(bill => bill.customerId === source.id).length });
+    }
+    merges.sort((a, b) => b.openJobs - a.openJobs || b.jobs - a.jobs);
+    unmatched.sort((a, b) => b.openJobs - a.openJobs || b.jobs - a.jobs);
+    const hash = crypto.createHash('sha256').update(JSON.stringify(merges.map(m => [m.sourceId, m.targetId, m.jobs, m.bills]))).digest('hex').slice(0, 16);
+    return {
+        hash, merges, unmatched,
+        totals: {
+            customers: merges.length, jobs: merges.reduce((s, m) => s + m.jobs, 0), openJobs: merges.reduce((s, m) => s + m.openJobs, 0),
+            openJobsGainingAddress: merges.filter(m => m.targetHasAddress).reduce((s, m) => s + m.openJobs, 0),
+            unmatchedCustomers: unmatched.length, unmatchedOpenJobs: unmatched.reduce((s, m) => s + m.openJobs, 0)
+        }
+    };
+}
+
+// Apply exactly the plan the person reviewed: the hash must match the current plan.
+function apply(db, { actor, expectedHash, at }) {
+    if (!actor || actor.role !== 'Admin') fail('เฉพาะ Admin รวมรายชื่อลูกค้าได้', 403);
+    const current = plan(db);
+    if (!expectedHash || expectedHash !== current.hash) fail('ข้อมูลลูกค้าเปลี่ยนหลังดูตัวอย่าง กรุณาดูตัวอย่างใหม่ก่อนยืนยัน');
+    const byId = Object.fromEntries((db.customers || []).map(c => [c.id, c]));
+    let movedJobs = 0, movedBills = 0;
+    for (const merge of current.merges) {
+        const source = byId[merge.sourceId], target = byId[merge.targetId];
+        for (const job of db.jobs || []) {
+            if (job.customerId !== source.id) continue;
+            job.customerNameBeforeMerge = job.customerName;
+            job.customerId = target.id;
+            job.customerName = target.name;
+            job.updatedAt = at;
+            movedJobs++;
+        }
+        for (const bill of db.billing || []) {
+            if (bill.customerId !== source.id) continue;
+            bill.customerId = target.id;
+            if (bill.customerName) bill.customerName = target.name;
+            movedBills++;
+        }
+        // Keep contact details the full record lacks.
+        for (const key of ['phone', 'contactPerson', 'billingEmail', 'taxId', 'address']) {
+            if (!String(target[key] || '').trim() && String(source[key] || '').trim()) target[key] = source[key];
+        }
+        Object.assign(source, { mergedInto: target.id, mergedAt: at, mergedBy: actor.id });
+    }
+    db.hr ||= {};
+    db.hr.auditLogs ||= [];
+    db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, action: 'CustomersMerged', actorId: actor.id, at,
+        detail: { hash: current.hash, customers: current.merges.length, movedJobs, movedBills, pairs: current.merges.map(m => [m.sourceId, m.targetId]) } });
+    return { merged: current.merges.length, movedJobs, movedBills, unmatched: current.unmatched };
+}
+
+// New imports: a merged record or a cut name resolves to the full-name customer.
+function resolve(db, customer) {
+    let seen = 0;
+    while (customer?.mergedInto && seen++ < 5) customer = (db.customers || []).find(c => c.id === customer.mergedInto) || customer;
+    return customer;
+}
+
+module.exports = { CUT_LENGTH, fullMatches, plan, apply, resolve };
