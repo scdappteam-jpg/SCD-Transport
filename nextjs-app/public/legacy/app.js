@@ -7747,10 +7747,40 @@ function openJobQuickView(houseNumber) {
     if (el("jqvBody")) {
         el("jqvBody").insertAdjacentHTML("beforeend", `\n      <div class="jqv-next" id="jqvNext"></div>\n      <div class="jqv-timeline" id="jqvTimeline"><small class="jqv-tl-empty">กำลังโหลดประวัติ...</small></div>`);
     }
+    // Every photo and file of this House by work stage (view, save, ZIP).
+    if (el("jqvBody") && JOB_PHOTO_ROLES.includes(currentWebUser()?.role) && window.JobPhotos) {
+        el("jqvBody").insertAdjacentHTML("afterbegin", `<button type="button" class="jqv-photos" id="jqvPhotos" data-no-i18n>ดูรูปทั้งหมดของงาน</button>`);
+        el("jqvPhotos").addEventListener("click", () => openJobPhotosWeb(job.houseNumber));
+    }
     const modal = $("#jobQuickModal");
     modal?.classList.add("show");
     modal?.setAttribute("aria-hidden", "false");
     loadJobTimeline(job);
+}
+
+const JOB_PHOTO_ROLES = [ "Admin", "Executive", "CS", "Team_Transport", "WH3_TeamLeader", "WH_Staff", "Tagging_Staff", "QA_Inspector", "Check_House", "Console_Office", "Terminal", "Billing" ];
+
+// "See all photos" on the Orders page job detail.
+function renderSelectedOrderPhotos(job) {
+    const btn = document.getElementById("selectedOrderPhotos");
+    if (!btn) return;
+    btn.hidden = !job || !window.JobPhotos || !JOB_PHOTO_ROLES.includes(currentWebUser()?.role);
+    btn.dataset.house = job ? job.houseNumber : "";
+    if (!btn.dataset.wired) {
+        btn.dataset.wired = "1";
+        btn.addEventListener("click", () => { if (btn.dataset.house) openJobPhotosWeb(btn.dataset.house); });
+    }
+}
+
+function openJobPhotosWeb(houseNumber) {
+    if (!window.JobPhotos) return;
+    window.JobPhotos.open(houseNumber, {
+        url: apiUrl,
+        headers: () => {
+            const token = localStorage.getItem(WEB_SESSION_TOKEN_KEY);
+            return token ? { Authorization: `Bearer ${token}` } : {};
+        }
+    });
 }
 
 function closeJobQuickView() {
@@ -11026,9 +11056,11 @@ function renderTimeline() {
         $("#nextModuleInfo").textContent = "-";
         $("#timelineList").innerHTML = `<div class="empty-state">ยังไม่มีงานให้แสดง / No job available yet</div>`;
         renderCargoIssueState(null);
+        renderSelectedOrderPhotos(null);
         return;
     }
     renderCargoIssueState(job);
+    renderSelectedOrderPhotos(job);
     $("#selectedOrderTitle").textContent = jobReferenceLabel(job) || "-";
     $("#selectedOrderReferences").innerHTML = jobReferenceFieldsHtml(job);
     const confirmationHistory = (job.csConfirmationHistory || []).map(row => row.csInvoiceNo).filter(Boolean);
