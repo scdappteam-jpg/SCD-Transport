@@ -47,14 +47,15 @@ test('the WH3 screen is wired into the phone page for warehouse roles and presse
     for (const id of ['confirmInboundHouseBtn', 'docCheckBtn', 'openInboundBtn', 'mInspectBtn', 'inboundReceiptPanel', 'mqFindBtn', 'twinScanBtn', 'closeInboundBtn'])
         assert.match(src, new RegExp(`'${id}'`), id);
     assert.match(src, /\/api\/warehouse\/quality\?query=/, 'reads tag / QA state');
-    assert.match(src, /scdWhWizardOff/, 'old full menu stays reachable');
+    // The "open the full (old) menu" link was removed: it confused the staff.
+    assert.doesNotMatch(src, /scdWhWizardOff|wwFull|เปิดเมนูเต็ม/, 'no way into the old full menu');
     assert.match(src, /\$\('trackType'\)\.value = j\.trackType/, 'put-away keeps the House Track type');
 });
 
 test('the TH/EN switch does not cut the WH3 screen text at " / "', () => {
     const src = readFileSync(new URL('../public/legacy/wh-receive-wizard.js', import.meta.url), 'utf8');
     // mobile.js applyLanguage keeps one side of "ไทย / English"; the wizard's own Thai text must opt out.
-    for (const id of ['wwFull', 'wwHint', 'wwTitle', 'wwHouse', 'wwBlock', 'wwWhy', 'wwGo']) assert.match(src, new RegExp(`id="${id}"[^>]*data-no-i18n`), id);
+    for (const id of ['wwHint', 'wwTitle', 'wwHouse', 'wwBlock', 'wwWhy', 'wwGo']) assert.match(src, new RegExp(`id="${id}"[^>]*data-no-i18n`), id);
     for (const id of ['wwOpenInfo', 'wwQa', 'wwCloseInfo', 'wwDone', 'wwJobs', 'wwDriver']) assert.match(src, new RegExp(`id: '${id}'[^}]*'data-no-i18n'`), id);
     assert.match(src, /class: 'ww-l', 'data-no-i18n'/, 'step labels opt out');
     assert.doesNotMatch(src, /<summary>/, 'folded headings opt out');
