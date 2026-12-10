@@ -1795,8 +1795,9 @@ async function runAction(button, task) {
     button.disabled = true;
     button.scdBusy = true;
     try {
-        await task();
-        await refresh();
+        // One wait pop-up from the tap until the screen is updated, photo shrinking included.
+        const work = async () => { await task(); await refresh(); };
+        await (window.ScdBusy?.run ? window.ScdBusy.run(work) : work());
     } catch (error) {
         const message = error && error.message ? error.message : "เกิดข้อผิดพลาด กรุณาลองใหม่";
         // The short-lived toast was easy to miss on the final pickup step.
