@@ -64,6 +64,7 @@
   // ---------- screen ----------
   var $ = function (id) { return document.getElementById(id); };
   var built = false, current = '', pickSig = '', armed = false, dockTimer = 0, chosen = '';
+  var showDone = false;
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var user = function () { try { return currentUser(); } catch (e) { return null; } };
   var isDriver = function () { var u = user(); return Boolean(u && u.role === 'Driver'); };
@@ -124,6 +125,10 @@
     '#dwRoot .dw-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#dwRoot .dw-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
     '#dwRoot .dw-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;text-align:left;width:100%;display:block;color:#0f172a}' +
     '#dwRoot button.dw-card{font:inherit;font-size:15px;box-shadow:none}#dwRoot .dw-card.sel{border:2px solid #0b4ea2;background:#eef4fb}#dwRoot .dw-card.fin{opacity:.6}' +
+    // New job: amber edge and badge; started: blue badge. Finished jobs hide behind a toggle.
+    '#dwRoot .dw-card.new{border-left:6px solid #d97706;background:#fffbeb}#dwRoot .dw-card.new.sel{border:2px solid #0b4ea2;border-left:6px solid #d97706}' +
+    '#dwRoot .dw-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle}#dwRoot .dw-tag.new{background:#d97706;color:#fff}#dwRoot .dw-tag.go{background:#dbeafe;color:#1e40af}' +
+    '#dwRoot .dw-done-toggle{display:block;width:100%;min-height:44px;margin:8px 0;border:1px dashed #94a3b8;border-radius:12px;background:#f8fafc;color:#334155;font:inherit;font-weight:600}' +
     '#dwRoot .dw-card b{font-size:17px}#dwRoot .dw-card small{display:block;color:#475569;margin-top:2px}' +
     '#dwRoot .dw-links{display:flex;gap:8px;margin-top:10px}#dwRoot .dw-links a{flex:1;text-align:center;padding:12px;border-radius:12px;background:#eef4fb;color:#0b4ea2;font-weight:600;text-decoration:none}' +
     '#dwRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#dwRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
@@ -260,23 +265,32 @@
     var select = $('driverJobSelect'), box = $('dwJobs');
     if (!select || !box) return;
     var options = Array.prototype.filter.call(select.options, function (o) { return o.value && o.value !== 'manual'; });
-    var sig = options.map(function (o) { return o.value; }).join('|') + '#' + select.value;
-    if (sig === pickSig) return;
-    pickSig = sig;
     if (!options.length) { box.innerHTML = '<div class="dw-card"><b>ยังไม่มีงานที่มอบหมาย</b><small>งานจะขึ้นเมื่อ CS ยืนยันและออกใบ Cargo แล้ว ลองเปลี่ยนวันที่หรือรอสักครู่</small></div>'; return; }
     var rows = options.map(function (o) {
       var js = []; try { js = jobsFromSelection(o.value); } catch (e) {}
       var j = js[0] || {};
       var fin = js.length && js.every(function (x) { try { return mobileJobCompleted(x); } catch (e) { return false; } });
-      return { o: o, j: j, n: js.length, fin: fin };
-    }).sort(function (a, b) { return a.fin - b.fin; });
-    box.innerHTML = rows.map(function (r) {
+      // New = the driver has not started any House of this job yet (no route start, check-in or loading).
+      var fresh = !fin && js.length && js.every(function (x) { return !x.routeStartedAt && !x.checkInAt && !x.arrivedAtPickupAt && !x.loadedAt && !x.completedAt; });
+      return { o: o, j: j, n: js.length, fin: fin, fresh: fresh };
+    }).sort(function (a, b) { return a.fin - b.fin || b.fresh - a.fresh; });
+    // Redraw only when the jobs, their state (new / started / finished), the selection or the toggle change.
+    var sig = rows.map(function (r) { return r.o.value + ':' + (r.fin ? 'f' : r.fresh ? 'n' : 'g'); }).join('|') + '#' + select.value + '#' + showDone;
+    if (sig === pickSig) return;
+    pickSig = sig;
+    var doneCount = rows.filter(function (r) { return r.fin; }).length;
+    // Finished jobs stay hidden unless asked for (or the one already selected).
+    var shown = rows.filter(function (r) { return !r.fin || showDone || r.o.value === select.value; });
+    box.innerHTML = (shown.length ? '' : '<div class="dw-card"><b>ไม่มีงานค้าง</b><small>งานทั้งหมดเสร็จแล้ว</small></div>') + shown.map(function (r) {
       var title = r.n > 1 ? 'รับที่เดียวกัน ' + r.n + ' House' : esc(r.j.houseNumber || r.o.textContent);
-      return '<button type="button" class="dw-card' + (r.o.value === select.value ? ' sel' : '') + (r.fin ? ' fin' : '') + '" data-dw-job="' + esc(r.o.value) + '">' +
-        '<b>' + title + '</b><small>' + esc(r.j.customerName || '') + '</small>' +
+      var tag = r.fresh ? '<span class="dw-tag new">งานใหม่</span>' : !r.fin ? '<span class="dw-tag go">กำลังทำ</span>' : '';
+      return '<button type="button" class="dw-card' + (r.o.value === select.value ? ' sel' : '') + (r.fin ? ' fin' : '') + (r.fresh ? ' new' : '') + '" data-dw-job="' + esc(r.o.value) + '">' +
+        '<b>' + title + '</b>' + tag + '<small>' + esc(r.j.customerName || '') + '</small>' +
         '<small>' + esc(r.j.pickupLocation || r.j.pickupAddress || '') + (r.j.flightNo ? ' · เที่ยวบิน ' + esc(r.j.flightNo) : '') + '</small>' +
         (r.fin ? '<small>เสร็จแล้ว</small>' : '') + '</button>';
-    }).join('');
+    }).join('') + (doneCount ? '<button type="button" class="dw-done-toggle" id="dwDoneToggle">' + (showDone ? 'ซ่อนงานที่เสร็จแล้ว' : 'แสดงงานที่เสร็จแล้ว (' + doneCount + ')') + '</button>' : '');
+    var toggle = $('dwDoneToggle');
+    if (toggle) toggle.addEventListener('click', function () { showDone = !showDone; pickSig = ''; renderJobs(); });
     box.querySelectorAll('[data-dw-job]').forEach(function (b) {
       b.addEventListener('click', function () {
         select.value = b.getAttribute('data-dw-job');
