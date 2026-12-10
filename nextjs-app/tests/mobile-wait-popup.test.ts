@@ -6,14 +6,14 @@ import test from 'node:test';
 const legacy = (name: string) => readFileSync(new URL('../public/legacy/' + name, import.meta.url), 'utf8');
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-function harness(popup: boolean) {
+function harness(popup: boolean, asking: () => boolean = () => false) {
     const listeners: Record<string, ((event: unknown) => void)[]> = {};
     const made: Record<string, unknown>[] = [];
     const makeEl = (tag: string) => {
         const classes = new Set<string>();
         const el: Record<string, unknown> = {
             tagName: tag, dataset: {}, isConnected: true, children: [] as unknown[], hidden: false, className: '',
-            classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), contains: (c: string) => classes.has(c) },
+            classList: { add: (c: string) => classes.add(c), remove: (c: string) => classes.delete(c), contains: (c: string) => classes.has(c), toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) },
             setAttribute() {}, removeAttribute() {}, addEventListener() {},
             appendChild(child: unknown) { (el.children as unknown[]).push(child); },
             querySelector() { return null; }, querySelectorAll() { return []; }, remove() {}, closest() { return tag === 'BUTTON' ? el : null; }
@@ -25,6 +25,7 @@ function harness(popup: boolean) {
         body: makeEl('BODY'), head: makeEl('HEAD'),
         documentElement: { getAttribute: (n: string) => (popup && n === 'data-busy-popup' ? '1' : null) },
         getElementById: () => null,
+        querySelector: () => (asking() ? {} : null),
         createElement: (tag: string) => makeEl(tag.toUpperCase()),
         addEventListener: (type: string, fn: (event: unknown) => void) => { (listeners[type] ||= []).push(fn); }
     };
@@ -93,4 +94,23 @@ test('phone actions (runAction, wizard attach) run as one tracked wait', () => {
     assert.match(legacy('mobile.js'), /const work = async \(\) => \{ await task\(\); await refresh\(\); \};\s*await \(window\.ScdBusy\?\.run \? window\.ScdBusy\.run\(work\) : work\(\)\);/);
     assert.match(legacy('wh-receive-wizard.js'), /\(window\.ScdBusy && window\.ScdBusy\.run \? window\.ScdBusy\.run\(work\) : work\(\)\)/);
     assert.match(legacy('busy-indicator.js'), /now - loadedAt > PAGE_LOAD_MS && tracked <= 0\) return function \(\) \{\};/);
+});
+
+test('phone: the pop-up steps aside while the action asks the person to confirm, then comes back', async () => {
+    let asking = false;
+    const h = harness(true, () => asking);
+    h.press();
+    const request = (h.window.fetch as (u: string, i: unknown) => Promise<unknown>)('/api/x', { method: 'POST' });
+    await sleep(750);
+    assert.ok(h.root()?.classList.contains('scd-busy-pop-on'));
+    asking = true; // the "ยืนยัน?" sheet opens
+    await sleep(350);
+    assert.ok(!h.root()?.classList.contains('scd-busy-pop-on'), 'the confirm sheet is not covered');
+    assert.ok(h.root()?.classList.contains('scd-busy-asking'), 'the small note is hidden too');
+    asking = false; // answered, the action goes on
+    await sleep(350);
+    assert.ok(h.root()?.classList.contains('scd-busy-pop-on'));
+    h.pending.shift()!();
+    await request;
+    assert.ok(!h.root()?.classList.contains('scd-busy-pop-on'));
 });

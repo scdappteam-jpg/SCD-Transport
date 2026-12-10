@@ -38,7 +38,7 @@
         ".scd-busy{pointer-events:none!important;cursor:progress!important;opacity:.75}" +
         ".scd-busy>.scd-busy-spin{margin-left:.45em}" +
         ".scd-busy-pop{position:fixed;inset:0;z-index:2147483645;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.45)}" +
-        ".scd-busy-pop-on .scd-busy-pop{display:flex}.scd-busy-pop-on .scd-busy-note{display:none}" +
+        ".scd-busy-pop-on .scd-busy-pop{display:flex}.scd-busy-pop-on .scd-busy-note,.scd-busy-asking .scd-busy-note{display:none}" +
         ".scd-busy-pop-card{width:min(320px,100%);box-sizing:border-box;background:#fff;color:#0f172a;border-radius:16px;padding:22px 20px;text-align:center;box-shadow:0 20px 50px rgba(15,23,42,.3);font-family:inherit}" +
         ".scd-busy-pop-card .scd-busy-spin{width:40px;height:40px;border-width:4px;color:#2563eb;margin:0 auto 12px;display:block}" +
         ".scd-busy-pop-title{margin:0 0 4px;font-size:18px;font-weight:700;line-height:1.5}" +
@@ -84,17 +84,30 @@
         var other = document.getElementById && document.getElementById("scdWaitPopup");
         return Boolean(other && !other.hidden);
     }
-    var dismissed = false;
+    // An action that stops to ask the person (the "ยืนยัน?" sheet) is not a wait: the pop-up steps aside
+    // so the question can be answered, and comes back if the action still has work to do after it.
+    function askingUser() {
+        return Boolean(document.querySelector && document.querySelector("#confirmSheet:not([hidden]),[data-asks-user]:not([hidden])"));
+    }
+    var dismissed = false, popupOn = false, asked = false;
     function showPopup() {
         popupTimer = null;
         if (active <= 0 || dismissed || otherWaitOpen() || !ensureRoot()) return;
+        popupOn = true;
         popupShownAt = Date.now();
-        root.classList.add("scd-busy-pop-on");
+        asked = false;
         refreshPopup();
         clearInterval(popupTick);
-        popupTick = setInterval(refreshPopup, 1000);
+        popupTick = setInterval(refreshPopup, 250);
     }
     function refreshPopup() {
+        if (!root) return;
+        var asking = askingUser();
+        if (asking) asked = true;
+        else if (asked) { asked = false; popupShownAt = Date.now(); } // count the wait again from the answer
+        if (root.classList.contains("scd-busy-pop-on") === asking) root.classList.toggle("scd-busy-pop-on", !asking);
+        // The small note at the bottom would sit on the sheet's buttons.
+        if (root.classList.contains("scd-busy-asking") !== asking) root.classList.toggle("scd-busy-asking", asking);
         var waited = Date.now() - popupShownAt;
         popupText(".scd-busy-pop-title", writes > 0 ? "กำลังบันทึก…" : "กำลังโหลด…");
         popupText(".scd-busy-pop-slow", waited >= SLOW_MS ? "รอมาแล้ว " + Math.round(waited / 1000) + " วินาที ระบบยังทำงานอยู่ อินเทอร์เน็ตอาจช้า" : "");
@@ -107,12 +120,13 @@
         if (popupTick) clearInterval(popupTick);
         popupTick = null;
         if (byUser) dismissed = true;
-        if (root) root.classList.remove("scd-busy-pop-on");
+        popupOn = false;
+        if (root) { root.classList.remove("scd-busy-pop-on"); root.classList.remove("scd-busy-asking"); }
     }
 
     function update() {
         if (active > 0) {
-            if (popupMode() && !popupTimer && !dismissed && !(root && root.classList.contains("scd-busy-pop-on"))) popupTimer = setTimeout(showPopup, POPUP_AFTER_MS);
+            if (popupMode() && !popupTimer && !dismissed && !popupOn) popupTimer = setTimeout(showPopup, POPUP_AFTER_MS);
             if (showTimer || (root && root.classList.contains("scd-busy-on"))) return;
             showTimer = setTimeout(function () {
                 showTimer = null;
