@@ -250,12 +250,6 @@
           <label><input class="pickup-check" type="checkbox" value="route-log"> 9. บันทึกสถานที่เริ่ม-สิ้นสุด / Route time log</label>
           <label><input class="pickup-check" type="checkbox" value="destination"> 10. ปลายทางแต่ละ House / Destination routing</label>
         </section>
-        <label>สี Sticker (เฉพาะงาน WD/พิเศษ) / Sticker Color</label>
-        <input id="driverStickerColor" autocomplete="off" placeholder="เช่น เหลือง / Yellow">
-        <div id="stickerNotice" class="flow-notice soft-note">
-          <strong>Sticker rule</strong>
-          <span>งานพิเศษ/MD หรือ WD ต้องแปะ Sticker สีเพื่อแยกประเภทสินค้าก่อนโหลดขึ้นรถ</span>
-        </div>
         <div class="route-note">
           <strong>ปลายทางเลือกตามเลข House</strong>
           <span>เลือก WH3/TG/TGINT/BFS ในแต่ละแถว House ด้านบน ไม่ใช้ปลายทางรวมทั้งงาน</span>
@@ -396,15 +390,12 @@
           <h3 data-no-i18n>3. WD / สินค้าพิเศษ Checklist</h3>
           <p class="step-note" style="color:#d97706;font-weight:600">⚠ กรอก Scan สินค้า WD/พิเศษ — ต้องตรวจครบก่อนรับเข้าคลัง</p>
           <label><input class="inbound-wd-check" type="checkbox" value="house_tag"> House Tag ตรงกับเอกสาร / House Tag matched</label>
-          <label><input class="inbound-wd-check" type="checkbox" value="sticker"> Sticker สีตรงตามประเภทสินค้า / Sticker color matched</label>
           <label><input class="inbound-wd-check" type="checkbox" value="piece_count"> จำนวนสินค้าตรง / Piece count verified</label>
           <label><input class="inbound-wd-check" type="checkbox" value="packing_type"> ประเภท Packing ถูกต้อง / Packing type OK</label>
           <label><input class="inbound-wd-check" type="checkbox" value="condition"> สภาพสินค้าสมบูรณ์ / Cargo condition OK</label>
           <label><input class="inbound-wd-check" type="checkbox" value="docs"> เอกสารประกอบครบ / Accompanying documents OK</label>
           <label><input class="inbound-wd-check" type="checkbox" value="corner"> ตรวจครบทุกมุม / All corners checked</label>
           <label><input class="inbound-wd-check" type="checkbox" value="seal"> Seal/กล่องสมบูรณ์ / Seal and carton OK</label>
-          <label>Sticker Color</label>
-          <input id="inboundStickerColor" autocomplete="off" placeholder="เช่น แดง / เขียว / เหลือง">
         </section>
 
         <section class="inbound-step operation-section" data-operation-section="inbound-putaway">
@@ -688,8 +679,6 @@
               <button type="button" class="mq-choice-btn" data-mode="Pair" role="radio"><b>Pair</b><span>แท็กคู่ · ถ่าย 2 รูป</span></button>
             </div>
             <select id="mqMode" hidden><option value="Single">Single</option><option value="Pair">Pair</option></select>
-            <label for="mqColor">สีแท็ก (ถ้ามี)</label>
-            <input id="mqColor" autocomplete="off" placeholder="เช่น เหลือง">
             <button id="mqTypeNext" type="button" class="primary-command">ถัดไป: ถ่ายรูปบาร์โค้ด</button>
           </div>
           <div id="mqPhotoFields">
@@ -1008,9 +997,9 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1"></script>
-  <script src="driver-wizard.js?v=20261208-units"></script>
-  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1"></script>
+  <script src="driver-wizard.js?v=20261208-units&amp;postqa=1"></script>
+  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9&amp;postqa=1"></script>
   <script src="wh-receive-wizard.js?v=20261208b&amp;qcret=1"></script>
   <script src="outbound-wizard.js?v=20261209&amp;wh3approve=1&amp;qcwait=9&amp;pair=1"></script>
   </body>

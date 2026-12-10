@@ -1425,7 +1425,6 @@ function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     const missing = [];
     if (!state.pickupStartTime) missing.push("กดเช็คอินก่อนเริ่มงาน");
     if ($$(".pickup-check").length && checkedPickupItems().length < 10) missing.push("ติ๊กตรวจสินค้า 10 รายการให้ครบ");
-    if (isPickupSpecialOrWd() && !$("#driverStickerColor").value.trim()) missing.push("กรอกสี Sticker สำหรับงานพิเศษ/WD");
     if (!$("#driverPickupItems").value.trim()) missing.push("เพิ่ม House/Destination อย่างน้อย 1 งาน");
     if (requireLoaded && !state.cargoLoaded) missing.push("กดโหลดสินค้าขึ้นรถก่อนจบงาน");
     if (missing.length) throw new Error(missing.join(" / "));
@@ -1455,7 +1454,6 @@ function applyDriverJob(houseNumber) {
         if ($("#loadCargoBtn")) $("#loadCargoBtn").textContent = "โหลดสินค้าขึ้นรถ / Load Cargo";
         $("#driverHouse").value = "";
         $("#driverPickupCase").value = "GeneralManual";
-        $("#driverStickerColor").value = "";
         $("#driverCustomerName").readOnly = false;
         $("#driverStartPlace").readOnly = false;
         $("#driverVehiclePlate").readOnly = false;
@@ -1475,7 +1473,6 @@ function applyDriverJob(houseNumber) {
     $("#driverStartPlace").value = job.pickupLocation || job.startPlace || "";
     $("#driverPieceCount").value = job.pieceCount || "";
     $("#driverPackageType").value = job.packageType || "Carton";
-    $("#driverStickerColor").value = job.stickerColor || "";
     $("#driverEndPlace").value = "";
     const locked = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     $("#driverCustomerName").readOnly = locked;
@@ -1720,7 +1717,7 @@ function cargoSheetHtmlLegacy(data) {
         destination: data.destination,
         carton: data.pieceCount
     } ];
-    return `\n    <div class="cargo-sheet">\n      <header class="cargo-sheet-head">\n        <div>\n          <strong>Expeditors (Thailand) Ltd.</strong>\n          <small>Warehouse Office / Air Export Department</small>\n        </div>\n        <h3>CARGO PICKUP FORM</h3>\n      </header>\n      <div class="cargo-grid">\n        <div><span>Pickup Date</span><b>${data.pickupDate || "-"}</b></div>\n        <div><span>Pickup Time</span><b>${data.pickupTime || "Auto"}</b></div>\n        <div><span>Shipper</span><b>${data.customer || "-"}</b></div>\n        <div><span>Place Loading</span><b>${data.pickupLocation || "-"}</b></div>\n        <div><span>Driver's Name</span><b>${data.driverName || "-"}</b></div>\n        <div><span>Truck License</span><b>${data.vehiclePlate || "-"}</b></div>\n        <div><span>Package Type</span><b>${data.packageType || "-"}</b></div>\n        <div><span>Sticker Color</span><b>${data.stickerColor || "-"}</b></div>\n      </div>\n      <table class="cargo-table">\n        <thead>\n          <tr>\n            <th>HAWB / House</th>\n            <th>Destination</th>\n            <th>Total Carton</th>\n            <th>Pickup Date</th>\n            <th>Route</th>\n          </tr>\n        </thead>\n        <tbody>\n          ${previewRows.map(row => `\n            <tr>\n              <td>${row.house || row.houseNumber || "-"}</td>\n              <td>${row.destination || data.destination || "-"}</td>\n              <td>${row.carton || data.pieceCount || "-"}</td>\n              <td>${row.pickupDate || data.pickupDate || "-"}</td>\n              <td>${row.destination || data.destination || "-"}</td>\n            </tr>\n          `).join("")}\n        </tbody>\n      </table>\n      <div class="cargo-checks">\n        <span>□ Carton</span>\n        <span>□ Bundle</span>\n        <span>□ Pallet</span>\n        <span>□ Shipping Document YES</span>\n        <span>□ Airport Checked By</span>\n      </div>\n      <div class="cargo-sign">\n        <div>Released Shipment & Seal by</div>\n        <div>Received by</div>\n        <div>Date / Time</div>\n      </div>\n    <footer>Preview generated from S.C.D.TRANSPORT Admin Form</footer>\n    </div>\n  `;
+    return `\n    <div class="cargo-sheet">\n      <header class="cargo-sheet-head">\n        <div>\n          <strong>Expeditors (Thailand) Ltd.</strong>\n          <small>Warehouse Office / Air Export Department</small>\n        </div>\n        <h3>CARGO PICKUP FORM</h3>\n      </header>\n      <div class="cargo-grid">\n        <div><span>Pickup Date</span><b>${data.pickupDate || "-"}</b></div>\n        <div><span>Pickup Time</span><b>${data.pickupTime || "Auto"}</b></div>\n        <div><span>Shipper</span><b>${data.customer || "-"}</b></div>\n        <div><span>Place Loading</span><b>${data.pickupLocation || "-"}</b></div>\n        <div><span>Driver's Name</span><b>${data.driverName || "-"}</b></div>\n        <div><span>Truck License</span><b>${data.vehiclePlate || "-"}</b></div>\n        <div><span>Package Type</span><b>${data.packageType || "-"}</b></div>\n      </div>\n      <table class="cargo-table">\n        <thead>\n          <tr>\n            <th>HAWB / House</th>\n            <th>Destination</th>\n            <th>Total Carton</th>\n            <th>Pickup Date</th>\n            <th>Route</th>\n          </tr>\n        </thead>\n        <tbody>\n          ${previewRows.map(row => `\n            <tr>\n              <td>${row.house || row.houseNumber || "-"}</td>\n              <td>${row.destination || data.destination || "-"}</td>\n              <td>${row.carton || data.pieceCount || "-"}</td>\n              <td>${row.pickupDate || data.pickupDate || "-"}</td>\n              <td>${row.destination || data.destination || "-"}</td>\n            </tr>\n          `).join("")}\n        </tbody>\n      </table>\n      <div class="cargo-checks">\n        <span>□ Carton</span>\n        <span>□ Bundle</span>\n        <span>□ Pallet</span>\n        <span>□ Shipping Document YES</span>\n        <span>□ Airport Checked By</span>\n      </div>\n      <div class="cargo-sign">\n        <div>Released Shipment & Seal by</div>\n        <div>Received by</div>\n        <div>Date / Time</div>\n      </div>\n    <footer>Preview generated from S.C.D.TRANSPORT Admin Form</footer>\n    </div>\n  `;
 }
 
 function cargoSheetHtml(data) {
@@ -1875,7 +1872,6 @@ function adminCargoData() {
         invoiceNo: firstRow.invoiceNo || firstRow.invoice || "",
         contact: firstRow.contact || "",
         tel: firstRow.tel || "",
-        stickerColor: $("#adminStickerColor").value
     };
 }
 
@@ -2012,7 +2008,6 @@ function jobCargoData(job) {
         dest: job.destAirport || job.destinationCity || "",
         route: job.routeType || job.destination || "WH3",
         destination: job.routeType || job.destination || "WH3",
-        stickerColor: job.stickerColor
     };
 }
 
@@ -2223,7 +2218,6 @@ function fillAdminFormFromJob(job) {
     setAdminPickupRows(parsePickupLines($("#adminPickupItems").value));
     $("#adminPackageType").value = job.packageType || "Carton";
     $("#adminDestination").value = job.destination || job.routeType || "WH3";
-    $("#adminStickerColor").value = job.stickerColor || "";
     $("#adminFlightNo").value = job.flightNo || "";
     if ($("#adminMawb")) $("#adminMawb").value = job.mawbNumber || "";
     window.setTimeout(renderAdminAirlineRule, 0);
@@ -7263,7 +7257,6 @@ function cargoDataFromJobs(jobs, driver = null) {
         destAirport: first.destAirport || first.flightNo || "",
         route: first.routeType || first.destination || "WH3",
         destination: first.routeType || first.destination || "WH3",
-        stickerColor: first.stickerColor || ""
     };
 }
 
@@ -7498,7 +7491,6 @@ function adminPayloadFromCurrentForm() {
             pickupPhone: rows[0]?.tel || "",
             packageType: $("#adminPackageType").value,
             destination: $("#adminDestination").value,
-            stickerColor: $("#adminStickerColor").value.trim(),
             flightNo: $("#adminFlightNo").value.trim(),
             mawbNumber: $("#adminMawb")?.value.trim() || "",
             flightTime: datetimeLocalToIso($("#adminFlightTime").value),
@@ -7899,7 +7891,6 @@ function renderTimelineLegacyUnused() {
     $("#piecesInfo").textContent = job.pieceCount || "-";
     $("#pickupItemsInfo").textContent = Array.isArray(job.pickupItems) && job.pickupItems.length ? `${job.pickupItems.length} rows` : "-";
     $("#packageInfo").textContent = job.packageType || "-";
-    $("#stickerInfo").textContent = job.stickerColor || "-";
     const steps = [ [ "Pickup", "รับสินค้าจากลูกค้า / Cargo picked up", PICKUP_DONE_STATUSES.includes(job.status) ], [ "Load Cargo", localizeText("ตรวจ 10 รายการ แปะ Sticker ถ้าจำเป็น / Check 10 items & attach sticker"), LOAD_DONE_STATUSES.includes(job.status) ], [ "Inbound Receive", "รับเข้าคลัง WH3 และจัดตำแหน่ง / Received at WH3", InboundReceipts.house(job).complete ], [ "Document Check", "ตรวจเอกสาร Permit/Cargo Transfer/Lithium", Boolean(job.documentValidated || job.inboundDocStatus || job.eiApproved) ], [ "X-Ray", "ตรวจ X-Ray ก่อนเข้าถาดโหลด / Terminal security scan", job.xrayStatus === "Passed" ], [ "Loading Detail", localizeText("รวม flight และอัปโหลด Loading Detail / Upload Loading Detail"), Boolean(job.loadingDetailUploaded) ], [ "Billing", "สร้างเอกสารวางบิล / Invoice generated", job.status === "Billed" ] ];
     $("#timelineList").innerHTML = steps.map((step, index) => `\n    <div class="timeline-item ${step[2] ? "done" : index === 0 ? "active" : ""}">\n      <span>${step[2] ? "✓" : index + 1}</span>\n      <div>\n        <strong>${step[0]}</strong>\n        <p>${step[1]}</p>\n        <small>${step[2] ? "Completed" : "Pending"}</small>\n      </div>\n    </div>\n  `).join("");
     const lpRows = state.loadPlan?.rows || [];
@@ -10375,9 +10366,10 @@ function refreshAotSection(job) {
     };
     if (job) {
         if (!state.fleetPlates && typeof loadWizardFleetPlates === "function") loadWizardFleetPlates();
-        fill("aotVehiclePlate", job.vehiclePlate);
-        fill("aotDriverName", job.driverName);
-        fill("aotVehicleType", job.vehicleType || vehicleTypeForPlate(job.vehiclePlate));
+        fill("aotVehiclePlate", job.aotVehiclePlate || job.vehiclePlate);
+        fill("aotDriverName", job.aotDriverName || job.driverName);
+        fill("aotVehicleModel", job.aotVehicleModel || job.vehicleModel);
+        fill("aotVehicleType", job.aotVehicleType || job.vehicleType || vehicleTypeForPlate(job.aotVehiclePlate || job.vehiclePlate));
         fill("aotQueueNo", job.aotQueueNo);
         const terminal = $("#terminalDestination");
         const dest = job.terminalDestination || job.destination;
@@ -10955,7 +10947,6 @@ function renderTimeline() {
         $("#piecesInfo").textContent = "-";
         $("#pickupItemsInfo").textContent = "-";
         $("#packageInfo").textContent = "-";
-        $("#stickerInfo").textContent = "-";
         $("#checklistInfo").textContent = "-";
         $("#nextModuleInfo").textContent = "-";
         $("#timelineList").innerHTML = `<div class="empty-state">ยังไม่มีงานให้แสดง / No job available yet</div>`;
@@ -10978,7 +10969,6 @@ function renderTimeline() {
     $("#piecesInfo").textContent = job.pieceCount || "-";
     $("#pickupItemsInfo").textContent = Array.isArray(job.pickupItems) && job.pickupItems.length ? `${job.pickupItems.length} rows` : "-";
     $("#packageInfo").textContent = job.packageType || "-";
-    $("#stickerInfo").textContent = job.stickerColor || "-";
     $("#checklistInfo").textContent = Array.isArray(job.pickupChecklist) ? `${job.pickupChecklist.length}/10` : "-";
     const isDirectExport = false;
     $("#nextModuleInfo").textContent = "WH3 required before Terminal";
@@ -12102,7 +12092,7 @@ function bindEvents() {
         $("#" + id)?.addEventListener("input", renderAdminAirlineRule);
         $("#" + id)?.addEventListener("change", renderAdminAirlineRule);
     }
-    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminMawb", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination", "adminStickerColor" ].forEach(id => {
+    [ "adminPickupDate", "adminCustomer", "adminPickupLocation", "adminDriverName", "adminVehiclePlate", "adminVehicleType", "adminFlightNo", "adminMawb", "adminFlightTime", "adminPieceCount", "adminPickupItems", "adminPackageType", "adminDestination" ].forEach(id => {
         $(`#${id}`).addEventListener("input", () => {
             if (id === "adminPickupDate") applyAdminPickupDateToRows();
             updateAdminBatchSummary();
@@ -12255,7 +12245,6 @@ function bindEvents() {
             houseNumbers: pickupHouseNumbers(),
             userId: "u_driver_01",
             pickupCase: $("#driverPickupCase").value,
-            stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),
             pickupItems: syncPickupItemsText(),
             packageType: $("#driverPackageType").value,
@@ -12283,7 +12272,6 @@ function bindEvents() {
             productImages: productImages,
             cargoImages: cargoImages,
             pickupCase: $("#driverPickupCase").value,
-            stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),
             pieceCount: $("#driverPieceCount").value,
             pickupItems: syncPickupItemsText(),
@@ -12370,7 +12358,9 @@ function bindEvents() {
         toast("ปิดงานรับเข้าแล้ว / Inbound closed");
     }));
     $("#locateGoodsBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
-        const scannedHouse = normalizeHouseBarcode($("#outboundFoundScan").value || $("#terminalHouse").value);
+        // The label on the goods must be scanned: never fall back to the House typed above.
+        const scannedHouse = normalizeHouseBarcode($("#outboundFoundScan").value);
+        if (!scannedHouse) throw new Error("กรุณาสแกนป้าย House ที่ตัวสินค้า");
         await api("/api/outbound/confirm-location", {
             houseNumber: normalizeHouseBarcode($("#terminalHouse").value),
             scannedHouse: scannedHouse,
@@ -12389,7 +12379,7 @@ function bindEvents() {
         $("#transferTime").value = saved?.time || job?.cargoTransferTime || "";
         $("#transferFrom").value = saved?.from || job?.cargoTransferFrom || "WH3";
         $("#transferReleaseBy").value = saved?.releaseBy || job?.cargoTransferReleaseBy || "";
-        $("#transferVehicleType").value = saved?.vehicleType || job?.aotVehicleType || "";
+        $("#transferVehicleType").value = saved?.vehicleType || job?.aotVehicleType || job?.vehicleType || "";
         renderTransferPreview();
     });
     $("#outboundPrepFlightFilter").addEventListener("change", renderOutboundPreparationQueue);

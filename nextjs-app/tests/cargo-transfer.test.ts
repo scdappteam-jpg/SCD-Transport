@@ -129,3 +129,43 @@ test('CTF footer rejects impossible calendar dates and completion before an exis
  f.db.jobs.forEach(j=>{j.unloadingStartedAt='2026-10-19T08:00:00Z';});
  await rejectsWithoutMutation(f,{action:'record',houses:request().houses,expectedUpdatedAt:'',details:{unloadFinishedAt:'2026-10-19T14:00:00+07:00'}},422);
 });
+
+test('Cargo Transfer takes driver, plate and vehicle type from the AOT booking when left blank', () => {
+    const db = { jobs: jobs(), attachments: [] as unknown[] };
+    Object.assign(db.jobs[0], { aotDriverName: 'aot-driver', aotVehiclePlate: 'aot-plate', vehiclePlate: 'job-plate', vehicleType: '4W' });
+    const payload = { ...request(), driverName: '', vehiclePlate: '', vehicleType: '' };
+    cargoTransfer.prepare(db, payload, (d: typeof db, h: string) => d.jobs.find(j => j.houseNumber === h));
+    assert.equal(payload.driverName, 'aot-driver');
+    assert.equal(payload.vehiclePlate, 'aot-plate');
+    assert.equal(payload.vehicleType, '4W');
+    const typed = { ...request(), driverName: 'typed-driver' };
+    cargoTransfer.prepare({ jobs: jobs(), attachments: [] }, typed, (d: { jobs: Job[] }, h: string) => d.jobs.find(j => j.houseNumber === h));
+    assert.equal(typed.driverName, 'typed-driver', 'a typed value wins');
+});
+
+test('Lithium document is not asked again on the Cargo Transfer when the House already has it', () => {
+    const find = (d: { jobs: Job[] }, h: string) => d.jobs.find(j => j.houseNumber === h);
+    const db = { jobs: jobs(), attachments: [] as unknown[] };
+    Object.assign(db.jobs[0], { requiresLithiumDocs: true });
+    assert.throws(() => cargoTransfer.prepare(db, { ...request(), lithiumFiles: [] }, find), /Lithium/);
+    Object.assign(db.jobs[0], { lithiumDocumentFileIds: ['file-1'] });
+    assert.doesNotThrow(() => cargoTransfer.prepare(db, { ...request(), lithiumFiles: [] }, find));
+});
+
+test('locate needs the label scan, Terminal reuses WH3 ticks, timers start themselves, review is timed', () => {
+    const mobile = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
+    assert.ok(!/outboundFoundScan"\)\.value \|\|/.test(front), 'web never falls back to the typed House');
+    assert.ok(!/outboundFoundScan"\)\.value \|\|/.test(mobile), 'phone never falls back to the typed House');
+    assert.match(mobile, /function prefillTerminalDocChecks\(job\)/);
+    assert.match(mobile, /if \(lithiumDocStillNeeded\(job\) && !\$\("#lithiumDoc"\)\.files\.length\)/);
+    for (const key of ['outbound_locate', 'outbound_picking', 'outbound_delivery', 'outbound_terminal']) assert.ok(api.includes(`autoStartStep(job, "${key}"`), key);
+    assert.equal((api.match(/job\.billingReviewedAt = job\.updatedAt;/g) || []).length, 2);
+    assert.ok(api.includes('!lithiumControl.hasDocument(db, job)'));
+});
+
+test('sticker colour is gone from every phone and web form', () => {
+    for (const file of ['mobile.html', 'index.html', 'mobile.js', 'app.js', 'driver-wizard.js', 'mobile-quality.js', 'warehouse-inbound-page.js']) {
+        const text = readFileSync(new URL(`../public/legacy/${file}`, import.meta.url), 'utf8');
+        assert.ok(!/StickerColor|stickerNotice|mqColor|wiColor|stickerInfo/.test(text), file);
+    }
+});

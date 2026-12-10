@@ -15,6 +15,8 @@ function received(job) {
 function load(job, payload) {
     received(job);
     if (!job.aotApprovedAt) fail('ต้องอนุมัติคิว AOT ก่อนโหลดสินค้า');
+    // Leaving WH3 needs the Cargo Transfer issued, the same rule as Operations Control (wh3-depart).
+    if (!payload.phase && !payload.arrived && !job.goodsLoadedAt && !job.cargoTransferIssuedAt) fail('ต้องออกใบ Cargo Transfer ก่อนยืนยันโหลดออกจาก WH3');
     if (payload.arrived && !job.goodsLoadedAt) fail('ต้องยืนยันโหลดออกจาก WH3 ก่อนยืนยันถึง Terminal');
 }
 

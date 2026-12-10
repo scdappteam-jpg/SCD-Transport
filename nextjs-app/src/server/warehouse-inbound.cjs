@@ -4,7 +4,8 @@ const receipts=require('./inbound-receipts.cjs');
 const evidence=(file,label)=>require('./operations-control.cjs').evidence(file,label);
 const fail=(message,statusCode=409)=>{throw Object.assign(new Error(message),{statusCode});};
 const dockVehicleGroup=require('./dock-vehicle-group.cjs');
-const wdKeys=['house_tag','sticker','piece_count','packing_type','condition','docs','corner','seal'];
+// Sticker colour is no longer recorded, so it is not a checklist item.
+const wdKeys=['house_tag','piece_count','packing_type','condition','docs','corner','seal'];
 const whRoles=['Admin','WH3_TeamLeader','WH_Staff'];
 const roles=(actor,list)=>{if(!actor||!list.includes(actor.role))fail('ไม่มีสิทธิ์ดำเนินการรับเข้า',403);};
 const recorded=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
@@ -19,7 +20,7 @@ function assertNotHeld(job){if(job.inboundHold?.state==='Open'||job.inboundHold?
 function assertChecklist(job,p){
     if(/wd|western digital/i.test(job.customerName||'')){
         const set=new Set(p.wdChecklist||job.wdChecklist||[]);
-        if(wdKeys.some(key=>!set.has(key))||!String(p.stickerColor||job.inboundStickerColor||'').trim())fail('สินค้า WD ต้องตรวจ Checklist ครบทั้ง 8 ข้อและระบุสีแท็ก',422);
+        if(wdKeys.some(key=>!set.has(key)))fail('สินค้า WD ต้องตรวจ Checklist ครบทุกข้อ',422);
     }
 }
 function locations(db){return [...(db.locations||[]),...(db.warehouseMap?.locations||[]),...(db.warehouseMaps||[]).flatMap(m=>(m.zones||[]).flatMap(z=>z.slots||[]))];}
