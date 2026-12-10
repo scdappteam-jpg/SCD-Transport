@@ -2283,13 +2283,17 @@ function bindEvents() {
     }));
     $("#docCheckBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const documentFiles = await filesToCompressedBase64($("#inboundDocFiles"));
+        // The driver brings the Cargo Pickup Form: attach it here, at the start, instead of at closing.
+        const pickupFormFiles = $("#inboundPickupFormFiles") ? await filesToCompressedBase64($("#inboundPickupFormFiles")) : [];
         await api("/api/inbound/document-check", {
             houseNumber: normalizeHouseBarcode($("#scanHouse").value),
             userId: state.currentUserId,
             documentStatus: $("#inboundDocStatus").value,
             note: $("#inboundDocNote").value.trim(),
-            documentFiles: documentFiles
+            documentFiles: documentFiles,
+            pickupFormFiles: pickupFormFiles
         });
+        if ($("#inboundPickupFormFiles")) $("#inboundPickupFormFiles").value = "";
         toast($("#inboundDocStatus").value === "Missing" ? "พักงานรอ EI Confirm / Pending EI" : "ตรวจเอกสารแล้ว / Document checked");
     }));
     $("#openInboundBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {

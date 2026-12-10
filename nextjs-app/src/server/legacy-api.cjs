@@ -7054,6 +7054,13 @@ async function handleApi(req, res, pathname) {
             fileType: "InboundDocument",
             files: payload.documentFiles
         });
+        // Cargo Pickup Form brought by the driver: kept as the closing evidence, so closing does not ask again.
+        if (Array.isArray(payload.pickupFormFiles) && payload.pickupFormFiles.length) {
+            const saved = saveBase64Files(db, { houseNumber: job.houseNumber, fileType: "InboundEvidence", files: payload.pickupFormFiles });
+            job.inboundPickupFormAt = nowIso();
+            job.inboundPickupFormBy = actor.id;
+            job.inboundPickupFormCount = (Number(job.inboundPickupFormCount) || 0) + (Array.isArray(saved) ? saved.length : payload.pickupFormFiles.length);
+        }
         job.inboundDocStatus = payload.documentStatus || "Found";
         job.inboundDocumentCheckedAt = nowIso();
         job.inboundDocumentCheckedBy = actor.id;
@@ -7315,15 +7322,16 @@ async function handleApi(req, res, pathname) {
             return sendJson(res, 409, { error: error.message, receipt: inboundReceipts.house(job) });
         }
         if(!/^[A-Za-z0-9-]{8,100}$/.test(String(payload.requestId||'')))return sendJson(res,422,{error:'ต้องมีรหัสคำขอปิดรับเพื่อป้องกันการบันทึกซ้ำ'});
-        if (!Array.isArray(payload.evidenceFiles) || !payload.evidenceFiles.length) {
+        const closeFiles = Array.isArray(payload.evidenceFiles) ? payload.evidenceFiles : [];
+        if (!closeFiles.length && !job.inboundPickupFormAt) {
             return sendJson(res, 422, {
                 error: "ต้องแนบใบ Cargo Pickup Form หรือหลักฐานการยืนยันจาก EI"
             });
         }
-        saveBase64Files(db, {
+        if (closeFiles.length) saveBase64Files(db, {
             houseNumber: job.houseNumber,
             fileType: "InboundEvidence",
-            files: payload.evidenceFiles
+            files: closeFiles
         });
         job.status = job.trackType === "Pair" ? "ReadyForTerminal" : "Stored";
         job.inboundClosedAt = nowIso();
