@@ -29,7 +29,7 @@ const isMatched = job => job?.physicalDocMatch?.matched === true;
 
 // Plain Thai for the billing review blockers, so a refused review says what to do (not "connection failed").
 const BLOCKER_TEXT = {
-    physical_documents_not_matched: "ยังไม่ Match เอกสารจริง (กด Match ที่หน้า งานปฏิบัติการ → วางบิล)",
+    physical_documents_not_matched: "ยังไม่ Match เอกสารจริง (กดปุ่ม 1. Match เอกสารจริง ในแท็บ วางบิล)",
     missing_weight_record: "ยังไม่มีบันทึกน้ำหนัก",
     missing_cargo_transfer: "ยังไม่ออก Cargo Transfer",
     missing_loading_detail: "ยังไม่มี Loading Detail",

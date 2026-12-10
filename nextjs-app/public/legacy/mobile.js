@@ -62,6 +62,19 @@ function jobStatusTh(status) {
     return JOB_STATUS_TH[status] || status || "-";
 }
 
+// The job status stays "opened for receiving" through tag, QA and put-away (those steps do not change it),
+// so a list label built from status alone lags behind the warehouse. Show the furthest WH3 step done.
+function jobProgressTh(job) {
+    if (!job) return "-";
+    const inWh3 = job.arrivedWh3At && !job.inboundClosedAt && !job.outboundPickedAt && !["Cancelled", "Billed", "InvoiceSent"].includes(job.status);
+    if (inWh3) {
+        if (job.warehouseLocation || job.locationId) return "เก็บเข้า Location แล้ว รอปิดรับเข้า";
+        if (job.qaVerified === true) return "QA ผ่านแล้ว รอเก็บเข้า Location";
+        if (job.tagInspection) return "ติดแท็กแล้ว รอ QA";
+    }
+    return jobStatusTh(job.status);
+}
+
 function localizeText(text) {
     if (!text || !text.includes(" / ")) return text;
     const splitAt = text.indexOf(" / ");
@@ -618,7 +631,7 @@ function allowedMobileTabs(role) {
 
 function mobileCompactJobRow(job) {
     const e = escapeHtmlMobile;
-    const meta = [ job.customerName, job.flightNo, job.destAirport || job.destination, jobStatusTh(job.status) ].filter(Boolean).map(e).join(" · ");
+    const meta = [ job.customerName, job.flightNo, job.destAirport || job.destination, jobProgressTh(job) ].filter(Boolean).map(e).join(" · ");
     return `<article class="job job-compact"><div><strong>${e(job.houseNumber)}</strong><br><small>${meta}</small></div></article>`;
 }
 

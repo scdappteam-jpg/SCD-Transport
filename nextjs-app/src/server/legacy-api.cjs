@@ -8118,7 +8118,7 @@ async function handleApi(req, res, pathname) {
             billingPeriod: payload.billingPeriod || "FullMonth",
             billingPlan: payload.billingPlan || "General",
             tripCount: workflowIntegrity.tripCount(jobs, payload),
-            amount: payload.amount != null && String(payload.amount).trim() !== "" ? Number(payload.amount) : Math.round(jobs.reduce((sum, job) => sum + Number(job.amount || 0), 0) * 100) / 100,
+            amount: payload.amount != null && String(payload.amount).trim() !== "" ? Number(payload.amount) : require("../../public/legacy/transport-round-core.js").batchAmount(jobs.flatMap(require("./split-legs.cjs").billingTrips)),
             draftedAt: nowIso(),
             dueDate: new Date(Date.now() + Number(customer?.creditTerm || 0) * 864e5).toISOString(),
             status: "Draft"
