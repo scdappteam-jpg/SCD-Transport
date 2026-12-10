@@ -251,7 +251,7 @@ function supervisorCheck(db, withoutSupervisor) {
 
 function readiness(db) {
     const employees = (db.users || []).filter(user => !['Inactive', 'Resigned'].includes(user.status));
-    const locations = (db.hr.checkInLocations || []).filter(location => location.active !== false);
+    const locations = (db.hr.checkInLocations || []).filter(location => location.active !== false && location.testOnly !== true);
     const withoutSupervisor = employees.filter(user => !['Admin', 'Executive'].includes(user.role) && !(db.users || []).some(supervisor => supervisor.id !== user.id && supervisor.id === db.hr.employeeProfiles?.[user.id]?.supervisorId));
     const missingLocations = employees.filter(user => !(db.hr.employeeProfiles?.[user.id]?.assignedLocationIds || []).some(id => locations.some(location => location.id === id)));
     return { payrollMode: 'draft_only', checks: [

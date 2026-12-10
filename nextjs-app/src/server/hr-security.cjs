@@ -112,6 +112,13 @@ function preflight(db, path, payload, actor) {
     }
 }
 
+// A check-in site marked testOnly is for trying the app at a place where staff do not really work:
+// only accounts flagged isTestAccount can check in there, and it never counts as a real site.
+function realSite(location) { return Boolean(location) && location.active !== false && location.testOnly !== true; }
+function siteUsableBy(location, user) {
+    return Boolean(location) && location.active !== false && (location.testOnly !== true || user?.isTestAccount === true);
+}
+
 function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, options = {}) {
     const coordinate = (value, limit) => {
         if (!['number', 'string'].includes(typeof value) || String(value).trim() === '') fail('ต้องส่งพิกัด GPS ที่ใช้ได้', 400);
@@ -124,8 +131,9 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     const geofenceExempt = employee?.role === 'Driver';
     const assigned = db.hr?.employeeProfiles?.[employeeId]?.assignedLocationIds || [];
     const radians = value => value * Math.PI / 180;
-    const locations = (db.hr?.checkInLocations || []).filter(location => location.active !== false &&
-        (!assigned.length || assigned.includes(location.id))).flatMap(location => {
+    // A test account may use test-only sites even when it has assigned sites.
+    const locations = (db.hr?.checkInLocations || []).filter(location => siteUsableBy(location, employee) &&
+        (!assigned.length || assigned.includes(location.id) || location.testOnly === true)).flatMap(location => {
         const lat = Number(location.latitude), lon = Number(location.longitude);
         const radius = Number(location.radiusMeters ?? db.hr?.settings?.attendance?.defaultRadiusMeters ?? 200);
         if (location.latitude == null || location.longitude == null || !Number.isFinite(lat) || !Number.isFinite(lon) ||
@@ -154,4 +162,4 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
 }
 
-module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };
+module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, realSite, siteUsableBy, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };

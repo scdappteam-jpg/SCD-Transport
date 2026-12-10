@@ -32,7 +32,7 @@ function readiness(db) {
     const cfg = config(db);
     const zones = activeZones(db);
     const capacityZones = zones.filter(zone => Number(zone.maxPallets || zone.maxBoxes || zone.maxAreaSqm || zone.maxVolumeCbm) > 0);
-    const locations = (db.hr?.checkInLocations || []).filter(location => location.active !== false && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude)));
+    const locations = (db.hr?.checkInLocations || []).filter(location => location.active !== false && location.testOnly !== true && Number.isFinite(Number(location.latitude)) && Number.isFinite(Number(location.longitude)));
     const consents = db.pdpaConsents || [];
     const activeEmployees = (db.users || []).filter(user => user.status !== 'Inactive' && !['Admin', 'People_Viewer'].includes(user.role));
     const consentEmployees = new Set(consents.filter(item => item.status === 'Granted' && item.version === cfg.pdpa.consentVersion).map(item => item.employeeId));

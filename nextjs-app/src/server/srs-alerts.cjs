@@ -23,7 +23,7 @@ function distanceKm(a, b) {
 
 // WH3 point: the active check-in location named WH3 (or the first active one).
 function wh3Point(db) {
-    const points = (db.hr?.checkInLocations || []).filter(l => l.active !== false && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
+    const points = (db.hr?.checkInLocations || []).filter(l => l.active !== false && l.testOnly !== true && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
     const wh3 = points.find(l => /wh\s*3/i.test(`${l.id} ${l.name || ""}`)) || points[0];
     return wh3 ? { lat: Number(wh3.latitude), lon: Number(wh3.longitude), name: wh3.name || wh3.id } : null;
 }

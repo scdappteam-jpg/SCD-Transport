@@ -72,7 +72,7 @@ function preflight(db,path,p,actor,at=new Date().toISOString()) {
     if (path==='/api/attendance/checkin') {
         if (p.userId!==actor?.id) fail('ต้องเช็คอินด้วยยูสของตนเอง',403);
         if (p.simulation===true) return;
-        const active=(db.hr?.checkInLocations||[]).filter(l=>l.active!==false);
+        const active=(db.hr?.checkInLocations||[]).filter(l=>l.active!==false&&l.testOnly!==true);
         if (db.meetingSafety.geofencingEnabled && (!active.length || !db.hr?.settings?.attendance?.enforceAssignedLocations)) fail('ยังไม่ได้กำหนดพิกัดเช็คอิน กรุณาให้ Admin ตั้งค่าจาก Google Maps ก่อน',409);
         if (p.gpsLat===null||p.gpsLon===null||String(p.gpsLat??'').trim()===''||String(p.gpsLon??'').trim()===''||!Number.isFinite(Number(p.gpsLat))||!Number.isFinite(Number(p.gpsLon))||Math.abs(Number(p.gpsLat))>90||Math.abs(Number(p.gpsLon))>180) fail('ต้องส่งพิกัด GPS ที่ใช้ได้');
     }

@@ -36,7 +36,7 @@ async function handle({db,actor,path,method,payload:p={},query={},at,scanUrl,sav
         if(method!=='POST')fail('Method not allowed',405);
         if(typeof p.enabled!=='boolean'||typeof p.geofencingEnabled!=='boolean'||!Number.isSafeInteger(p.queueMinutes)||p.queueMinutes<1||p.queueMinutes>120)fail('ระบุ enabled, Geofencing และนาทีต่อคิวให้ถูกต้อง');
         if(p.enabled&&p.acknowledgeExistingJobs!==true)fail('ต้องยืนยันว่ากติกา QA จะครอบคลุมงานเดิมที่ยังไม่ผ่าน QA ด้วย');
-        if(p.geofencingEnabled&&(!(db.hr?.checkInLocations||[]).some(l=>l.active!==false)||!db.hr?.settings?.attendance?.enforceAssignedLocations))fail('ตั้งค่าพิกัดจริงและเปิดบังคับจุดเช็คอินใน HR ก่อนเปิด Geofencing');
+        if(p.geofencingEnabled&&(!(db.hr?.checkInLocations||[]).some(l=>l.active!==false&&l.testOnly!==true)||!db.hr?.settings?.attendance?.enforceAssignedLocations))fail('ตั้งค่าพิกัดจริงและเปิดบังคับจุดเช็คอินใน HR ก่อนเปิด Geofencing');
         const sitHouseNumbers=p.sitHouseNumbers===undefined?(db.meetingSafety?.sitHouseNumbers||[]):p.sitHouseNumbers;
         if(!Array.isArray(sitHouseNumbers)||sitHouseNumbers.length>100||sitHouseNumbers.some(h=>typeof h!=='string'||!/^SIT[-A-Z0-9]/i.test(h)||!db.jobs.some(j=>j.houseNumber===h)))fail('เปิดทดสอบได้เฉพาะเลข SIT ที่มีอยู่ในระบบ ห้ามระบุงานจริง');
         db.meetingSafety={enabled:p.enabled,geofencingEnabled:p.geofencingEnabled,queueMinutes:p.queueMinutes,sitHouseNumbers:[...new Set(sitHouseNumbers)],...whGeofence.readSettings(db,p),updatedAt:at,updatedBy:actor.id};
