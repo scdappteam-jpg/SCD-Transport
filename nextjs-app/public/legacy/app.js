@@ -9722,7 +9722,7 @@ function buildBillingBatchGroups() {
         });
         group.tripCountKnown = group.unresolvedTrips.length === 0;
         group.trips = [ ...trips.values() ];
-        group.amount = group.trips.reduce((sum, trip) => sum + trip.amount, 0);
+        group.amount = TransportRounds.batchAmount(group.truckRecords);
         group.reviewed = group.jobs.every(job => job.billingReviewStatus === "Reviewed" || [ "BillingReviewed", "InvoiceDrafted" ].includes(job.status));
     });
     return groups;

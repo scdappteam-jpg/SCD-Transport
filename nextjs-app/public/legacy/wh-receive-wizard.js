@@ -28,7 +28,8 @@
     if (!at(job.inboundOpenedAt) || at(job.inboundOpenedAt) < at(job.inboundDocumentCheckedAt)) return 'open';
     if (!(job.inboundInspection && job.inboundInspection.checkedAt)) return 'inspect';
     if (!input.receiptComplete) return 'count';
-    if (!(job.warehouseLocation || job.locationId)) return input.qaApproved ? 'putaway' : 'qa';
+    // qaVerified comes with the dashboard (warehouse-quality.approved); the page's own QA check is fresher for the open House.
+    if (!(job.warehouseLocation || job.locationId)) return input.qaApproved || job.qaVerified === true ? 'putaway' : 'qa';
     return 'close';
   }
 
@@ -355,13 +356,17 @@
   function renderJobs() {
     var box = $('wwJobs'); if (!box) return;
     var list = waitingJobs();
-    var sig = list.map(function (j) { return j.houseNumber + ':' + j.status; }).join('|');
+    // The step is part of the signature: tag, QA and Location do not change the job status, so a status-only
+    // signature kept showing the old step.
+    var sig = list.map(function (j) { return j.houseNumber + ':' + j.status + ':' + stepFor({ job: j, receiptComplete: receiptComplete(j) }); }).join('|');
     if (sig === jobsSig) return;
     jobsSig = sig;
     if (!list.length) { box.innerHTML = '<p class="ww-empty">ยังไม่มี House ที่รอรับเข้า</p>'; return; }
     box.innerHTML = '<p class="ww-list-h">รอรับเข้า ' + list.length + ' House · แตะเพื่อเปิดงาน</p>' + list.map(function (j) {
-      var st = ''; try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; }
       var k = STEPS[indexOf(stepFor({ job: j, receiptComplete: receiptComplete(j) }))];
+      // The job status lags behind tag/QA/Location (they do not change it), so show what is actually done.
+      var st = k.key === 'putaway' ? 'QA ผ่านแล้ว' : k.key === 'close' ? 'เก็บเข้า Location แล้ว' : '';
+      if (!st) { try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; } }
       return '<button type="button" class="ww-card ww-pick" data-ww-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
         '<small>' + esc(j.customerName || '') + '</small><small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
     }).join('');
