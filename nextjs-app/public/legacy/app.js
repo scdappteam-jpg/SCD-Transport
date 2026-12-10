@@ -4783,9 +4783,17 @@ function renderOutboundPreparationQueue() {
     const selected = new Set(transferSelectedTextNumbers());
     $("#outboundPrepCount").textContent = `${visible.length} ${localizeText("งาน / jobs")}`;
     list.innerHTML = visible.length ? visible.map(job => `\n    <label class="outbound-prep-item ${selected.has(job.houseNumber) ? "selected" : ""}">\n      <input class="outbound-prep-check" type="checkbox" value="${job.houseNumber}" ${selected.has(job.houseNumber) ? "checked" : ""}>\n      <span class="prep-house"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${job.customerName || "-"}</small></span>\n      <span><b>${job.flightNo || "No flight"}</b><small>${job.terminalDestination || job.destination || job.routeType || "-"}</small></span>\n      <span class="prep-docs">\n        <em class="${job.cargoTransferIssuedAt ? "ready" : "waiting"}">${job.cargoTransferIssuedAt ? "Cargo issued" : "รอออก Cargo"}</em>\n        <em class="${job.requiresLithiumDocs ? "danger" : "ready"}">${job.requiresLithiumDocs ? "Lithium required" : "General"}</em>${job.mawbNumber || job.masterNumber ? "" : `<em class="danger" title="ปิดงาน Close Complete ไม่ได้จนกว่าจะนำเข้า Consol Planning">ยังไม่มี Master</em>`}\n      </span>\n    </label>`).join("") : `<div class="empty-state">${localizeText("ไม่มีงาน Outbound ตามตัวกรอง / No outbound jobs")}</div>`;
-    const lithiumRequired = visible.some(job => selected.has(job.houseNumber) && job.requiresLithiumDocs);
+    const lithiumRequired = visible.some(job => selected.has(job.houseNumber) && transferNeedsLithiumDoc(job));
     $("#transferLithiumHint").textContent = localizeText(lithiumRequired ? "ชุดงานนี้มี Lithium: ต้องแนบเอกสารก่อนออกใบ / Lithium items: attach docs first" : "แนบเมื่อในชุดงานมีสินค้าลิเทียม / Attach when lithium items present");
     $("#transferLithiumHint").classList.toggle("required-hint", lithiumRequired);
+}
+
+// Lithium document is asked once (same rule as the server, lithium-control.hasDocument): not again when
+// Console Office already attached it to the House.
+function transferNeedsLithiumDoc(job) {
+    if (!(job?.requiresLithiumDocs || /lithium/i.test(job?.productType || ""))) return false;
+    if ((job.lithiumDocumentFileIds || []).length) return false;
+    return !(state.dashboard?.attachments || []).some(file => file.houseNumber === job.houseNumber && /^(LithiumDocument|LithiumMSDS|MSDS)/i.test(file.fileType || ""));
 }
 
 function syncOutboundSelection() {
@@ -9744,8 +9752,7 @@ function renderBillingBatchPreview() {
         preview.innerHTML = `<div class="empty-state">เลือกกลุ่มเพื่อ Preview</div>`;
         return;
     }
-    $("#generateBillingBatchBtn").disabled = !group.tripCountKnown;
-    preview.innerHTML = `\n    <h3>${group.customerName}</h3>${!group.tripCountKnown ? `<p role="alert">ยังมี ${group.unresolvedTrips.length} House ไม่ผูกรอบรถ กรุณาตรวจแผนก่อนสร้าง Draft</p>` : ""}<p>${group.month} · ${billingPeriodLabel(group.period)} · ${billingPlanLabel(group.plan)}</p>\n    <dl><dt>จำนวนเที่ยว</dt><dd>${group.tripCountKnown ? group.trips.length : "รอผูกรอบรถ"}</dd><dt>จำนวน House</dt><dd>${group.jobs.length}</dd><dt>เอกสาร</dt><dd>${group.reviewed ? "พร้อม" : "รอตรวจ"}</dd><dt>ยอดรวม</dt><dd>${money(group.amount)} บาท</dd></dl>\n    <label>ปรับยอดรวม (ถ้าจำเป็น)<input id="billingBatchAmount" type="number" min="0" value="${group.amount}"></label>\n    <div class="batch-house-list">${group.jobs.map(job => `<span>${job.houseNumber}</span>`).join("")}</div>`;
+    preview.innerHTML = `\n    <h3>${group.customerName}</h3>${!group.tripCountKnown ? `<p role="alert">ยังมี ${group.unresolvedTrips.length} House ไม่ผูกรอบรถ ตอนกดสร้าง Draft ระบบจะให้กรอกจำนวนรอบรถจริง (ห้ามใช้จำนวน House)</p>` : ""}<p>${group.month} · ${billingPeriodLabel(group.period)} · ${billingPlanLabel(group.plan)}</p>\n    <dl><dt>จำนวนเที่ยว</dt><dd>${group.tripCountKnown ? group.trips.length : "รอผูกรอบรถ"}</dd><dt>จำนวน House</dt><dd>${group.jobs.length}</dd><dt>เอกสาร</dt><dd>${group.reviewed ? "พร้อม" : "รอตรวจ"}</dd><dt>ยอดรวม</dt><dd>${money(group.amount)} บาท</dd></dl>\n    <label>ปรับยอดรวม (ถ้าจำเป็น)<input id="billingBatchAmount" type="number" min="0" value="${group.amount}"></label>\n    <div class="batch-house-list">${group.jobs.map(job => `<span>${job.houseNumber}</span>`).join("")}</div>`;
 }
 
 function exportSelectedBillingBatch() {
@@ -12151,14 +12158,22 @@ function bindEvents() {
     $("#generateBillingBatchBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const group = selectedBillingBatch();
         if (!group) throw new Error("กรุณาเลือกกลุ่มวางบิล");
-        if (!group.tripCountKnown) throw new Error("ยังมี House ไม่ผูกรอบรถ ห้ามนับจำนวน House เป็นจำนวนเที่ยว กรุณาให้ Transport ตรวจรอบก่อน");
+        // Houses without a round code (e.g. customer delivers): the user confirms the trip count; never count Houses as trips.
+        let tripCount;
+        if (!group.tripCountKnown) {
+            const typed = await scdPrompt({ title: "ยืนยันจำนวนรอบรถ", note: "ชุดนี้มี House ที่ไม่มีรหัสรอบรถ ห้ามนับจำนวน House เป็นจำนวนเที่ยว", label: "จำนวนรอบรถจริง", type: "number", okText: "ยืนยัน" });
+            if (typed == null || String(typed).trim() === "") return;
+            tripCount = Number(typed);
+            if (!Number.isInteger(tripCount) || tripCount < 1) throw new Error("จำนวนรอบรถต้องเป็นจำนวนเต็มตั้งแต่ 1");
+        }
         const data = await api("/api/billing/generate-batch", {
             ...billingSitOptions(),
             houseNumbers: group.jobs.map(job => job.houseNumber),
             billingMonth: group.month,
             billingPeriod: group.period,
             billingPlan: group.plan,
-            amount: Number($("#billingBatchAmount")?.value || group.amount)
+            amount: Number($("#billingBatchAmount")?.value || group.amount),
+            ...(tripCount ? { tripCount } : {})
         });
         state.dashboard = data.dashboard;
         $("#invoiceId").value = data.bill.id;
@@ -12430,7 +12445,7 @@ function bindEvents() {
             if (!$("#" + id).value.trim()) throw new Error(`กรุณาระบุ${label}ก่อนออก Cargo Transfer`);
         }
         if (!$("#transferPermitFiles").files.length) throw new Error("ต้องแนบเอกสาร Permit ก่อนออก Cargo Transfer");
-        if (selectedJobs.some(job => job.requiresLithiumDocs || /lithium/i.test(job.productType || "")) && !$("#transferLithiumFiles").files.length) {
+        if (selectedJobs.some(transferNeedsLithiumDoc) && !$("#transferLithiumFiles").files.length) {
             throw new Error("ชุดงานนี้มีสินค้าลิเทียม กรุณาแนบเอกสาร Lithium ก่อนออกใบ");
         }
         const permitFiles = await filesToCompressedBase64($("#transferPermitFiles"));

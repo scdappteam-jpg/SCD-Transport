@@ -76,7 +76,7 @@ function tripCount(jobs,payload){
         if(known&&count!==inferred)fail('จำนวนเที่ยวไม่ตรงกับรหัสรอบรถ กรุณารีเฟรช Preview ก่อนสร้าง Draft',422);
         return count;
     }
-    if(rounds.some(round=>!round))fail('กรุณาผูกรหัสรอบรถหรือยืนยันจำนวนรอบก่อนออกบิลรวม ห้ามนับ House เป็นรอบรถ',422);
+    if(rounds.some(round=>!round))fail('มี House ที่ไม่มีรหัสรอบรถ กรุณากรอกช่อง "จำนวนรอบรถ" ข้างปุ่มสร้างร่าง Invoice (หรือให้ทีมขนส่งผูกรหัสรอบรถ) ห้ามนับ House เป็นรอบรถ',422);
     return inferred;
 }
 module.exports={inbound,selection,rejectCs,terminal,billing,tripCount};

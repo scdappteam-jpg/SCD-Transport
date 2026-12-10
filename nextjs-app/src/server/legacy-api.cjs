@@ -7154,7 +7154,7 @@ async function handleApi(req, res, pathname) {
         const wmLocs=warehouseMapLocations(db);
         const isWd = /wd|western digital/i.test(job.customerName || "");
         // Same rule as the shared check (warehouse-inbound.cjs): every WD item ticked.
-        if (isWd && require("./warehouse-inbound.cjs").wdKeys.some(key => !(payload.wdChecklist || []).includes(key))) {
+        if (isWd && !require("./warehouse-inbound.cjs").wdChecklistComplete(job, payload)) {
             return sendJson(res, 422, {
                 error: "ติ๊ก Checklist สภาพสินค้า WD ให้ครบทุกข้อก่อนเก็บเข้า Location"
             });
@@ -7210,7 +7210,7 @@ async function handleApi(req, res, pathname) {
         job.warehouseLocation = wmLocation ? `${finalLocId}-L${Number(payload.level)||1}` : finalLocId;
         job.dimensionText = payload.dimensionText || job.dimensionText || "";
         job.trackType = payload.trackType || job.trackType || "Single";
-        job.wdChecklist = Array.isArray(payload.wdChecklist) ? payload.wdChecklist : job.wdChecklist || [];
+        job.wdChecklist = Array.isArray(payload.wdChecklist) && payload.wdChecklist.length ? payload.wdChecklist : job.wdChecklist?.length ? job.wdChecklist : job.inboundInspection?.wdChecklist || [];
         if (payload.pallets !== undefined) job.warehousePallets = Number(payload.pallets) || 0;
         if (payload.boxes !== undefined) job.warehouseBoxes = Number(payload.boxes) || 0;
         job.updatedAt = nowIso();
@@ -8076,6 +8076,7 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, documentProblems.length ? 422 : 200, {
             ok: !documentProblems.length,
+            ...(documentProblems.length ? { error: billingMatch.problemsMessage(documentProblems) } : {}),
             reviewed: jobs.length - documentProblems.length,
             documentProblems: documentProblems,
             ...mutationDashboard(req, db)
