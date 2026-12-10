@@ -63,6 +63,20 @@
         primary: { label: 'ลองใหม่', reload: true }
       };
     },
+    location: function () {
+      return {
+        icon: '📍',
+        title: 'ต้องกดอนุญาตให้ใช้ตำแหน่ง',
+        why: 'โทรศัพท์ยังไม่ให้เว็บนี้รู้ตำแหน่ง<br>ระบบต้องเช็คว่าอยู่ที่คลังตอนเช็คอิน–เช็คเอาต์',
+        body: isIOS
+          ? steps([ 'แตะ <b>aA</b> ที่ช่องที่อยู่เว็บด้านบน', 'แตะ <b>การตั้งค่าเว็บไซต์</b>', 'ที่ <b>ตำแหน่ง</b> เลือก <b>อนุญาต</b>' ]) +
+            '<p class="bg-p">ถ้ายังไม่ได้: เปิด <b>การตั้งค่า</b> › <b>ความเป็นส่วนตัวและความปลอดภัย</b> › <b>บริการหาตำแหน่งที่ตั้ง</b> ให้เปิดไว้ แล้วแตะ <b>เว็บไซต์ Safari</b> › เลือก <b>ขณะใช้แอป</b></p>'
+          : steps([ 'แตะรูป <b>🔒</b> หรือ <b>ⓘ</b> หน้าที่อยู่เว็บด้านบน', 'แตะ <b>สิทธิ์</b>', 'เปิด <b>ตำแหน่ง</b> ให้เป็น <b>อนุญาต</b>' ]) +
+            '<p class="bg-p">และปัดแถบด้านบนของจอลง เปิด <b>ตำแหน่ง</b> ของเครื่องไว้ด้วย</p>',
+        note: 'ถ้าเครื่องถามว่า "อนุญาตให้ใช้ตำแหน่งไหม" ให้กด <b>อนุญาต</b> ทุกครั้ง',
+        primary: { label: 'ลองใหม่', reload: true }
+      };
+    },
     busy: function () {
       return {
         title: 'กล้องถูกแอปอื่นใช้อยู่',
@@ -108,7 +122,7 @@
     var primary = c.primary.href
       ? '<a class="bg-go" id="bgHelpGo" href="' + c.primary.href.replace(/"/g, '&quot;') + '">' + c.primary.label + '</a>'
       : '<button type="button" class="bg-go" id="bgHelpGo">' + c.primary.label + '</button>';
-    box.innerHTML = '<div class="bg-card"><div class="bg-icon" aria-hidden="true">📷</div>' +
+    box.innerHTML = '<div class="bg-card"><div class="bg-icon" aria-hidden="true">' + (c.icon || '📷') + '</div>' +
       '<h2 id="bgHelpTitle">' + c.title + '</h2><p class="bg-why">' + c.why + '</p>' + c.body +
       '<p class="bg-note">' + c.note + '</p>' + primary +
       '<p class="bg-done" id="bgHelpDone" hidden>คัดลอกลิงก์แล้ว เปิด Safari แล้ววางที่ช่องด้านบน</p>' +
@@ -138,6 +152,12 @@
     show(kind, inAppKind());
   }
 
+  // Location refused: same help sheet, with the steps for location. In-app browsers get the "open in browser" sheet.
+  function locationFailed() {
+    var app = inAppKind();
+    show(app ? 'inapp' : 'location', app);
+  }
+
   // On load: leave LINE by itself; elsewhere in an in-app browser, explain once per visit.
   function start() {
     var app = inAppKind();
@@ -154,7 +174,7 @@
     else show('inapp', app);
   }
 
-  var api = { inAppKind: inAppKind, lineExternalUrl: lineExternalUrl, chromeIntentUrl: chromeIntentUrl, reasonFor: reasonFor, show: show, cameraFailed: cameraFailed };
+  var api = { inAppKind: inAppKind, lineExternalUrl: lineExternalUrl, chromeIntentUrl: chromeIntentUrl, reasonFor: reasonFor, show: show, cameraFailed: cameraFailed, locationFailed: locationFailed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.CameraHelp = api;
   if (typeof module === 'undefined' && root.location) start();
