@@ -410,7 +410,7 @@ async function api(path, payload, method = "POST") {
         } catch (_) {
             throw Object.assign(new Error(`เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (HTTP ${res.status}) กรุณารีเฟรชและลองใหม่`), { code: "INVALID_API_RESPONSE" });
         }
-        if (!res.ok) throw Object.assign(new Error(data.error || "Request failed"), {code:data.code});
+        if (!res.ok) throw Object.assign(new Error(data.error || "Request failed"), {code:data.code, status:res.status});
         return data;
     } catch (error) {
         // An in-memory booking is not proof that the shared database committed.

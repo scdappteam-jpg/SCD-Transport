@@ -341,6 +341,9 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mq-file{position:absolute!important;width:1px!important;height:1px!important;opacity:0;overflow:hidden}
 .mq-photo-count{margin:0 0 10px;color:#475569;font-size:15px;font-weight:700}
 .mq-photo-count.ok{color:#166534}
+.mq-photo-preview{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
+.mq-photo-preview img{width:calc(50% - 4px);max-height:220px;object-fit:contain;background:#0f172a;border-radius:10px;border:1px solid #cbd5e1}
+.mq-photo-preview img:only-child{width:100%}
 #mqPhotoFields .primary-command,#mqTagFields .primary-command,.mq-actions .primary-command,#mqNextHouseBtn{width:100%;min-height:52px;margin-top:8px}
 .mq-actions{display:grid;gap:8px;margin-top:10px}
 .mq-done{text-align:center}

@@ -105,6 +105,7 @@
                 : `ถ่ายรูปบาร์โค้ดบนแท็ก ${need} รูป ให้เห็นบาร์โค้ดชัดทั้งแถบ`;
             byId("mqPhotoCount").textContent = `ถ่ายแล้ว ${photos.length} จาก ${need} รูป` + (photos.length >= need ? " ✓" : "");
             byId("mqPhotoCount").classList.toggle("ok", photos.length >= need);
+            renderPhotoPreview();
             show("mqPhotoClear", photos.length > 0);
             document.querySelector(".mq-photo-btn").hidden = photos.length >= need;
             show("mqTagBtn", flow === "tag");
@@ -112,6 +113,16 @@
             byId("mqTagBtn").disabled = byId("mqQaBtn").disabled = photos.length < need;
         }
         renderPair();
+    }
+    // Thumbnails of the photos taken, so the person can see the barcode is sharp before confirming.
+    let previewUrls = [];
+    function renderPhotoPreview() {
+        const box = byId("mqPhotoPreview");
+        if (!box) return;
+        previewUrls.forEach(url => URL.revokeObjectURL(url));
+        previewUrls = photos.map(file => URL.createObjectURL(file));
+        box.innerHTML = previewUrls.map((url, i) => `<img src="${url}" alt="รูปบาร์โค้ดที่ถ่าย ${i + 1}">`).join("");
+        box.hidden = !previewUrls.length;
     }
     function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
     function resetToPick(reload = true) {
@@ -212,11 +223,13 @@
                 scanImages
             });
         } catch (error) {
-            // Keep the person on the photo step with a clear reason; photos must be retaken.
-            photos = [];
+            // Keep the person on the photo step with a clear reason. Only a photo the server rejected
+            // (422: no barcode, wrong tag) must be retaken; network or scanner trouble keeps the photos.
+            const photoRejected = error.status === 422;
+            if (photoRejected) photos = [];
             await refreshJob().catch(() => {});
             renderQuality();
-            byId("mqMsg").textContent = "✕ " + (error.message || "บันทึกไม่สำเร็จ") + " · ถ่ายรูปใหม่แล้วลองอีกครั้ง";
+            byId("mqMsg").textContent = "✕ " + (error.message || "บันทึกไม่สำเร็จ") + (photoRejected ? " · ถ่ายรูปใหม่แล้วลองอีกครั้ง" : " · รูปยังอยู่ กดยืนยันอีกครั้งได้");
             throw error;
         }
         finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QA` : `QA ผ่าน House ${house} แล้ว · ระบบอ่านบาร์โค้ดตรงกับแท็ก`);
