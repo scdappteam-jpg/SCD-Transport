@@ -10,6 +10,17 @@
     var BUTTON_MS = 600;           // a request this soon after a button press belongs to that button
     var PAGE_LOAD_MS = 8000;       // first data load after the page opens
     var GIVE_UP_MS = 90000;        // never leave a button stuck if a request hangs
+    // Phone page (<html data-busy-popup="1">): a wait the user started that lasts longer than this shows a
+    // pop-up in the middle of the screen, so staff can see the app is working and do not tap again.
+    var POPUP_AFTER_MS = 600;
+    var SLOW_MS = 5000;            // then say the network may be slow
+    var HIDE_OFFER_MS = 20000;     // then offer to hide the pop-up, so nobody is stuck behind it
+    var writes = 0;                // active requests that save something (not GET)
+    var popupTimer = null, popupTick = null, popupShownAt = 0;
+    function popupMode() {
+        var html = document.documentElement;
+        return Boolean(html && html.getAttribute && html.getAttribute("data-busy-popup") === "1");
+    }
     var loadedAt = Date.now();
     var lastInteraction = 0;
     var pressed = null;            // { el, at }
@@ -25,6 +36,14 @@
         ".scd-busy-spin{display:inline-block;width:1em;height:1em;flex:none;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-.15em;animation:scdBusySpin .7s linear infinite}" +
         ".scd-busy{pointer-events:none!important;cursor:progress!important;opacity:.75}" +
         ".scd-busy>.scd-busy-spin{margin-left:.45em}" +
+        ".scd-busy-pop{position:fixed;inset:0;z-index:2147483645;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(15,23,42,.45)}" +
+        ".scd-busy-pop-on .scd-busy-pop{display:flex}.scd-busy-pop-on .scd-busy-note{display:none}" +
+        ".scd-busy-pop-card{width:min(320px,100%);box-sizing:border-box;background:#fff;color:#0f172a;border-radius:16px;padding:22px 20px;text-align:center;box-shadow:0 20px 50px rgba(15,23,42,.3);font-family:inherit}" +
+        ".scd-busy-pop-card .scd-busy-spin{width:40px;height:40px;border-width:4px;color:#2563eb;margin:0 auto 12px;display:block}" +
+        ".scd-busy-pop-title{margin:0 0 4px;font-size:18px;font-weight:700;line-height:1.5}" +
+        ".scd-busy-pop-detail{margin:0;font-size:15px;line-height:1.6;color:#475569}" +
+        ".scd-busy-pop-slow{margin:10px 0 0;font-size:14px;line-height:1.6;color:#b45309}.scd-busy-pop-slow:empty{display:none}" +
+        ".scd-busy-pop-hide{margin-top:12px;min-height:44px;padding:0 18px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#334155;font:inherit}" +
         "@keyframes scdBusyBar{0%{left:-40%}100%{left:100%}}" +
         "@keyframes scdBusySpin{to{transform:rotate(360deg)}}" +
         "@media (prefers-reduced-motion:reduce){.scd-busy-bar::before{animation:none;left:0;width:100%;opacity:.6}.scd-busy-spin{animation-duration:2s}}";
@@ -37,12 +56,62 @@
         root = document.createElement("div");
         root.className = "scd-busy-root";
         root.innerHTML = '<div class="scd-busy-bar"></div><div class="scd-busy-note" role="status" aria-live="polite"><span class="scd-busy-spin" aria-hidden="true"></span><span>กำลังโหลด…</span></div>';
+        if (popupMode()) {
+            var pop = document.createElement("div");
+            pop.className = "scd-busy-pop";
+            pop.setAttribute("role", "alertdialog");
+            pop.setAttribute("aria-modal", "true");
+            pop.setAttribute("aria-live", "polite");
+            pop.innerHTML = '<div class="scd-busy-pop-card"><span class="scd-busy-spin" aria-hidden="true"></span><p class="scd-busy-pop-title">กำลังโหลด…</p>' +
+                '<p class="scd-busy-pop-detail">กรุณารอสักครู่ อย่ากดซ้ำหรือปิดหน้านี้</p><p class="scd-busy-pop-slow"></p>' +
+                '<button type="button" class="scd-busy-pop-hide" hidden>ซ่อนหน้าต่างนี้ (ระบบยังทำงานต่อ)</button></div>';
+            root.appendChild(pop);
+            var hideBtn = pop.querySelector(".scd-busy-pop-hide");
+            if (hideBtn) hideBtn.addEventListener("click", function (event) { event.stopPropagation(); hidePopup(true); });
+        }
         document.body.appendChild(root);
         return root;
     }
 
+    function popupText(selector, text) {
+        var el = root && root.querySelector && root.querySelector(selector);
+        if (el && el.textContent !== text) el.textContent = text;
+        return el;
+    }
+    // Another full-screen wait (sign-in / PIN) already says the same thing.
+    function otherWaitOpen() {
+        var other = document.getElementById && document.getElementById("scdWaitPopup");
+        return Boolean(other && !other.hidden);
+    }
+    var dismissed = false;
+    function showPopup() {
+        popupTimer = null;
+        if (active <= 0 || dismissed || otherWaitOpen() || !ensureRoot()) return;
+        popupShownAt = Date.now();
+        root.classList.add("scd-busy-pop-on");
+        refreshPopup();
+        clearInterval(popupTick);
+        popupTick = setInterval(refreshPopup, 1000);
+    }
+    function refreshPopup() {
+        var waited = Date.now() - popupShownAt;
+        popupText(".scd-busy-pop-title", writes > 0 ? "กำลังบันทึก…" : "กำลังโหลด…");
+        popupText(".scd-busy-pop-slow", waited >= SLOW_MS ? "รอมาแล้ว " + Math.round(waited / 1000) + " วินาที ระบบยังทำงานอยู่ อินเทอร์เน็ตอาจช้า" : "");
+        var hideBtn = root && root.querySelector && root.querySelector(".scd-busy-pop-hide");
+        if (hideBtn) hideBtn.hidden = waited < HIDE_OFFER_MS;
+    }
+    function hidePopup(byUser) {
+        if (popupTimer) clearTimeout(popupTimer);
+        popupTimer = null;
+        if (popupTick) clearInterval(popupTick);
+        popupTick = null;
+        if (byUser) dismissed = true;
+        if (root) root.classList.remove("scd-busy-pop-on");
+    }
+
     function update() {
         if (active > 0) {
+            if (popupMode() && !popupTimer && !dismissed && !(root && root.classList.contains("scd-busy-pop-on"))) popupTimer = setTimeout(showPopup, POPUP_AFTER_MS);
             if (showTimer || (root && root.classList.contains("scd-busy-on"))) return;
             showTimer = setTimeout(function () {
                 showTimer = null;
@@ -52,6 +121,8 @@
             clearTimeout(showTimer);
             showTimer = null;
             if (root) root.classList.remove("scd-busy-on");
+            hidePopup(false);
+            dismissed = false;
         }
     }
 
@@ -103,9 +174,10 @@
         if (event.key === "Enter" || event.key === " ") noteInteraction(event);
     }, true);
 
-    function begin() {
+    function begin(isWrite) {
         var now = Date.now();
         if (now - lastInteraction > INTERACTION_MS && now - loadedAt > PAGE_LOAD_MS) return function () {};
+        if (isWrite) writes++;
         var button = pressed && now - pressed.at <= BUTTON_MS && pressed.el.isConnected ? pressed.el : null;
         active++;
         if (button) markButton(button);
@@ -116,6 +188,7 @@
             if (done) return;
             done = true;
             clearTimeout(giveUp);
+            if (isWrite) writes = Math.max(0, writes - 1);
             active = Math.max(0, active - 1);
             if (button) releaseButton(button);
             update();
@@ -124,8 +197,9 @@
     }
 
     var originalFetch = window.fetch;
-    window.fetch = function () {
-        var finish = begin();
+    window.fetch = function (input, init) {
+        var method = String((init && init.method) || (input && typeof input === "object" && input.method) || "GET").toUpperCase();
+        var finish = begin(method !== "GET" && method !== "HEAD");
         var result;
         try {
             result = originalFetch.apply(this, arguments);
