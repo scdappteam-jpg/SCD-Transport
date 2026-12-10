@@ -12,47 +12,71 @@ const fail = (message, statusCode = 409) => { throw Object.assign(new Error(mess
 const active = customer => customer && !customer.mergedInto;
 const hasAddress = customer => Boolean(String(customer?.address || '').trim());
 
-// The full-name customer a cut name stands for: the longer active names that start with it,
-// the one used by most jobs first (then one with an address).
+// A source file cuts names at 20 characters; when the 20th character was a space, the name was
+// then trimmed to 19 ("GOODYEAR (THAILAND)" from "GOODYEAR (THAILAND) PUBLIC CO., LTD").
+function isCutOf(cutName, fullName) {
+    const cut = String(cutName || '').trim(), full = String(fullName || '').trim();
+    if (full.length <= CUT_LENGTH) return false;
+    if (cut.length === CUT_LENGTH) return norm(full).startsWith(norm(cut));
+    return cut.length === CUT_LENGTH - 1 && full.slice(0, CUT_LENGTH - 1).toLowerCase() === cut.toLowerCase() && full[CUT_LENGTH - 1] === ' ';
+}
+
+// Full-name customers a cut name may stand for, the one used by most jobs first.
 function fullMatches(db, name, exceptId) {
-    const key = norm(name);
-    if (!key || String(name).trim().length !== CUT_LENGTH) return [];
+    if (!norm(name)) return [];
     const jobsOf = id => (db.jobs || []).filter(job => job.customerId === id).length;
     return (db.customers || [])
-        .filter(other => active(other) && other.id !== exceptId && String(other.name || '').trim().length > CUT_LENGTH && norm(other.name).startsWith(key))
+        .filter(other => active(other) && other.id !== exceptId && isCutOf(name, other.name))
         .sort((a, b) => jobsOf(b.id) - jobsOf(a.id) || Number(hasAddress(b)) - Number(hasAddress(a)) || String(a.name).localeCompare(String(b.name)));
 }
 
-function plan(db) {
+// choices: { sourceId: targetId } picked by Admin, for a cut name with several full names or for
+// two full-name records of the same company. Cut names with one full name merge on their own;
+// with several and no choice they are listed, not guessed.
+function plan(db, choices = {}) {
     const isOpen = job => !['Cancelled', 'Completed'].includes(job.status);
-    const merges = [], unmatched = [];
-    for (const source of (db.customers || []).filter(active)) {
-        if (String(source.name || '').trim().length !== CUT_LENGTH) continue;
-        const matches = fullMatches(db, source.name, source.id);
+    const byId = Object.fromEntries((db.customers || []).map(c => [c.id, c]));
+    const merges = [], unmatched = [], needsChoice = [], invalidChoices = [];
+    const rowFor = source => {
         const jobs = (db.jobs || []).filter(job => job.customerId === source.id);
-        const row = { sourceId: source.id, sourceName: source.name, jobs: jobs.length, openJobs: jobs.filter(isOpen).length };
-        if (!matches.length) { if (jobs.length) unmatched.push(row); continue; }
-        const target = matches[0];
-        merges.push({ ...row, targetId: target.id, targetName: target.name, targetHasAddress: hasAddress(target), targetHasTaxId: Boolean(target.taxId), otherCandidates: matches.slice(1).map(c => c.name),
-            bills: (db.billing || []).filter(bill => bill.customerId === source.id).length });
+        return { sourceId: source.id, sourceName: source.name, jobs: jobs.length, openJobs: jobs.filter(isOpen).length };
+    };
+    const push = (row, target, extra) => merges.push({ ...row, targetId: target.id, targetName: target.name, targetHasAddress: hasAddress(target), targetHasTaxId: Boolean(target.taxId),
+        bills: (db.billing || []).filter(bill => bill.customerId === row.sourceId).length, ...extra });
+    const chosen = Object.entries(choices || {}).filter(([s, t]) => {
+        const ok = active(byId[s]) && active(byId[t]) && s !== t && !Object.prototype.hasOwnProperty.call(choices, t);
+        if (!ok) invalidChoices.push({ sourceId: s, targetId: t });
+        return ok;
+    });
+    const chosenFor = Object.fromEntries(chosen);
+    for (const source of (db.customers || []).filter(active)) {
+        const row = rowFor(source);
+        if (chosenFor[source.id]) { push(row, byId[chosenFor[source.id]], { chosen: true, otherCandidates: [] }); continue; }
+        const length = String(source.name || '').trim().length;
+        if (length !== CUT_LENGTH && length !== CUT_LENGTH - 1) continue;
+        const matches = fullMatches(db, source.name, source.id);
+        if (matches.length === 1) { push(row, matches[0], { chosen: false, otherCandidates: [] }); continue; }
+        if (matches.length > 1) { needsChoice.push({ ...row, candidates: matches.map(c => ({ id: c.id, name: c.name, hasAddress: hasAddress(c) })) }); continue; }
+        if (length === CUT_LENGTH && row.jobs) unmatched.push(row);
     }
-    merges.sort((a, b) => b.openJobs - a.openJobs || b.jobs - a.jobs);
-    unmatched.sort((a, b) => b.openJobs - a.openJobs || b.jobs - a.jobs);
+    const order = (a, b) => b.openJobs - a.openJobs || b.jobs - a.jobs;
+    merges.sort(order); unmatched.sort(order); needsChoice.sort(order);
     const hash = crypto.createHash('sha256').update(JSON.stringify(merges.map(m => [m.sourceId, m.targetId, m.jobs, m.bills]))).digest('hex').slice(0, 16);
     return {
-        hash, merges, unmatched,
+        hash, merges, needsChoice, unmatched, invalidChoices,
         totals: {
             customers: merges.length, jobs: merges.reduce((s, m) => s + m.jobs, 0), openJobs: merges.reduce((s, m) => s + m.openJobs, 0),
             openJobsGainingAddress: merges.filter(m => m.targetHasAddress).reduce((s, m) => s + m.openJobs, 0),
-            unmatchedCustomers: unmatched.length, unmatchedOpenJobs: unmatched.reduce((s, m) => s + m.openJobs, 0)
+            needsChoice: needsChoice.length, unmatchedCustomers: unmatched.length, unmatchedOpenJobs: unmatched.reduce((s, m) => s + m.openJobs, 0)
         }
     };
 }
 
 // Apply exactly the plan the person reviewed: the hash must match the current plan.
-function apply(db, { actor, expectedHash, at }) {
+function apply(db, { actor, expectedHash, choices = {}, at }) {
     if (!actor || actor.role !== 'Admin') fail('เฉพาะ Admin รวมรายชื่อลูกค้าได้', 403);
-    const current = plan(db);
+    const current = plan(db, choices);
+    if (current.invalidChoices.length) fail('คู่ที่เลือกรวมไม่ถูกต้อง: ' + current.invalidChoices.map(c => c.sourceId + '→' + c.targetId).join(', '), 400);
     if (!expectedHash || expectedHash !== current.hash) fail('ข้อมูลลูกค้าเปลี่ยนหลังดูตัวอย่าง กรุณาดูตัวอย่างใหม่ก่อนยืนยัน');
     const byId = Object.fromEntries((db.customers || []).map(c => [c.id, c]));
     let movedJobs = 0, movedBills = 0;
@@ -82,7 +106,7 @@ function apply(db, { actor, expectedHash, at }) {
     db.hr.auditLogs ||= [];
     db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, action: 'CustomersMerged', actorId: actor.id, at,
         detail: { hash: current.hash, customers: current.merges.length, movedJobs, movedBills, pairs: current.merges.map(m => [m.sourceId, m.targetId]) } });
-    return { merged: current.merges.length, movedJobs, movedBills, unmatched: current.unmatched };
+    return { merged: current.merges.length, movedJobs, movedBills, needsChoice: current.needsChoice, unmatched: current.unmatched };
 }
 
 // New imports: a merged record or a cut name resolves to the full-name customer.
@@ -92,4 +116,4 @@ function resolve(db, customer) {
     return customer;
 }
 
-module.exports = { CUT_LENGTH, fullMatches, plan, apply, resolve };
+module.exports = { CUT_LENGTH, isCutOf, fullMatches, plan, apply, resolve };
