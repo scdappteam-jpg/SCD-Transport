@@ -22,4 +22,12 @@ async function scanImage(file,url,fetcher=fetch) {
     if (!Array.isArray(result.barcodes)||!result.barcodes.length) throw Object.assign(new Error('ไม่พบบาร์โค้ดในภาพ กรุณาสแกนใหม่'),{statusCode:422});
     return {barcodes:result.barcodes,imageHash:crypto.createHash('sha256').update(bytes).digest('hex')};
 }
-module.exports={scanImage};
+// Tag / QA photo: an attachment only. The barcode is checked by the live scan elsewhere, so the
+// photo is not read; its hash still stops the same photo being reused (pair tags, tagger vs QA).
+function photoEvidence(file) {
+    evidence(file,'รูปแท็ก');
+    if (!String(file.mimeType).startsWith('image/')) throw Object.assign(new Error('รับเฉพาะรูปภาพ ไม่รับ PDF'),{statusCode:422});
+    const bytes=Buffer.from(String(file.base64).split(',').pop(),'base64');
+    return {photoOnly:true,imageHash:crypto.createHash('sha256').update(bytes).digest('hex')};
+}
+module.exports={scanImage,photoEvidence};

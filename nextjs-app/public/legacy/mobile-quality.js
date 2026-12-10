@@ -34,7 +34,7 @@
     const PAIR_SCANNERS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader", "Admin" ];
     const me = () => (typeof currentUser === "function" ? currentUser()?.id : "") || "";
     const FLOW_STEPS = { tag: [ "pick", "type", "photo" ], qa: [ "pick", "photo" ], pair: [ "pick", "pair" ], none: [ "pick", "info" ] };
-    const TITLES = { pick: "เลือก House", type: "เลือกชนิดแท็ก", photo: "ถ่ายรูปบาร์โค้ด แล้วยืนยัน", pair: "สแกนคู่ House + Master", info: "ดูสถานะ House", done: "เสร็จแล้ว" };
+    const TITLES = { pick: "เลือก House", type: "เลือกชนิดแท็ก", photo: "ถ่ายรูปแท็ก แล้วยืนยัน", pair: "สแกนคู่ House + Master", info: "ดูสถานะ House", done: "เสร็จแล้ว" };
 
     // What this person can do on the House: which flow, and the one-line reason shown on screen.
     function nextStep(j, r, mine) {
@@ -101,8 +101,8 @@
         if (step === "photo") {
             const need = photosNeeded();
             byId("mqPhotoHint").textContent = flow === "qa"
-                ? `ถ่ายรูปบาร์โค้ดบนแท็กใหม่ ${need} รูป (ห้ามใช้รูปของคนติดแท็ก)`
-                : `ถ่ายรูปบาร์โค้ดบนแท็ก ${need} รูป ให้เห็นบาร์โค้ดชัดทั้งแถบ`;
+                ? `ถ่ายรูปแท็ก ${need} รูปเก็บเป็นหลักฐาน (ถ่ายเอง ห้ามใช้รูปของคนติดแท็ก)`
+                : `ถ่ายรูปแท็กที่ติดแล้ว ${need} รูป เก็บแนบเป็นหลักฐาน`;
             byId("mqPhotoCount").textContent = `ถ่ายแล้ว ${photos.length} จาก ${need} รูป` + (photos.length >= need ? " ✓" : "");
             byId("mqPhotoCount").classList.toggle("ok", photos.length >= need);
             renderPhotoPreview();
@@ -121,7 +121,7 @@
         if (!box) return;
         previewUrls.forEach(url => URL.revokeObjectURL(url));
         previewUrls = photos.map(file => URL.createObjectURL(file));
-        box.innerHTML = previewUrls.map((url, i) => `<img src="${url}" alt="รูปบาร์โค้ดที่ถ่าย ${i + 1}">`).join("");
+        box.innerHTML = previewUrls.map((url, i) => `<img src="${url}" alt="รูปแท็กที่ถ่าย ${i + 1}">`).join("");
         box.hidden = !previewUrls.length;
     }
     function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -212,7 +212,7 @@
     async function submitQuality(kind) {
         if (!qualityJob) throw new Error("เลือก House ก่อน");
         const need = photosNeeded();
-        if (photos.length < need) throw new Error(`ถ่ายรูปบาร์โค้ดให้ครบ ${need} รูปก่อน`);
+        if (photos.length < need) throw new Error(`ถ่ายรูปแท็กให้ครบ ${need} รูปก่อน`);
         const scanImages = await barcodePhotos(photos.slice(0, need));
         const house = qualityJob.houseNumber;
         try {
