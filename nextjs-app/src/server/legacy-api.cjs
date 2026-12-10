@@ -75,6 +75,7 @@ const shippingDocStatus = require("./shipping-doc-status.cjs");
 const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
+const jobPhotos = require("./job-photos.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
 const pinResetRequest = require("./pin-reset-request.cjs");
@@ -9763,6 +9764,45 @@ async function handleApi(req, res, pathname) {
             } : null
         });
     }
+    // All photos and files of one House by work stage; the ZIP holds the same files (optionally one stage).
+    if (req.method === "GET" && (pathname === "/api/jobs/photos" || pathname === "/api/jobs/photos/zip")) {
+        const actor = requireSessionRole(db, req, jobPhotos.VIEW_ROLES);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรูปของงาน" });
+        const urlObj = new URL(req.url, `http://${req.headers.host}`);
+        const job = findJob(db, urlObj.searchParams.get("houseNumber") || "");
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        const photos = jobPhotos.list(db, job);
+        if (pathname === "/api/jobs/photos") return sendJson(res, 200, { ok: true, ...photos });
+        const stage = urlObj.searchParams.get("stage") || "";
+        const picked = photos.groups.map((g, i) => ({ g, i })).filter(x => !stage || x.g.key === stage);
+        const archive = new ZipArchive({ zlib: { level: 1 } });
+        const chunks = [];
+        const done = new Promise((resolve, reject) => {
+            archive.on("data", chunk => chunks.push(Buffer.from(chunk)));
+            archive.on("end", resolve);
+            archive.on("error", reject);
+        });
+        let added = 0;
+        const missing = [];
+        for (const { g, i } of picked) for (const file of g.files) {
+            const bytes = await readJobFileBytes(file);
+            if (bytes) { archive.append(bytes, { name: jobPhotos.zipName(file, i) }); added += 1; }
+            else missing.push(file.fileId);
+        }
+        if (missing.length) archive.append(Buffer.from("\uFEFFไฟล์ที่อ่านไม่ได้:\r\n" + missing.join("\r\n"), "utf8"), { name: "missing-files.txt" });
+        if (!added && !missing.length) return sendJson(res, 404, { error: "ยังไม่มีรูปหรือไฟล์ในขั้นนี้" });
+        archive.finalize();
+        await done;
+        const body = Buffer.concat(chunks);
+        const name = `SCD-${String(job.houseNumber).replace(/[^A-Za-z0-9-]/g, "")}${stage ? "-" + stage.replace(/[^a-z]/g, "") : ""}-photos.zip`;
+        res.writeHead(200, {
+            "Content-Type": "application/zip",
+            "Content-Length": body.length,
+            "Content-Disposition": `attachment; filename="${name}"`,
+            "Cache-Control": "private, no-store"
+        });
+        return res.end(body);
+    }
     if (req.method === "GET" && pathname === "/api/jobs/timeline") {
         const urlObj = new URL(req.url, `http://${req.headers.host}`);
         const houseNumber = urlObj.searchParams.get("houseNumber") || "";
@@ -11058,6 +11098,20 @@ function streamFile(res, fullPath) {
 
 function attachmentStorageObjectPath(attachment) {
     return attachmentStorageService.objectPath(attachment);
+}
+
+// Bytes of one job file for the photo ZIP: the disk copy first, then object storage.
+async function readJobFileBytes(file) {
+    try {
+        const relative = decodeURIComponent(String(file.url || "").replace(/^\/storage\//, ""));
+        const filePath = path.normalize(path.join(/* turbopackIgnore: true */ STORAGE_DIR, relative));
+        if (objectStorage.withinDir(STORAGE_DIR, filePath) && fs.existsSync(filePath)) return fs.readFileSync(filePath);
+    } catch { /* fall through to object storage */ }
+    if (!objectStore.enabled) return null;
+    const attachment = (readDb().attachments || []).find(item => item.fileId === file.fileId);
+    if (!attachment) return null;
+    const object = await objectStore.get(attachmentStorageObjectPath(attachment));
+    return object.ok ? object.bytes : null;
 }
 
 async function streamSupabaseAttachment(res, pathname) {

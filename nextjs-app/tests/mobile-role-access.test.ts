@@ -46,17 +46,19 @@ test('mobile handoffs resume from persisted warehouse and EI work without attrib
 });
 
 test('all provisioned roles have explicit mobile access; unknown roles get no operations', () => {
-  const attendanceOnly = ['People_Viewer', 'Employee', 'CS'];
-  for (const role of attendanceOnly) assert.deepEqual(tabs(role), ['attendance'], role);
-  // Taggers and QA work on the phone: tag/QA scan plus attendance only.
-  for (const role of ['Tagging_Staff', 'QA_Inspector']) assert.deepEqual(tabs(role), ['quality', 'attendance'], role);
-  for (const role of ['Admin', 'Executive']) assert.deepEqual(tabs(role), ['pickup', 'inbound', 'quality', 'move', 'outbound', 'billing', 'attendance'], role);
+  for (const role of ['People_Viewer', 'Employee']) assert.deepEqual(tabs(role), ['attendance'], role);
+  // CS and the console office follow jobs on the phone: job photos plus attendance.
+  for (const role of ['CS', 'Console_Office']) assert.deepEqual(tabs(role), ['photos', 'attendance'], role);
+  // Taggers and QA work on the phone: tag/QA scan, job photos and attendance.
+  for (const role of ['Tagging_Staff', 'QA_Inspector']) assert.deepEqual(tabs(role), ['quality', 'photos', 'attendance'], role);
+  for (const role of ['Admin', 'Executive']) assert.deepEqual(tabs(role), ['pickup', 'inbound', 'quality', 'move', 'photos', 'outbound', 'billing', 'attendance'], role);
   assert.deepEqual(tabs('Driver'), ['attendance', 'pickup']);
-  for (const role of ['WH_Staff', 'WH3_TeamLeader']) assert.deepEqual(tabs(role), ['inbound', 'quality', 'move', 'outbound', 'attendance'], role);
-  assert.deepEqual(tabs('Team_Transport'), ['inbound', 'outbound', 'attendance']);
-  for (const role of ['EI_Customer', 'Terminal']) assert.deepEqual(tabs(role), ['outbound'], role);
-  assert.deepEqual(tabs('Check_House'), ['outbound', 'quality']);
-  assert.deepEqual(tabs('Billing'), ['billing']);
+  for (const role of ['WH_Staff', 'WH3_TeamLeader']) assert.deepEqual(tabs(role), ['inbound', 'quality', 'move', 'photos', 'outbound', 'attendance'], role);
+  assert.deepEqual(tabs('Team_Transport'), ['inbound', 'outbound', 'photos', 'attendance']);
+  assert.deepEqual(tabs('EI_Customer'), ['outbound']);
+  assert.deepEqual(tabs('Terminal'), ['outbound', 'photos']);
+  assert.deepEqual(tabs('Check_House'), ['outbound', 'quality', 'photos']);
+  assert.deepEqual(tabs('Billing'), ['billing', 'photos']);
   assert.deepEqual(tabs('unrecognised-role'), []);
 });
 

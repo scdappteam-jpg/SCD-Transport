@@ -617,18 +617,62 @@ function allowedMobileTabs(role) {
     // Staff self-service period: only own attendance until work menus open.
     if (typeof state !== "undefined" && state.hrOnly) return [ "attendance" ];
     if (role === "People_Viewer") return [ "attendance" ];
-    if ([ "Tagging_Staff", "QA_Inspector" ].includes(role)) return [ "quality", "attendance" ];
-    if ([ "CS", "Employee", "Console_Office" ].includes(role)) return [ "attendance" ];
+    if ([ "Tagging_Staff", "QA_Inspector" ].includes(role)) return [ "quality", "photos", "attendance" ];
+    if ([ "CS", "Console_Office" ].includes(role)) return [ "photos", "attendance" ];
+    if (role === "Employee") return [ "attendance" ];
     if (role === "Driver") return [ "attendance", "pickup" ];
-    if (role === "WH_Staff") return [ "inbound", "quality", "move", "outbound", "attendance" ];
-    if (role === "WH3_TeamLeader") return [ "inbound", "quality", "move", "outbound", "attendance" ];
-    if (role === "Team_Transport") return [ "inbound", "outbound", "attendance" ];
+    if (role === "WH_Staff") return [ "inbound", "quality", "move", "photos", "outbound", "attendance" ];
+    if (role === "WH3_TeamLeader") return [ "inbound", "quality", "move", "photos", "outbound", "attendance" ];
+    if (role === "Team_Transport") return [ "inbound", "outbound", "photos", "attendance" ];
     if (role === "EI_Customer") return [ "outbound" ];
-    if (role === "Check_House") return [ "outbound", "quality" ];
-    if (role === "Terminal") return [ "outbound" ];
-    if (role === "Billing") return [ "billing" ];
-    if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "move", "outbound", "billing", "attendance" ];
+    if (role === "Check_House") return [ "outbound", "quality", "photos" ];
+    if (role === "Terminal") return [ "outbound", "photos" ];
+    if (role === "Billing") return [ "billing", "photos" ];
+    if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "move", "photos", "outbound", "billing", "attendance" ];
     return [];
+}
+
+// "รูปงาน": find a House and open every photo/file of it by work stage (job-photos.js).
+let photosTabReady = false;
+function openJobPhotosMobile(houseNumber) {
+    if (!window.JobPhotos) return;
+    window.JobPhotos.open(houseNumber, { url: apiUrl, headers: () => mobileSessionHeaders() });
+}
+function initPhotosTab() {
+    const input = document.getElementById("phHouse");
+    if (!input) return;
+    const e = escapeHtmlMobile;
+    const why = text => { const w = document.getElementById("phWhy"); w.textContent = text || ""; w.hidden = !text; };
+    const list = () => {
+        const q = input.value.trim().toLowerCase();
+        const jobs = (state.dashboard?.jobs || []).filter(j => !q || [ j.houseNumber, j.hawbNumber, j.mawbNumber, j.customerName ].some(v => String(v || "").toLowerCase().includes(q))).slice(0, 20);
+        document.getElementById("phList").innerHTML = jobs.length ? `<p class="ph-sub">${q ? "งานที่ตรงกัน" : "งานล่าสุด"} · แตะเพื่อดูรูป</p>` + jobs.map(j => `<button type="button" class="ph-job" data-ph-house="${e(j.houseNumber)}"><b>${e(j.houseNumber)}</b><small>${e([ j.customerName, jobStatusTh(j.status) ].filter(Boolean).join(" · "))}</small></button>`).join("") : "";
+    };
+    const go = raw => {
+        const house = String(raw || input.value || "").trim();
+        if (!house) return why("พิมพ์หรือยิงเลข House ก่อน");
+        why("");
+        openJobPhotosMobile(house);
+    };
+    if (!photosTabReady) {
+        photosTabReady = true;
+        input.addEventListener("input", list);
+        input.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); go(); } });
+        document.getElementById("phGo").addEventListener("click", () => go());
+        document.getElementById("phCam").addEventListener("click", () => {
+            if (typeof window.openLiveScan !== "function") return why("ตัวสแกนยังไม่พร้อม");
+            window.openLiveScan(h => { input.value = h; go(h); });
+        });
+        document.getElementById("phList").addEventListener("click", ev => { const b = ev.target.closest("[data-ph-house]"); if (b) go(b.getAttribute("data-ph-house")); });
+        const st = document.createElement("style");
+        st.textContent = "#tab-photos{line-height:1.55}#tab-photos .ph-hint{color:#334155;margin:0 0 12px}#tab-photos .ph-l{display:block;font-weight:700;margin:0 0 6px}" +
+            "#tab-photos .ph-row{display:grid;grid-template-columns:1fr auto;gap:8px;margin:0 0 10px}#tab-photos .ph-row input{min-height:48px;font-size:17px}" +
+            "#tab-photos .ph-why{color:#b91c1c;font-weight:700}#tab-photos .ph-sub{color:#475569;font-size:14px;margin:14px 0 6px}" +
+            "#tab-photos .ph-job{display:block;width:100%;text-align:left;min-height:56px;padding:8px 12px;margin:0 0 8px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;color:#0f172a}" +
+            "#tab-photos .ph-job b{display:block;font-size:16px}#tab-photos .ph-job small{color:#475569;font-size:13px}";
+        document.head.appendChild(st);
+    }
+    list();
 }
 
 function mobileCompactJobRow(job) {
@@ -1617,6 +1661,7 @@ function showTab(tab) {
     if (tab === "attendance") initAttendanceTab();
     if (tab === "quality") window.MobileQuality?.renderQuality();
     if (tab === "move") window.MoveTab?.init();
+    if (tab === "photos") initPhotosTab();
 }
 
 function applyRoleVisibility() {
