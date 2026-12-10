@@ -1674,12 +1674,33 @@ function photoStampTime(at = new Date) {
     return new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(at);
 }
 
-// Draws the photo and adds a strip BELOW it with the time it was attached, so nothing in the photo is covered.
-function stampedPhotoCanvas(img, scale = 1, at = new Date) {
+// GPS for photo stamps. One reading serves photos attached within a minute, so a batch of
+// photos does not wait for GPS each time. Resolves null when location is off or not found.
+let photoStampGpsCache = null;
+function photoStampGps() {
+    if (photoStampGpsCache && Date.now() - photoStampGpsCache.at < 60e3) return photoStampGpsCache.ready;
+    const ready = new Promise(resolve => {
+        if (!navigator.geolocation) return resolve(null);
+        navigator.geolocation.getCurrentPosition(pos => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude, accuracy: pos.coords.accuracy }),
+            () => resolve(null), { enableHighAccuracy: true, timeout: 6e3, maximumAge: 60e3 });
+    });
+    photoStampGpsCache = { at: Date.now(), ready };
+    ready.then(gps => { if (!gps) photoStampGpsCache = null; });
+    return ready;
+}
+
+function photoStampGpsText(gps) {
+    return gps && Number.isFinite(gps.lat) && Number.isFinite(gps.lon) ? `GPS ${gps.lat.toFixed(5)}, ${gps.lon.toFixed(5)}` + (Number.isFinite(gps.accuracy) ? ` (±${Math.round(gps.accuracy)} ม.)` : "") : "GPS: ไม่มี";
+}
+
+// Draws the photo and adds a strip BELOW it with the time it was attached, who attached it and
+// the GPS (when given), so nothing in the photo is covered.
+function stampedPhotoCanvas(img, scale = 1, at = new Date, gps = undefined) {
     const W = Math.max(1, Math.round(img.width * scale));
     const H = Math.max(1, Math.round(img.height * scale));
     const fs = Math.max(16, Math.round(W / 28));
-    const strip = Math.round(fs * 2);
+    const lines = gps === undefined ? 1 : 2;
+    const strip = Math.round(fs * (lines === 1 ? 2 : 3.6));
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H + strip;
@@ -1691,7 +1712,12 @@ function stampedPhotoCanvas(img, scale = 1, at = new Date) {
     ctx.font = `600 ${fs}px Kanit, sans-serif`;
     ctx.textBaseline = "middle";
     const user = typeof currentUser === "function" ? currentUser() : null;
-    ctx.fillText([ `แนบรูป ${photoStampTime(at)} (เวลาไทย)`, user ? [ user.code, user.name ].filter(Boolean).join(" ") : "" ].filter(Boolean).join(" · "), Math.round(fs * .6), H + strip / 2);
+    const first = [ `แนบรูป ${photoStampTime(at)} (เวลาไทย)`, user ? [ user.code, user.name ].filter(Boolean).join(" ") : "" ].filter(Boolean).join(" · ");
+    if (lines === 1) ctx.fillText(first, Math.round(fs * .6), H + strip / 2);
+    else {
+        ctx.fillText(first, Math.round(fs * .6), H + fs * 1.1);
+        ctx.fillText(photoStampGpsText(gps), Math.round(fs * .6), H + fs * 2.5);
+    }
     return canvas;
 }
 
@@ -1712,15 +1738,21 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
             reader.readAsDataURL(file);
         });
     }
+    // uploadMeta returns {} for a photo that did not come from the in-app camera: only a
+    // real live-camera capture (captureSource set) skips the strip.
+    const meta = window.LivePhoto?.uploadMeta(file);
+    const live = meta && meta.captureSource ? meta : null;
+    // Live-camera photos already carry time and GPS; every other photo gets them in the strip.
+    const gpsReady = live ? Promise.resolve(null) : photoStampGps();
     return new Promise((resolve, reject) => {
         const img = new Image;
         const reader = new FileReader;
         reader.onload = () => {
-            img.onload = () => {
+            img.onload = async () => {
                 const scale = Math.min(1, maxWidth / img.width);
-                const live = window.LivePhoto?.uploadMeta(file);
+                const gps = await gpsReady;
                 const canvas = live ? document.createElement("canvas") : null;
-                const out = canvas || stampedPhotoCanvas(img, scale);
+                const out = canvas || stampedPhotoCanvas(img, scale, new Date, gps);
                 if (canvas) {
                     canvas.width = Math.round(img.width * scale);
                     canvas.height = Math.round(img.height * scale);
