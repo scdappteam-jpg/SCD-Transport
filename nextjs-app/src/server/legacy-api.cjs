@@ -4882,7 +4882,13 @@ async function handleApi(req, res, pathname) {
             clearTimeout(timeout);
             const data = await require('./scanner-response.cjs').readScannerResponse(scanRes);
             return sendJson(res, 200, data);
-        } catch (err) {
+        } catch (scanError) {
+            let err = scanError;
+            // The Python scan service is not running (or unreachable): read the photo in the app instead.
+            if (!err.statusCode) {
+                try { return sendJson(res, 200, await require('./barcode-evidence.cjs').readLocal(raw, false)); }
+                catch (localError) { err = localError; }
+            }
             return sendJson(res, err.statusCode || 503, {
                 error: err.statusCode ? err.message : 'ติดต่อบริการอ่านบาร์โค้ดไม่ได้ กรุณารอแล้วลองใหม่ ยังไม่อนุมัติ QA',
                 upstreamStatus: err.upstreamStatus

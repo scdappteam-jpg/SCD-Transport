@@ -9,17 +9,14 @@ const qa = require('../src/server/warehouse-quality.cjs');
 const legacy = (name: string) => readFileSync(new URL('../public/legacy/' + name, import.meta.url), 'utf8');
 const png = { fileName: 'barcode.png', mimeType: 'image/png', base64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4//8/AAX+Av6nNYGEAAAAAElFTkSuQmCC' };
 
-test('a scanner that is down gives a clear 503, not "fetch failed"', async () => {
+test('a scanner that is down falls back to the in-app reader (no "fetch failed")', async () => {
     const down = async () => { throw new TypeError('fetch failed'); };
-    await assert.rejects(scanImage(png, 'http://localhost:5000/scan', down), (error: { statusCode: number; message: string; code: string }) => {
-        assert.equal(error.statusCode, 503);
-        assert.equal(error.code, 'SCANNER_UNAVAILABLE');
-        assert.match(error.message, /ระบบอ่านบาร์โค้ดไม่ทำงานตอนนี้/);
-        assert.doesNotMatch(error.message, /fetch failed/);
+    // A 1-pixel image has no barcode: the in-app reader answers, so the person is told to rescan.
+    await assert.rejects(scanImage(png, 'http://localhost:5000/scan', down), (error: { statusCode: number; message: string }) => {
+        assert.equal(error.statusCode, 422);
+        assert.match(error.message, /ไม่พบบาร์โค้ด/);
         return true;
     });
-    const slow = async () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); };
-    await assert.rejects(scanImage(png, 'x', slow), /ตอบช้าเกินไป/);
 });
 
 test('phone keeps photos unless the server rejected the photo, and shows a preview', () => {
