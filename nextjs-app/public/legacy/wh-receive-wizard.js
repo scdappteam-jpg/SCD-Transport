@@ -58,13 +58,11 @@
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
 
   // ---------- screen ----------
-  var OFF_KEY = 'scdWhWizardOff';
   var $ = function (id) { return document.getElementById(id); };
   var built = false, current = '', qa = { house: '', approved: false, tagged: false, checkedAt: 0, loading: false };
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var user = function () { try { return currentUser(); } catch (e) { return null; } };
   var eligible = function () { var u = user(); return Boolean(u && api.ROLES.indexOf(u.role) >= 0); };
-  var off = function () { try { return sessionStorage.getItem(OFF_KEY) === '1'; } catch (e) { return false; } };
   var HOUSE_KEY = 'scdWhWizardHouse';
   // The House being received survives a reload: reopen it where it was.
   function restore() {
@@ -136,14 +134,12 @@
     '#wwRoot .ww-block{background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
     '#wwRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#wwRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
     '#wwRoot .ww-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#wwRoot .ww-row span{color:#64748b}' +
-    '#wwRoot .ww-full{display:block;margin:18px auto 0;background:none!important;color:#64748b!important;border:0!important;box-shadow:none!important;font-size:14px;text-decoration:underline;min-height:44px;width:auto}' +
     '#wwRoot button.ww-pick{display:block;width:100%;text-align:left;font:inherit;box-shadow:none;min-height:64px}#wwRoot .ww-list-h{margin:18px 0 4px;color:#334155;font-weight:600}#wwRoot .ww-empty{margin:18px 0;color:#64748b}' +
     // Counting step: only what to receive, the boxes and the correction card; no Master table.
     '#wwRoot #inboundReceiptPanel{display:flex;flex-direction:column}#wwRoot #inboundReceiptPanel>.receipt-card:not(.receipt-form):not(.rc-card){display:none}' +
     '#wwRoot #inboundReceiptPanel .rc-card{order:1;padding:0;border:0;background:none;box-shadow:none}#wwRoot #inboundReceiptPanel .rc-source,#wwRoot #inboundReceiptPanel .receipt-form>strong,#wwRoot #inboundReceiptPanel .receipt-form>p,#wwRoot #inboundReceiptPanel [data-receipt-save],#wwRoot #inboundReceiptPanel label:has([data-receipt-reason]){display:none}' +
     '#wwRoot #inboundReceiptPanel input[data-receipt-unit]{font-size:24px;font-weight:700;text-align:center}#wwRoot .ww-driver{font-size:18px;line-height:1.6;margin:0 0 6px}' +
     '#wwRoot .ww-add{display:block;width:100%;min-height:48px;margin:6px 0 10px;border-radius:12px;font-weight:700;border:1.5px dashed #2563eb;background:#eff6ff;color:#1d4ed8}#wwRoot .ww-attach .ww-card{margin-bottom:12px}#wwRoot .ww-attach .ww-row b{white-space:nowrap}' +
-    '#wwBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}' +
     // Refresh and Move Location under the hand-off, close and done steps.
     '#wwRoot .ww-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}#wwRoot .ww-tools[hidden]{display:none}' +
     '#wwRoot .ww-tools button{min-height:52px;border-radius:12px;font-weight:700;font-size:16px;background:#fff!important;color:#0b4ea2!important;border:1.5px solid #0b4ea2!important;box-shadow:none!important}' +
@@ -230,8 +226,7 @@
     rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK" data-no-i18n></div><h2 class="ww-title" id="wwTitle" data-no-i18n></h2>' +
       '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" data-no-i18n hidden></p>' +
       '<button type="button" class="ww-go" id="wwGo" data-no-i18n></button><div class="ww-sub" data-no-i18n><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
-      '<div class="ww-tools" id="wwTools" data-no-i18n hidden><button type="button" id="wwRefresh">↻ รีเฟรชสถานะ</button><button type="button" id="wwMoveLoc">ย้าย Location</button></div>' +
-      '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
+      '<div class="ww-tools" id="wwTools" data-no-i18n hidden><button type="button" id="wwRefresh">↻ รีเฟรชสถานะ</button><button type="button" id="wwMoveLoc">ย้าย Location</button></div>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('wwBody');
     body.addEventListener('click', function (e) {
@@ -317,20 +312,11 @@
     });
     // Move Location, in case the goods went to the wrong place: opens the Move menu with this House.
     $('wwMoveLoc').addEventListener('click', function () { var j = job(); if (j && window.MoveTab) window.MoveTab.open(j.houseNumber); });
-    $('wwFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
     var houseInput = $('scanHouse');
     if (houseInput) houseInput.addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
     document.body.classList.add('ww-on');
   }
 
-  // In the old form, a button back to the steps.
-  function offerBack() {
-    var panel = $('tab-inbound');
-    if (!panel || $('wwBack2')) return;
-    var b = el('button', { type: 'button', id: 'wwBack2' }, 'กลับไปหน้ารับเข้าแบบทีละขั้น');
-    b.addEventListener('click', function () { try { sessionStorage.removeItem(OFF_KEY); } catch (e) {} location.reload(); });
-    panel.insertBefore(b, panel.firstChild);
-  }
 
   function action(key, j) {
     switch (key) {
@@ -384,7 +370,11 @@
         // The Pickup Form is normally attached at the documents step (the driver brings it).
         var missing = j ? pickupRows(j).filter(function (x) { return !x.count; }) : [];
         if (missing.length && !pickupCovered(j) && !(f && f.files && f.files.length)) return why(missing.length > 1 || pickupRows(j).length > 1 ? 'ยังไม่ได้แนบใบ Cargo Pickup Form ของ ' + missing.map(function (x) { return x.label.split(' · ').slice(0, 2).join(' '); }).join(', ') + ' (หรือแนบหลักฐาน EI)' : 'แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
-        $('closeInboundBtn').click();
+        // QA normally closes the receipt; ask first so the receiver doesn't close it by accident.
+        var close = function () { $('closeInboundBtn').click(); };
+        if (typeof window.showConfirmSheet !== 'function') return close();
+        window.showConfirmSheet('ปิดงานรับเข้า House ' + (j ? j.houseNumber : '') + '?',
+          'ปกติ QA เป็นคนกดปิดงานนี้ที่แท็บแท็ก/QA กด ยืนยัน เฉพาะเมื่อแน่ใจว่าต้องปิดเอง', close, function () {});
       }];
       case 'done': return ['สแกน House ถัดไป', nextHouse];
     }
@@ -571,7 +561,6 @@
 
   function tick() {
     if (!eligible()) { if (built) location.reload(); return; }
-    if (off()) { offerBack(); return; }
     if (!built) build();
     restore();
     render();

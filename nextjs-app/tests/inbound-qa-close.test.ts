@@ -74,3 +74,11 @@ test('Receiving wizard: Refresh and Move Location buttons on the hand-off, close
     // Refresh reloads the jobs and this House's tag/QA state under the wait pop-up.
     assert.match(w, /\.then\(function \(\) \{ var k = job\(\) \|\| j; return k \? loadQa\(k, true\) : null; \}\);/);
 });
+
+test('Receiving wizard asks before the receiver closes the receipt (QA normally closes it)', () => {
+    const w = read('../public/legacy/wh-receive-wizard.js');
+    assert.match(w, /var close = function \(\) \{ \$\('closeInboundBtn'\)\.click\(\); \};/);
+    assert.match(w, /window\.showConfirmSheet\('ปิดงานรับเข้า House ' \+ \(j \? j\.houseNumber : ''\) \+ '\?',/);
+    assert.match(w, /'ปกติ QA เป็นคนกดปิดงานนี้ที่แท็บแท็ก\/QA กด ยืนยัน เฉพาะเมื่อแน่ใจว่าต้องปิดเอง', close, function \(\) \{\}\);/);
+    assert.doesNotMatch(w, /\n {8}\$\('closeInboundBtn'\)\.click\(\);\n {6}\}\];/);
+});
