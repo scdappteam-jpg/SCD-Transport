@@ -3669,6 +3669,14 @@ function outboundStepMissing(job, stepKey) {
     return (OUTBOUND_STEP_MILESTONES[stepKey] || []).filter(([done]) => !done(job || {})).map(([, label]) => label);
 }
 
+// The step timer starts by itself at the first real event of the step (scan, check, weigh).
+// A step already running or finished keeps its own start time; finishing stays a deliberate press.
+function autoStartStep(job, stepKey, stepName, userId, at) {
+    job.stepTracking ||= {};
+    if (job.stepTracking[stepKey]?.startedAt) return;
+    job.stepTracking[stepKey] = { stepKey, stepName, status: "InProgress", userId: userId || "unknown", startedAt: at, completedAt: "", durationMinutes: 0, autoStarted: true };
+}
+
 function updateTrackedStep(db, job, payload) {
     const stepKey = String(payload.stepKey || "").trim();
     if (!stepKey) throw new Error("ไม่พบขั้นตอนที่ต้องการบันทึก");
@@ -6680,12 +6688,8 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (flow.replayed) return sendJson(res, 200, { ok: true, replayed: true, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))), job: normalizeJob(splitLegs.plain(job)) });
         const checklist = Array.isArray(payload.checklist) ? payload.checklist : [];
-        const needsSticker = payload.pickupCase === "SpecialMD" || jobs.some(item => /wd|western digital/i.test(item.customerName || ""));
         if (checklist.length < 10) return sendJson(res, 422, {
             error: "ติ๊ก Checklist รับสินค้าให้ครบก่อน"
-        });
-        if (needsSticker && !String(payload.stickerColor || "").trim()) return sendJson(res, 422, {
-            error: "งานพิเศษ/WD ต้องระบุสีสติกเกอร์"
         });
         const pickupRows = normalizePickupItems(payload.pickupItems || "");
         try {
@@ -7126,14 +7130,10 @@ async function handleApi(req, res, pathname) {
         const wmLocation=location?null:target;
         const wmLocs=warehouseMapLocations(db);
         const isWd = /wd|western digital/i.test(job.customerName || "");
-        if (isWd && (!Array.isArray(payload.wdChecklist) || payload.wdChecklist.length < 4)) {
+        // Same rule as the shared check (warehouse-inbound.cjs): every WD item ticked.
+        if (isWd && require("./warehouse-inbound.cjs").wdKeys.some(key => !(payload.wdChecklist || []).includes(key))) {
             return sendJson(res, 422, {
-                error: "ติ๊ก Checklist สภาพสินค้า WD ให้ครบก่อนเก็บเข้า Location"
-            });
-        }
-        if (isWd && !String(payload.stickerColor || "").trim()) {
-            return sendJson(res, 422, {
-                error: "สินค้า WD ต้องระบุสีสติกเกอร์"
+                error: "ติ๊ก Checklist สภาพสินค้า WD ให้ครบทุกข้อก่อนเก็บเข้า Location"
             });
         }
         const finalLocId = location ? location.id : (wmLocation.code || wmLocation.id);
@@ -7188,7 +7188,6 @@ async function handleApi(req, res, pathname) {
         job.dimensionText = payload.dimensionText || job.dimensionText || "";
         job.trackType = payload.trackType || job.trackType || "Single";
         job.wdChecklist = Array.isArray(payload.wdChecklist) ? payload.wdChecklist : job.wdChecklist || [];
-        job.inboundStickerColor = payload.stickerColor || job.inboundStickerColor || "";
         if (payload.pallets !== undefined) job.warehousePallets = Number(payload.pallets) || 0;
         if (payload.boxes !== undefined) job.warehouseBoxes = Number(payload.boxes) || 0;
         job.updatedAt = nowIso();
@@ -7384,7 +7383,8 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
-        const missingLithiumDocs = job.requiresLithiumDocs && !payload.lithiumDocBase64;
+        // A Lithium document attached earlier (Console Office or Cargo Transfer) counts: no second upload.
+        const missingLithiumDocs = job.requiresLithiumDocs && !payload.lithiumDocBase64 && !lithiumControl.hasDocument(db, job);
         if (missingLithiumDocs) return sendJson(res, 422, {
             error: "ต้องแนบเอกสาร Lithium"
         });
@@ -7398,6 +7398,8 @@ async function handleApi(req, res, pathname) {
             job.lithiumDocumentFileIds = [ ...new Set([ ...(job.lithiumDocumentFileIds || []), lithiumFile?.fileId || "attached" ]) ];
         }
         job.documentValidated = true;
+        job.documentValidatedAt = nowIso();
+        autoStartStep(job, "outbound_terminal", "Terminal Check, Weight & X-Ray", payload.userId, job.documentValidatedAt);
         if (Array.isArray(payload.terminalDocChecklist)) {
             job.terminalDocChecklist = payload.terminalDocChecklist;
         }
@@ -7455,6 +7457,7 @@ async function handleApi(req, res, pathname) {
             terminalProfileNote: TERMINAL_PROFILES[terminal]?.note || "",
             updatedAt: now
         });
+        autoStartStep(job, "outbound_delivery", "WH3 Dispatch & Delivery", payload.userId, now);
         logActivity(db, {
             houseNumber: job.houseNumber,
             userId: payload.userId,
@@ -7570,6 +7573,7 @@ async function handleApi(req, res, pathname) {
         job.cargoTransferNote = payload.note || job.cargoTransferNote || "";
         job.status = "OutboundPicking";
         job.outboundPickedAt = nowIso();
+        autoStartStep(job, "outbound_picking", "Picking", payload.userId, job.outboundPickedAt);
         if (job.locationId) {
             const location = db.locations.find(item => item.id === job.locationId);
             if (location) {
@@ -7613,6 +7617,7 @@ async function handleApi(req, res, pathname) {
             });
         }
         job.outboundFoundAt = nowIso();
+        autoStartStep(job, "outbound_locate", "Locate", payload.userId, job.outboundFoundAt);
         job.outboundFoundBy = payload.userId || "";
         job.status = "OutboundLocated";
         job.updatedAt = nowIso();
@@ -7823,6 +7828,7 @@ async function handleApi(req, res, pathname) {
         if (job.weighStartedAt && !job.weighEndedAt) return sendJson(res, 200, { ok: true, idempotent: true, weighStartedAt: job.weighStartedAt });
         const terminal = normalizeTerminal(job.terminalDestination || payload.terminalDestination || job.destination || "TG");
         job.weighStartedAt = nowIso();
+        autoStartStep(job, "outbound_terminal", "Terminal Check, Weight & X-Ray", payload.userId, job.weighStartedAt);
         job.unloadingStartedAt = job.unloadingStartedAt || job.weighStartedAt;
         job.terminalWorkflowStatus = "UnloadingStarted";
         job.terminalDestination = terminal;
@@ -8037,6 +8043,8 @@ async function handleApi(req, res, pathname) {
             job.billingDocuments = docs;
             job.status = ready ? "BillingReviewed" : "PendingBillingReview";
             job.updatedAt = nowIso();
+            job.billingReviewedAt = job.updatedAt;
+            job.billingReviewedBy = payload.userId || "";
             if (!ready) documentProblems.push({
                 houseNumber: job.houseNumber,
                 documents: docs
@@ -8253,6 +8261,8 @@ async function handleApi(req, res, pathname) {
         job.billingDocuments = docs;
         job.status = approved ? "BillingReviewed" : "PendingBillingReview";
         job.updatedAt = nowIso();
+        job.billingReviewedAt = job.updatedAt;
+        job.billingReviewedBy = payload.userId || "";
         await createAlert(db, approved ? `เอกสารพร้อมวางบิล: ${job.houseNumber}` : `พักรายการวางบิล: ${job.houseNumber}`, approved ? "info" : "warning");
         writeDb(db);
         return sendJson(res, 200, {

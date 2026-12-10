@@ -84,9 +84,7 @@ function tagPlan(db, job, actor, p, scans, at) {
     const tags = scanSet(db,job,mode,scans);
     const revision = job.tagInspection?.revision || 0;
     if (p.expectedRevision !== revision) fail('แท็กเปลี่ยนแล้ว กรุณารีเฟรช');
-    const stickerColor=String(p.stickerColor??job.inboundStickerColor??job.stickerColor??'').trim();
-    if (stickerColor.length>80) fail('สีแท็กยาวเกินกำหนด',422);
-    return {revision:revision+1,mode,stickerColor,tags,taggedBy:actor.id,taggedAt:at};
+    return {revision:revision+1,mode,tags,taggedBy:actor.id,taggedAt:at};
 }
 function approvalPlan(db, job, actor, p, scans, at) {
     // WH staff rotate duties, so they may QA too; never a House they tagged themselves (below).
@@ -104,7 +102,6 @@ function approvalPlan(db, job, actor, p, scans, at) {
 }
 function applyTag(job, record) {
     job.trackType=record.mode;
-    job.inboundStickerColor=record.stickerColor;
     record.identity=identity(job);
     job.tagInspectionHistory = [...job.tagInspectionHistory || [],record];
     job.tagInspection = record;
@@ -154,7 +151,7 @@ function enforceMovement(db,path,p) {
         if (!inboundPutawayPaths.has(path) && path !== '/api/warehouse/location/release') require('./inbound-receipts.cjs').assertReceiptComplete(job);
         if(inboundPutawayPaths.has(path))inbound.assertPutaway(db,job,p);
         if (relocates(db,job,path,p)) p.moveScan = moveScan(db,job,p);
-        if ((p.trackType && p.trackType!==(job.trackType||'Single')) || (p.stickerColor && p.stickerColor!==(job.inboundStickerColor||''))) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
+        if (p.trackType && p.trackType!==(job.trackType||'Single')) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
     }
 }
 module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};

@@ -189,8 +189,6 @@
 
     var check = step('check');
     take(check, document.querySelector('#tab-pickup .checklist-card'));
-    take(check, 'driverStickerColor', 'สี Sticker (เฉพาะงานพิเศษ/WD)');
-    take(check, 'stickerNotice');
     take(check, document.querySelector('#tab-pickup .route-note'));
     take(check, 'driverInspectorName', 'ชื่อผู้ตรวจสอบ');
     take(check, 'driverReceiverName', 'ชื่อผู้รับของ');
@@ -321,8 +319,6 @@
         setFlag('count', true); }];
       case 'check': return ['ตรวจครบแล้ว ไปต่อ →', function () {
         if (!checksDone()) return why('ติ๊กให้ครบทุกข้อก่อน');
-        var special = false; try { special = isSpecialOrWd(); } catch (e) {}
-        if (special && !String(($('driverStickerColor') || {}).value || '').trim()) return why('งานพิเศษ/WD ต้องกรอกสี Sticker');
         if (!namesReady()) return why('ใส่ชื่อผู้ตรวจและผู้รับของให้ครบ');
         setFlag('check', true); }];
       case 'photos': return ['ถ่ายครบแล้ว ไปต่อ →', function () { if (!photosReady()) return why('ถ่ายรูปให้ครบทั้ง 3 อย่างก่อน'); setFlag('photos', true); }];

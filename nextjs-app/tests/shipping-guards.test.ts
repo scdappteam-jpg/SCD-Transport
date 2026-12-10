@@ -127,8 +127,11 @@ test('Master scope normalizes separators and supports masterNumber fallback with
 
 test('actual load handler lets WH Staff complete loading but refuses Terminal milestones before any writes',async()=>{
     const f=route(fixture(),'WH_Staff'),j=f.db.jobs[0];
-    delete j.goodsLoadedAt;delete j.terminalArrivedAt;j.status='AOTQueueApproved';
+    delete j.goodsLoadedAt;delete j.terminalArrivedAt;delete j.cargoTransferIssuedAt;j.status='AOTQueueApproved';
     let r=await f.call('load-bay',{phase:'wh3-load-start'});assert.equal(r.code,200);
+    r=await f.call('load-bay',{arrived:false,imageBase64:png,mimeType:'image/png'});
+    assert.equal(r.code,409,'leaving WH3 needs the Cargo Transfer, like Operations Control');assert.ok(!j.goodsLoadedAt);
+    j.cargoTransferIssuedAt='2026-12-10T08:00:00.000Z';
     r=await f.call('load-bay',{arrived:false,imageBase64:png,mimeType:'image/png'});
     assert.equal(r.code,200);assert.equal(j.status,'GoodsLoaded');assert.ok(j.goodsLoadedAt);
     for(const p of [{phase:'queue'},{arrived:true}]){

@@ -93,11 +93,18 @@ function prepare(db, payload, findJob) {
     } else {
         if (jobs.some(job=>job.cargoTransferIssuedAt)) fail('งานนี้มีใบ Cargo Transfer แล้ว กรุณาโหลดใบเดิมเพื่อพิมพ์ซ้ำหรือบันทึกท้ายใบ',409);
         files(payload.permitFiles, 'Permit', true);
-        files(payload.lithiumFiles, 'Lithium', jobs.some(job => job.requiresLithiumDocs || /lithium/i.test(job.productType || '')));
+        // Lithium document is asked once: not again if it is already attached to the House.
+        const lithium = require('./lithium-control.cjs');
+        files(payload.lithiumFiles, 'Lithium', jobs.some(job => (job.requiresLithiumDocs || /lithium/i.test(job.productType || '')) && !lithium.hasDocument(db, job)));
         // Validate every selected House before the adapter saves any file or changes any job.
         for (const job of jobs) {
             if (!job.csConfirmed) fail(`House ${job.houseNumber} ยังรอ CS ยืนยัน`, 409);
             if (!receipts.house(job).complete) fail(`House ${job.houseNumber} ยังไม่ยืนยันยอดรับจริงครบทุกหน่วยที่ WH3`, 409);
+        }
+        // Driver and vehicle come from the AOT booking or the job when the form leaves them blank.
+        const source = jobs[0];
+        for (const [key, value] of [['driverName', source.aotDriverName || source.driverName], ['vehiclePlate', source.aotVehiclePlate || source.vehiclePlate], ['vehicleType', source.aotVehicleType || source.vehicleType]]) {
+            if (typeof payload[key] !== 'string' || !payload[key].trim()) payload[key] = String(value || '');
         }
         metadata(payload);
     }

@@ -911,6 +911,7 @@ function unlockOutboundWorkflow(value, source = "scanner") {
     prefillFromJob("aotVehiclePlate", job.aotVehiclePlate || job.vehiclePlate, job.houseNumber);
     prefillFromJob("aotDriverName", job.aotDriverName || job.driverName, job.houseNumber);
     prefillFromJob("aotVehicleType", job.aotVehicleType || job.vehicleType, job.houseNumber);
+    prefillFromJob("aotVehicleModel", job.aotVehicleModel || job.vehicleModel, job.houseNumber);
     if (job.terminalDestination && $("#terminalDestination")) prefillFromJob("terminalDestination", job.terminalDestination, job.houseNumber);
     updateTerminalRequirements();
     toast(source === "camera" ? `สแกนพบ ${job.houseNumber}` : `เปิดงาน ${job.houseNumber}`);
@@ -957,7 +958,6 @@ function unlockInboundWorkflow(value, source = "scanner") {
     if (!job) throw new Error("ไม่พบ House นี้ในระบบ กรุณาสแกนใหม่");
     $("#scanHouse").value = job.houseNumber;
     state.inboundUnlockedHouse = job.houseNumber;
-    prefillFromJob("inboundStickerColor", job.inboundStickerColor || job.stickerColor, job.houseNumber);
     updateInboundInfo();
     renderInboundGuide();
     toast(source === "camera" ? `สแกนพบ ${job.houseNumber}` : `เปิดงานรับเข้า ${job.houseNumber}`);
@@ -1195,17 +1195,11 @@ function isSpecialOrWd(job = currentPickupJob()) {
 
 function updatePickupFlowNotice(job = currentPickupJob()) {
     const notice = $("#driverFlowNotice");
-    const stickerNotice = $("#stickerNotice");
-    if (!notice || !stickerNotice) return;
+    if (!notice) return;
     const pickupCase = $("#driverPickupCase").value;
-    const special = isSpecialOrWd(job);
     notice.classList.toggle("warning", pickupCase === "SpecialMD");
     notice.querySelector("strong").textContent = pickupCase === "SpecialMD" ? "งานพิเศษ/MD: คนขับต้องไปรับ Cargo Pickup Form ที่ WH3" : "งานทั่วไป: คนขับกรอก/เขียน Cargo Pickup Form เองได้";
     notice.querySelector("span").textContent = pickupCase === "SpecialMD" ? "หลังรับฟอร์มแล้วให้เริ่มรอบรับสินค้า และกดถึงจุดรับเมื่อรถถึงคลังลูกค้า" : "เริ่มรอบรับสินค้า แล้วกดถึงจุดรับสินค้าเมื่อรถถึงคลังลูกค้า";
-    stickerNotice.classList.toggle("warning", special);
-    stickerNotice.classList.toggle("ok", !special);
-    stickerNotice.querySelector("strong").textContent = special ? "ต้องแปะ Sticker สี" : "ไม่บังคับ Sticker";
-    stickerNotice.querySelector("span").textContent = special ? "กรุณากรอกสี Sticker ก่อนกดโหลดสินค้าขึ้นรถ" : "ถ้าไม่ใช่งานพิเศษ/WD สามารถข้ามสี Sticker ได้";
 }
 
 // A House split over several trucks: this driver carries only their share.
@@ -1229,7 +1223,6 @@ function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     const missing = [];
     if (!state.pickupStartTime) missing.push("กดถึงจุดรับสินค้าแล้วก่อนรับสินค้า");
     if ($$(".pickup-check").length && checkedPickupItems().length < 10) missing.push("ติ๊กตรวจสินค้า 10 รายการให้ครบ");
-    if (isSpecialOrWd() && !$("#driverStickerColor").value.trim()) missing.push("กรอกสี Sticker สำหรับงานพิเศษ/WD");
     if (!$("#driverPickupItems").value.trim()) missing.push("เพิ่ม House/Destination อย่างน้อย 1 งาน");
     if (requireLoaded && !state.cargoLoaded) missing.push("กดโหลดสินค้าขึ้นรถก่อนจบงาน");
     const hasSimulatedEvidence = state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible();
@@ -1537,7 +1530,6 @@ function applyDriverJob(houseNumber) {
         if ($("#loadCargoBtn")) $("#loadCargoBtn").textContent = "โหลดสินค้าขึ้นรถ / Load Cargo";
         $("#driverHouse").value = "";
         $("#driverPickupCase").value = "GeneralManual";
-        $("#driverStickerColor").value = "";
         $("#driverCustomerName").readOnly = false;
         $("#driverStartPlace").readOnly = false;
         $("#driverVehiclePlate").readOnly = false;
@@ -1566,7 +1558,6 @@ function applyDriverJob(houseNumber) {
     $("#driverVehiclePlate").value = job.vehiclePlate || "";
     $("#driverStartPlace").value = job.pickupLocation || job.startPlace || "";
     $("#driverEndPlace").value = "";
-    $("#driverStickerColor").value = job.stickerColor || "";
     $("#driverCustomerName").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     $("#driverStartPlace").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
     $("#driverVehiclePlate").readOnly = Boolean(job.adminPrepared || job.cargoFormMode === "AdminPrepared");
@@ -1785,6 +1776,21 @@ function mobileAirportTiming(job, now = Date.now()) {
     return {risk, label: riskTh[risk] || "ยังไม่ถึงกำหนด"};
 }
 
+// Lithium document is uploaded once: Console Office or the Cargo Transfer may already have it.
+function lithiumDocStillNeeded(job) {
+    return Boolean(job?.requiresLithiumDocs && !(job.lithiumDocumentFileIds || []).length && !job.lithiumConsoleConfirmedAt && !job.cargoTransferLithiumAttached);
+}
+
+// What WH3 already confirmed comes pre-ticked at the Terminal; Check House only unticks what is missing.
+const WH3_TO_TERMINAL_DOC = { permit: "permit", outbound_weighing_slip: "weigh_slip", airline_specific: "airline", security_original: "security", lithium_document: "lithium_doc" };
+function prefillTerminalDocChecks(job) {
+    if (!job || $("#terminalHouse")?.dataset.docPrefill === job.houseNumber) return;
+    const done = new Set(Object.entries(WH3_TO_TERMINAL_DOC).filter(([wh3]) => (job.wh3PreDispatchChecklist || []).includes(wh3)).map(([, terminal]) => terminal));
+    if (job.cargoTransferIssuedAt) done.add("cargo_transfer");
+    $$(".terminal-doc-check").forEach(box => { box.checked = done.has(box.value); });
+    if ($("#terminalHouse")) $("#terminalHouse").dataset.docPrefill = job.houseNumber;
+}
+
 function updateTerminalRequirements() {
     const job = findAnyJob(terminalHouseValue());
     const terminal = ($("#terminalDestination")?.value || job?.terminalDestination || job?.destination || "TG").toUpperCase();
@@ -1806,7 +1812,9 @@ function updateTerminalRequirements() {
         aotLink.hidden = !/^https:\/\//.test(url);
         if (!aotLink.hidden) aotLink.href = url;
     }
-    $("#lithiumDocLabel").textContent = job?.requiresLithiumDocs ? "เอกสารลิเธียม / Permit (Required)" : "เอกสารเพิ่มเติม / Optional document";
+    $("#lithiumDocLabel").textContent = lithiumDocStillNeeded(job) ? "เอกสารลิเธียม (ต้องแนบ) / Lithium document (Required)"
+        : job?.requiresLithiumDocs ? "เอกสารลิเธียมแนบไว้แล้ว ไม่ต้องแนบซ้ำ / Lithium document already attached" : "เอกสารเพิ่มเติม / Optional document";
+    prefillTerminalDocChecks(job);
     const info = $("#terminalJobInfo");
     const locationInfo = $("#outboundLocationInfo");
     if (!info) return;
@@ -2100,7 +2108,6 @@ function bindEvents() {
             houseNumbers: pickupHouseNumbers(),
             userId: state.currentUserId,
             pickupCase: $("#driverPickupCase").value,
-            stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),
             pickupItems: syncPickupItemsText(),
             endPlace: computedEndPlace(),
@@ -2144,7 +2151,6 @@ function bindEvents() {
             cargoImages: cargoImages,
             doorClosedImages: doorClosedImages,
             pickupCase: $("#driverPickupCase").value,
-            stickerColor: $("#driverStickerColor").value.trim(),
             checklist: checkedPickupItems(),
             pieceCount: $("#driverPieceCount").value,
             pickupItems: syncPickupItemsText(),
@@ -2224,7 +2230,6 @@ function bindEvents() {
             trackType: $("#trackType").value,
             dimensionText: $("#dimensionText").value.trim(),
             wdChecklist: inboundWdChecklist(),
-            stickerColor: $("#inboundStickerColor").value.trim(),
             pallets: parseInt($("#inboundPallets")?.value) || 0,
             boxes: parseInt($("#inboundBoxes")?.value) || 0
         });
@@ -2299,7 +2304,7 @@ function bindEvents() {
     }));
     $("#validateDocBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         const job = findAnyJob(terminalHouseValue());
-        if (job?.requiresLithiumDocs && !$("#lithiumDoc").files.length) {
+        if (lithiumDocStillNeeded(job) && !$("#lithiumDoc").files.length) {
             throw new Error("ต้องแนบเอกสารลิเธียม / Lithium document required");
         }
         const checkedDocs = $$(".terminal-doc-check:checked").map(cb => cb.value);
@@ -2325,7 +2330,8 @@ function bindEvents() {
         toast("ตรวจเอกสารสำเร็จ / Validated");
     }));
     $("#locateGoodsBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
-        const scannedHouse = normalizeHouseBarcode($("#outboundFoundScan").value || terminalHouseValue());
+        // The label on the goods must be scanned: never fall back to the House typed above.
+        const scannedHouse = normalizeHouseBarcode($("#outboundFoundScan").value);
         if (!scannedHouse) throw new Error("กรุณาสแกนป้าย House ที่ตัวสินค้า");
         await api("/api/outbound/confirm-location", {
             houseNumber: terminalHouseValue(),

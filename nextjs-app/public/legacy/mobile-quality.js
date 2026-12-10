@@ -112,7 +112,6 @@
             byId("mqTagBtn").disabled = byId("mqQaBtn").disabled = photos.length < need;
         }
         renderPair();
-        if (tag?.stickerColor && !byId("mqColor").value) byId("mqColor").value = tag.stickerColor;
     }
     function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
     function resetToPick(reload = true) {
@@ -209,7 +208,6 @@
             await api("/api/warehouse/quality/" + kind, {
                 houseNumber: house,
                 tagMode: byId("mqMode").value,
-                stickerColor: byId("mqColor").value.trim(),
                 expectedRevision: qualityJob.tagInspection?.revision || 0,
                 scanImages
             });
