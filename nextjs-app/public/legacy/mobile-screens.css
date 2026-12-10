@@ -316,6 +316,7 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mq-wait-item b{font-size:15px;font-variant-numeric:tabular-nums}
 .mq-wait-item span{grid-column:1;color:#475569;font-size:13px}
 .mq-wait-item em{grid-column:2;grid-row:1/3;align-self:center;color:#0b4ea2;font-size:13px;font-style:normal;font-weight:700}
+.mq-wait-h{margin:14px 0 6px;color:#475569;font-size:13px;line-height:1.6;font-weight:600}.mq-wait-soon{background:#f8fafc;border-style:dashed;cursor:default}.mq-wait-soon em{color:#64748b}
 .mq-next{margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#f1f5f9;color:#334155;font-size:14px;line-height:1.6}
 .mq-next-act{background:#e8f0fb;color:#0b3d80;font-weight:700}
 .mq-next-done{background:#e7f6ec;color:#166534}

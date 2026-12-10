@@ -162,11 +162,22 @@
                     if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
                 }
             }
+            // QA: Houses already tagged but not yet put away. Shown so QA knows they are coming;
+            // they cannot be checked until they are in a Location (QA checks them there).
+            const coming = [];
+            if (kinds.includes("qa")) {
+                const data = await api("/api/warehouse/quality?waiting=putaway", null, "GET");
+                for (const j of data.jobs || []) if (j.tagInspection?.taggedBy !== mine && !rows.some(x => x.j.houseNumber === j.houseNumber)) coming.push(j);
+            }
+            const comingHtml = coming.length
+                ? `<p class="mq-wait-h">ติดแท็กแล้ว รอเก็บเข้า Location (${coming.length}) · ยังตรวจไม่ได้ จะขึ้นด้านบนเมื่อเก็บเข้า Location แล้ว</p>` +
+                  coming.map(j => `<div class="mq-wait-item mq-wait-soon" role="listitem" aria-disabled="true"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>รอเก็บเข้า Location</em></div>`).join("")
+                : "";
             waitLoadedAt = Date.now();
             section.hidden = false;
-            byId("mqWaitList").innerHTML = rows.length
+            byId("mqWaitList").innerHTML = (rows.length
                 ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" + (j.location ? " · " + esc(j.location) : "") }[kind]}</em></button>`).join("")
-                : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`;
+                : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`) + comingHtml;
         } finally { waitBusy = false; }
     }
     // ---------- Pair scan (Master/Flight changed after QA) ----------
@@ -331,7 +342,7 @@
         act("mqPairBtn", submitPair);
         act("mqWaitRefresh", loadWaiting);
         byId("mqWaitList").addEventListener("click", e => {
-            const item = e.target.closest(".mq-wait-item");
+            const item = e.target.closest(".mq-wait-item:not(.mq-wait-soon)");
             if (!item) return;
             runAction(item, () => findQuality(item.dataset.house));
         });
