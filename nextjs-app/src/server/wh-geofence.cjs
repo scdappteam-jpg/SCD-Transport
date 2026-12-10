@@ -5,6 +5,7 @@
 "use strict";
 
 const attendanceShift = require("./attendance-shift.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
+const hrSecurity = require("./hr-security.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
 
 const STAFF = new Set(["WH_Staff", "WH3_TeamLeader", "Tagging_Staff", "QA_Inspector", "Check_House"]);
 const DEFAULT_RADIUS = 100;
@@ -27,7 +28,7 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
 function enforce(db, actor, nowIso) {
     const { enabled, radiusMeters } = settings(db);
     if (!enabled || !actor || !STAFF.has(actor.role)) return null;
-    const points = (db.hr?.checkInLocations || []).filter(l => l.active !== false && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
+    const points = (db.hr?.checkInLocations || []).filter(l => hrSecurity.siteUsableBy(l, actor) && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
     if (!points.length) fail("เปิดบังคับรัศมีคลังแล้ว แต่ยังไม่ได้ตั้งพิกัดคลัง กรุณาให้ Admin ตั้งพิกัดจุดเช็คอิน", 409);
     const open = (db.attendance || []).filter(r => r.userId === actor.id && attendanceShift.isCurrent(r, Date.parse(nowIso)) && attendanceShift.isOpen(r) && r.isSimulation !== true && Number.isFinite(Number(r.checkInLat)) && Number.isFinite(Number(r.checkInLon)));
     if (!open.length) fail(`ต้องลงเวลาเข้างานในรัศมี ${radiusMeters} ม. จากคลังก่อนสแกนหรือย้ายสินค้า`);
@@ -43,7 +44,7 @@ function readSettings(db, p) {
     const radius = p.warehouseScanRadiusMeters === undefined ? current.radiusMeters : Number(p.warehouseScanRadiusMeters);
     if (typeof enabled !== "boolean") fail("ค่าบังคับรัศมีคลังไม่ถูกต้อง", 422);
     if (!Number.isFinite(radius) || radius < 20 || radius > 5000) fail("รัศมีคลังต้องอยู่ระหว่าง 20–5000 เมตร", 422);
-    if (enabled && !(db.hr?.checkInLocations || []).some(l => l.active !== false)) fail("ตั้งพิกัดจุดเช็คอินใน HR ก่อนเปิดบังคับรัศมีคลัง", 422);
+    if (enabled && !(db.hr?.checkInLocations || []).some(l => hrSecurity.realSite(l))) fail("ตั้งพิกัดจุดเช็คอินใน HR ก่อนเปิดบังคับรัศมีคลัง", 422);
     return { warehouseScanGeofence: enabled, warehouseScanRadiusMeters: radius };
 }
 

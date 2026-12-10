@@ -10105,7 +10105,7 @@ async function handleApi(req, res, pathname) {
             location = { id: `LOC-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, createdAt: nowIso() };
             db.hr.checkInLocations.push(location);
         }
-        Object.assign(location, { name, latitude, longitude, radiusMeters, active: payload.active !== false, branch: String(payload.branch || "").trim().slice(0, 160), updatedAt: nowIso() });
+        Object.assign(location, { name, latitude, longitude, radiusMeters, active: payload.active !== false, testOnly: payload.testOnly === true, branch: String(payload.branch || "").trim().slice(0, 160), updatedAt: nowIso() });
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());
         writeDb(db);
         return sendJson(res, 200, { ok: true, location, checkInLocations: db.hr.checkInLocations });
@@ -10118,7 +10118,7 @@ async function handleApi(req, res, pathname) {
         const defaultRadiusMeters = Number(payload.defaultRadiusMeters);
         if (!Number.isFinite(defaultRadiusMeters) || defaultRadiusMeters < 20 || defaultRadiusMeters > 5000) return sendJson(res, 400, { error: "รัศมีต้องอยู่ระหว่าง 20 ถึง 5,000 เมตร" });
         const enforceAssignedLocations = payload.enforceAssignedLocations === true;
-        if (enforceAssignedLocations && !(db.hr.checkInLocations || []).some(location => location.active !== false)) return sendJson(res, 409, { error: "ต้องสร้างจุดเช็กอินอย่างน้อย 1 จุดก่อนเปิดบังคับ GPS" });
+        if (enforceAssignedLocations && !(db.hr.checkInLocations || []).some(location => location.active !== false && location.testOnly !== true)) return sendJson(res, 409, { error: "ต้องสร้างจุดเช็กอินอย่างน้อย 1 จุดก่อนเปิดบังคับ GPS" });
         const previousAttendance = db.hr.settings.attendance || {};
         const requireSelfie = typeof payload.requireSelfie === "boolean" ? payload.requireSelfie : previousAttendance.requireSelfie !== false;
         db.hr.settings.attendance = { ...previousAttendance, defaultRadiusMeters, enforceAssignedLocations, requireSelfie };
