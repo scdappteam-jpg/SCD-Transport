@@ -35,5 +35,15 @@ test('the wall QR and its sign-in page also leave LINE', () => {
   const qr = readFileSync(new URL('../src/app/attendance-qr/page.tsx', import.meta.url), 'utf8');
   assert.match(qr, /"https:\/\/scd-transport\.co\.th\/attendance-auth\?openExternalBrowser=1"/);
   const auth = readFileSync(new URL('../src/app/attendance-auth/page.tsx', import.meta.url), 'utf8');
-  assert.match(auth, /<Script id="camera-browser-guide" src="\/legacy\/browser-guide\.js\?v=20261209"/);
+  assert.match(auth, /<Script id="camera-browser-guide" src="\/legacy\/browser-guide\.js\?v=20261210"/);
+});
+
+test('location refused opens the location help sheet, only after a button press', () => {
+  assert.equal(typeof guide.locationFailed, 'function');
+  const mobile = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
+  assert.match(mobile, /if \(askedByPerson && problem\.kind === "permission"\) window\.CameraHelp\?\.locationFailed\?\.\(\)/);
+  assert.match(mobile, /if \(problem\.kind === "permission"\) window\.CameraHelp\?\.locationFailed\?\.\(\);\n\s+reject\(/);
+  assert.match(mobile, /setupAttendanceGps\(true\);/);
+  const src = readFileSync(new URL('../public/legacy/browser-guide.js', import.meta.url), 'utf8');
+  assert.match(src, /title: 'ต้องกดอนุญาตให้ใช้ตำแหน่ง'/);
 });

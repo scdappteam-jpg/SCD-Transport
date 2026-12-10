@@ -2801,7 +2801,7 @@ function attendanceGpsProblem(error) {
     return { message: "จับสัญญาณตำแหน่งไม่ได้ (มักเกิดในอาคารหรือใต้หลังคา) เปิดตำแหน่งของเครื่องและ Wi‑Fi ไว้ ขยับไปที่โล่งหรือใกล้ประตู แล้วกดเปิด GPS อีกครั้ง", kind: "signal" };
 }
 
-function setupAttendanceGps() {
+function setupAttendanceGps(askedByPerson = false) {
     const gpsText = $("#attGpsText");
     const gpsIcon = $("#attGpsIcon");
     if (!navigator.geolocation) {
@@ -2820,6 +2820,8 @@ function setupAttendanceGps() {
         updateAttendanceGeofenceStatus(pos.coords.latitude, pos.coords.longitude);
     }, err => {
         const problem = attendanceGpsProblem(err);
+        // Opening the page stays quiet; the help sheet comes up only when the person pressed something.
+        if (askedByPerson && problem.kind === "permission") window.CameraHelp?.locationFailed?.();
         if (gpsText) gpsText.textContent = problem.kind === "permission" ? "ยังไม่ได้รับสิทธิ์ตำแหน่ง" : "ยังจับสัญญาณตำแหน่งไม่ได้";
         if (gpsIcon) gpsIcon.textContent = "⚠";
         renderAttendanceGeofenceError(problem.message, problem.kind);
@@ -2886,7 +2888,7 @@ function requestAttendanceGpsPermission() {
         status.className = "att-geofence-status checking";
         status.innerHTML = "<strong>กำลังขอสิทธิ์ GPS...</strong><span>กดอนุญาตเมื่อเบราว์เซอร์แจ้งเตือน</span>";
     }
-    setupAttendanceGps();
+    setupAttendanceGps(true);
     if (attState.currentRecord) startAttendanceLocationTracking(attState.currentRecord, true);
 }
 
@@ -2997,7 +2999,11 @@ function refreshGpsForAtt() {
             attState.gpsLat = pos.coords.latitude;
             attState.gpsLon = pos.coords.longitude;
             resolve({ gpsLat: pos.coords.latitude, gpsLon: pos.coords.longitude, accuracy: pos.coords.accuracy });
-        }, error => reject(new Error(attendanceGpsProblem(error).message)));
+        }, error => {
+            const problem = attendanceGpsProblem(error);
+            if (problem.kind === "permission") window.CameraHelp?.locationFailed?.();
+            reject(Object.assign(new Error(problem.message), { attCode: problem.kind === "permission" ? "GPS_DENIED" : "GPS_SIGNAL" }));
+        });
     });
 }
 

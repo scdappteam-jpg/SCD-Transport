@@ -367,7 +367,9 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
             const callbacks: { ok?: (position: unknown) => void; error?: (error: unknown) => void } = {};
             const calls: Record<string, unknown>[] = [];
             const state = { gpsLat: 99, gpsLon: 99, photoBase64: 'photo', currentRecord: {} };
+            let locationHelp = 0;
             const context = vm.createContext({
+                window: { CameraHelp: { locationFailed: () => { locationHelp++; } } },
                 attState: state,
                 navigator: { geolocation: { getCurrentPosition: (ok: (position: unknown) => void, error: (error: unknown) => void, options: Record<string, unknown>) => {
                     callbacks.ok = ok; callbacks.error = error;
@@ -396,6 +398,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
                 assert.equal(calls[0].gpsLon, 100.5);
                 assert.equal(calls[0].photo, 'data:image/jpeg;base64,selfie');
             } else {
+                assert.equal(locationHelp, 1, 'location refused opens the help sheet');
                 assert.equal(state.gpsLat, null);
                 assert.equal(state.gpsLon, null);
             }
