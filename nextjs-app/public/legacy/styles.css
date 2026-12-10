@@ -845,3 +845,17 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .hr-shift-row .hr-shift-active input{width:20px;height:20px}
 .hr-shift-actions{display:flex;gap:10px;flex-wrap:wrap}
 @media (max-width:720px){.hr-shift-row{grid-template-columns:1fr 1fr}}
+/* Group wizard step 1: add Houses from another day or a sister company. */
+.wizard-add-panel{margin-top:16px;padding:16px;border:1px solid #dbe4f0;border-radius:12px;background:#f8fafc}
+.wizard-add-panel h4{margin:0 0 4px;font-size:16px;color:#0f172a}
+.wizard-add-panel>p{margin:0 0 10px;font-size:14px;line-height:1.6;color:#475569}
+.wizard-add-search{display:grid;gap:4px;font-size:14px;font-weight:600;color:#334155;margin-bottom:10px}
+.wizard-add-search input{min-height:44px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:15px}
+.wizard-add-list{display:grid;gap:6px;max-height:260px;overflow-y:auto}
+.wizard-add-row{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(160px,1.4fr) auto;align-items:center;gap:10px;padding:8px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
+.wizard-add-row span{display:grid;gap:2px;min-width:0}
+.wizard-add-row strong{color:#0b4ea2;font-size:15px}
+.wizard-add-row small{color:#475569;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.wizard-add-row button{min-height:44px;padding:0 16px;white-space:nowrap}
+.wizard-add-empty{margin:4px 0;color:#64748b;font-size:14px}
+@media(max-width:700px){.wizard-add-row{grid-template-columns:1fr auto}.wizard-add-row span:nth-child(2){grid-column:1/-1;grid-row:2}}
