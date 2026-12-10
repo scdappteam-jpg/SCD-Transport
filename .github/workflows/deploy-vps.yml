@@ -27,9 +27,18 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$key"
           unset DEPLOY_KEY
           printf '%s\n' '189.31.44.74 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKGX0IPJ2qMLntvpweDtjRGw9719XYW52lqbJKicD/kp' > "$known_hosts"
+          # A short network drop between GitHub and the VPS once made SSH time out before it connected.
+          # Wait for the SSH port first (up to 5 tries), then let ssh retry only the connection.
+          # The deploy command itself runs once: a failure after it started is never re-run.
+          for try in 1 2 3 4 5; do
+            if timeout 15 bash -c '</dev/tcp/189.31.44.74/22' 2>/dev/null; then break; fi
+            if [ "$try" = 5 ]; then echo 'VPS SSH port did not answer after 5 tries.' >&2; exit 1; fi
+            echo "VPS SSH port not answering (try $try of 5); waiting $((try * 10)) s."
+            sleep $((try * 10))
+          done
           ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" \
-            -o ConnectTimeout=15 -o ServerAliveInterval=15 \
+            -o ConnectTimeout=15 -o ConnectionAttempts=3 -o ServerAliveInterval=15 \
             scd-deploy@189.31.44.74 deploy
           curl -fsS --retry 3 --max-time 20 -o /dev/null \
             https://scd-transport.co.th/legacy/index.html
