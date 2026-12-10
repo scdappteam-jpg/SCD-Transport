@@ -4270,6 +4270,67 @@ function selectedWizardDriver() {
     return users.find(user => user.id === driverId) || users[0] || null;
 }
 
+// "Add a House from another day or an affiliate": the auto group is one company, date and flight, but
+// Houses of the same company on another day, or of a sister company (same leading name, e.g.
+// CELESTICA ...), are often picked up on the same truck. Candidates are the same pool as the manual
+// group (CS-confirmed, no Cargo yet); typing searches every waiting House.
+const COMPANY_STOPWORDS = new Set([ "THE", "THAILAND", "THAI", "CO", "COMPANY", "LTD", "LIMITED", "PUBLIC", "PCL", "INC", "CORP", "CORPORATION", "GROUP", "INTERNATIONAL", "บริษัท", "จำกัด", "มหาชน" ]);
+function companyRoot(name) {
+    const words = String(name || "").toUpperCase().replace(/\([^)]*\)/g, " ").replace(/[^A-Z0-9\u0E00-\u0E7F]+/g, " ").split(" ").filter(Boolean);
+    return words.find(word => word.length >= 3 && !COMPANY_STOPWORDS.has(word)) || "";
+}
+function companyName(name) { return String(name || "").trim().toUpperCase().replace(/\s+/g, " "); }
+function groupWizardAddCandidates() {
+    const group = state.groupWizard || {};
+    const inGroup = new Set((group.jobs || []).map(job => job.houseNumber));
+    const names = new Set((group.jobs || []).map(job => companyName(job.customerName)));
+    const roots = new Set((group.jobs || []).map(job => companyRoot(job.customerName)).filter(Boolean));
+    const keyword = String(group.addSearch || "").trim().toLowerCase();
+    const rank = { same: 0, affiliate: 1, other: 2 };
+    return adminUnopenedJobs().filter(job => !inGroup.has(job.houseNumber)).map(job => ({
+        job, kind: names.has(companyName(job.customerName)) ? "same" : roots.has(companyRoot(job.customerName)) ? "affiliate" : "other"
+    })).filter(item => keyword
+        ? [ item.job.houseNumber, item.job.customerName, item.job.flightNo, item.job.pickupDate, item.job.onhandNumber ].join(" ").toLowerCase().includes(keyword)
+        : item.kind !== "other")
+      .sort((a, b) => rank[a.kind] - rank[b.kind] || String(a.job.pickupDate || "").localeCompare(String(b.job.pickupDate || "")) || String(a.job.houseNumber).localeCompare(String(b.job.houseNumber)))
+      .slice(0, 30);
+}
+function groupWizardAddListHtml() {
+    const items = groupWizardAddCandidates();
+    const label = { same: "บริษัทเดียวกัน วันอื่น", affiliate: "บริษัทในเครือ", other: "บริษัทอื่น" };
+    if (!items.length) return `<p class="wizard-add-empty">${state.groupWizard.addSearch ? "ไม่พบงานที่รอออกใบตามคำค้น" : "ไม่มีงานของบริษัทเดียวกันหรือบริษัทในเครือที่รอออกใบ พิมพ์ค้นหาเพื่อเลือกงานอื่น"}</p>`;
+    return items.map(({ job, kind }) => `<div class="wizard-add-row">
+        <span><strong>${safeHtml(job.houseNumber)}</strong><small>${safeHtml(job.customerName || "-")}</small></span>
+        <span><small>${safeHtml(label[kind])}</small><small>รับ ${safeHtml(job.pickupDate || toDateInput(job.flightTime) || "-")} · ${safeHtml(job.flightNo || "-")} · ${safeHtml(job.pieceCount || "-")} ชิ้น</small></span>
+        <button type="button" class="secondary" data-group-add-house="${safeHtml(job.houseNumber)}">+ เพิ่ม</button></div>`).join("");
+}
+function groupWizardAddPanelHtml() {
+    const group = state.groupWizard;
+    const base = new Set(group.baseHouses || []);
+    const added = (group.jobs || []).filter(job => !base.has(job.houseNumber));
+    const firstDate = (group.jobs || [])[0]?.pickupDate || "";
+    const otherPlace = new Set((group.jobs || []).filter(job => (group.selectedHouses || []).includes(job.houseNumber)).map(job => job.pickupLocation || "")).size > 1;
+    const otherDay = added.some(job => (job.pickupDate || "") !== firstDate);
+    return `<section class="wizard-panel wizard-add-panel">
+        <h4>เพิ่ม House วันอื่น / บริษัทในเครือ ให้ไปรถคันเดียวกัน</h4>
+        <p>แสดงงานที่ CS ยืนยันแล้วและยังไม่ออกใบ ของบริษัทเดียวกันวันอื่นและบริษัทในเครือ (ชื่อขึ้นต้นเหมือนกัน) พิมพ์ค้นหาเพื่อเลือกงานของบริษัทอื่น</p>
+        ${added.length ? `<p class="wizard-cs-warn">เพิ่มเข้ากลุ่มแล้ว ${added.length} House: ${added.map(job => safeHtml(job.houseNumber)).join(", ")}${otherDay ? " · มีงานต่างวันรับ ตรวจวันที่หัวใบในขั้น Preview" : ""}${otherPlace ? " · จุดรับสินค้าไม่เหมือนกัน ตรวจที่อยู่รับในขั้น Preview" : ""}</p>` : ""}
+        <label class="wizard-add-search">ค้นหา House / บริษัท / Flight<input type="search" data-group-add-search value="${safeHtml(group.addSearch || "")}" placeholder="เช่น 4840 หรือ CELESTICA"></label>
+        <div id="groupWizardAddList" class="wizard-add-list">${groupWizardAddListHtml()}</div>
+      </section>`;
+}
+function groupWizardAddHouse(houseNumber) {
+    const group = state.groupWizard;
+    const job = adminUnopenedJobs().find(item => item.houseNumber === houseNumber);
+    if (!group?.open || !job || (group.jobs || []).some(item => item.houseNumber === houseNumber)) return;
+    group.jobs = [ ...(group.jobs || []), job ];
+    group.selectedHouses = [ ...new Set([ ...(group.selectedHouses || []), houseNumber ]) ];
+    group.issuePlan = null;
+    updateGroupWizardPreview();
+    renderGroupWizard();
+    toast(`เพิ่ม ${houseNumber} เข้ากลุ่มแล้ว`);
+}
+
 function groupWizardSourceJobs() {
     return state.groupWizard.mode === "manual" ? adminUnopenedJobs() : state.groupWizard.jobs || [];
 }
@@ -4470,6 +4531,8 @@ function openGroupWizard({mode: mode = "auto", groupIndex: groupIndex = null, jo
         step: 1,
         groupIndex: groupIndex,
         jobs: jobs,
+        baseHouses: jobs.map(job => job.houseNumber),
+        addSearch: "",
         selectedHouses: mode === "auto" || mode === "outbound" ? jobs.map(job => job.houseNumber) : [],
         driverId: initDriverId,
         laneDrivers: initLaneDrivers,
@@ -4525,7 +4588,7 @@ function renderGroupWizard() {
         })()}\n        <div class="wizard-overview-list">\n          <div class="wizard-overview-head">\n            <span></span><span>House</span><span>ลูกค้า / Flight</span><span>ปลายทาง</span><span>ชิ้น</span>\n          </div>\n          ${allGroupJobs.map(job => {
             const isSelected = selected.includes(job.houseNumber);
             return `<label class="wizard-overview-row ${isSelected ? "selected" : ""}">\n              <input type="checkbox" class="wizard-overview-check" value="${safeHtml(job.houseNumber)}" ${isSelected ? "checked" : ""}>\n              <span><strong>${safeHtml(job.houseNumber)}</strong>${job.csConfirmed ? "" : '<em class="cs-wait-badge">รอ CS</em>'}</span>\n              <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.pickupDate || "-")} · ${safeHtml(job.flightNo || "-")}</small></span>\n              <span>${safeHtml(job.destination || job.routeType || "WH3")}</span>\n              <span>${safeHtml(job.pieceCount || "-")}</span>\n            </label>`;
-        }).join("")}\n        </div>\n      </section>`;
+        }).join("")}\n        </div>\n      </section>${group.mode === "auto" ? groupWizardAddPanelHtml() : ""}`;
     } else if (step === 2) {
         const sourceJobs = groupWizardSourceJobs();
         const users = driverUsers();
@@ -4658,7 +4721,9 @@ function renderGroupWizard() {
         const missingTel = !mergedTel;
         $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-preview-layout">\n        <div class="wizard-left-panel">\n          <h3>3. ยอดรวมและ Preview</h3>\n          <div class="wizard-summary-grid wizard-summary-grid--3">\n            <article><span>จำนวนใบ Cargo</span><strong>${pageCount} ใบ</strong></article>\n            <article><span>รวม House</span><strong>${selectedJobs.length}</strong></article>\n            <article><span>รวมชิ้น</span><strong>${totalPieces || "-"}</strong></article>\n          </div>\n          <div class="wizard-cargo-meta">\n            <h4>ข้อมูลในใบ Cargo</h4>\n            <div class="wizard-meta-grid">\n              <label class="${missingContact ? "meta-missing" : ""}">\n                ผู้ติดต่อ${missingContact ? " ⚠" : ""}\n                <input id="wizardMetaContact" type="text" value="${safeHtml(mergedContact)}" placeholder="ชื่อผู้ติดต่อ" data-wizard-meta="contact">\n              </label>\n              <label class="${missingTel ? "meta-missing" : ""}">\n                เบอร์โทร${missingTel ? " ⚠" : ""}\n                <input id="wizardMetaTel" type="tel" value="${safeHtml(mergedTel)}" placeholder="เบอร์โทรศัพท์" data-wizard-meta="tel">\n              </label>\n              <label>\n                วันที่รับ\n                <input id="wizardMetaPickupDate" type="date" value="${safeHtml(mergedPickupDate)}" data-wizard-meta="pickupDate">\n              </label>\n              <label>\n                เวลารับ\n                <input id="wizardMetaPickupTime" type="time" value="${safeHtml(mergedPickupTime)}" data-wizard-meta="pickupTime">\n              </label>\n            </div>\n          </div>\n          ${pageCount > 1 ? `\n          <div class="wizard-page-nav">\n            <button type="button" class="wizard-page-btn" data-wizard-page="prev" ${currentPage === 0 ? "disabled" : ""}>‹ ก่อนหน้า</button>\n            <span class="wizard-page-label">ใบที่ <strong>${currentPage + 1}</strong> / ${pageCount}</span>\n            <button type="button" class="wizard-page-btn" data-wizard-page="next" ${currentPage >= pageCount - 1 ? "disabled" : ""}>ถัดไป ›</button>\n          </div>` : ""}\n          <div class="wizard-page-driver-row">\n            <label>คนขับ${pageCount > 1 ? ` — ใบที่ ${currentPage + 1}` : ""}</label>\n            <select id="wizardPageDriverSelect">\n              ${users.map(u => `<option value="${u.id}" ${u.id === pageDriverId ? "selected" : ""}>${safeHtml(u.name)}${u.vehiclePlate ? ` / ${safeHtml(u.vehiclePlate)}` : ""} - ${safeHtml(staffRoleLabel(u.role))}</option>`).join("")}\n            </select>\n          </div>\n          <div class="wizard-house-review">\n            <div class="wizard-review-head">\n              <span>House</span>\n              <span>ลูกค้า / Flight</span>\n              <span>ปลายทาง</span>\n              <span>ชิ้น</span>\n            </div>\n            ${pageJobs.length ? pageJobs.map(job => `\n              <div class="wizard-review-row">\n                <span><strong>${safeHtml(job.houseNumber || "-")}</strong></span>\n                <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.flightNo || "-")} · ${safeHtml(job.pickupDate || toDateInput(job.flightTime) || "-")}</small></span>\n                <span>${safeHtml(job.destination || job.routeType || "WH3")}</span>\n                <span>${safeHtml(job.pieceCount || "-")}</span>\n              </div>`).join("") : `<div class="empty-state compact">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n          ${pageCount > 1 ? `<p class="wizard-page-hint">ใบ Cargo จะถูกพิมพ์ทั้ง ${pageCount} ใบในคราวเดียว</p>` : ""}\n        </div>\n        <aside class="wizard-preview-side">\n          <div class="wizard-preview-toolbar">\n            <strong>Preview ใบ Cargo${pageCount > 1 ? ` (ใบ ${currentPage + 1}/${pageCount})` : ""}</strong>\n            <div class="wizard-zoom-controls">\n              <button type="button" data-wizard-zoom="out">-</button>\n              <span>${previewPercent}%</span>\n              <button type="button" data-wizard-zoom="in">+</button>\n              <button type="button" data-wizard-zoom="reset">พอดี</button>\n            </div>\n          </div>\n          <div class="wizard-paper-preview wizard-paper-preview-side" style="--wizard-preview-zoom:${previewZoom}">\n            ${pageJobs.length ? `<div class="wizard-paper-canvas">${cargoSheetHtml(previewData)}</div>` : `<div class="empty-state">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n        </aside>\n      </section>`;
     }
-    $("#editAutoGroupBtn").textContent = step === 1 ? "ยกเลิก" : "ย้อนกลับ";
+    $("#editAutoGroupBtn").textContent = "ย้อนกลับ";
+    // Step 1 has nothing to go back to; the Cancel button is already there.
+    $("#editAutoGroupBtn").hidden = step === 1;
     const _issueLabel = mode === "outbound" ? "พิมพ์ CTF" : "ออกใบ Cargo";
     $("#printAutoGroupBtn").textContent = step < 3 ? "ถัดไป" : _issueLabel;
     $("#printAutoGroupBtn").disabled = step === 3 && !selectedJobs.length;
@@ -7231,7 +7296,7 @@ function cargoDataFromJobs(jobs, driver = null) {
     const first = jobs[0] || {};
     return {
         houseNumber: first.houseNumber || "",
-        customer: first.customerName || "",
+        customer: [ ...new Set(jobs.map(job => String(job.customerName || "").trim()).filter(Boolean)) ].join(" / ") || first.customerName || "",
         rows: jobs.map(job => ({
             houseNumber: job.houseNumber,
             dest: job.destAirport || job.destinationCity || job.flightNo || "",
@@ -11690,6 +11755,17 @@ function bindEvents() {
         printCargoOnly();
         toast(`ออกใบ Cargo แล้ว ${createdJobs.length || group.jobs.length} งาน และย้ายไปประวัติ`);
     }));
+    $("#autoGroupDetails")?.addEventListener("click", event => {
+        const add = event.target.closest?.("[data-group-add-house]");
+        if (add) groupWizardAddHouse(add.dataset.groupAddHouse);
+    });
+    $("#autoGroupDetails")?.addEventListener("input", event => {
+        if (!event.target.matches?.("[data-group-add-search]")) return;
+        state.groupWizard.addSearch = event.target.value;
+        // Only the list redraws, so typing keeps focus.
+        const list = $("#groupWizardAddList");
+        if (list) list.innerHTML = groupWizardAddListHtml();
+    });
     $("#openManualGroupBtn")?.addEventListener("click", () => openGroupWizard({
         mode: "manual",
         jobs: adminUnopenedJobs()
