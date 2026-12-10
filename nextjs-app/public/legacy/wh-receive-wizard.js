@@ -6,14 +6,14 @@
 (function (root) {
   var STEPS = [
     { key: 'scan', title: 'สแกน House', hint: 'ยิงบาร์โค้ด หรือกดสแกนด้วยกล้อง แล้วกด เปิดงานนี้' },
-    { key: 'docs', title: 'ตรวจเอกสาร + ใบ Pickup', hint: 'ดู Invoice / PO ที่มากับสินค้า เลือกว่าพบหรือไม่พบ ถ่ายรูปเอกสาร และถ่ายรูปใบ Cargo Pickup Form ที่คนขับถือมา' },
+    { key: 'docs', title: 'ตรวจเอกสาร + ใบ Pickup', hint: 'เลือกว่าพบ Invoice / PO หรือไม่ กด + เพิ่ม Invoice ได้หลายใบ และแนบใบ Cargo Pickup Form ที่คนขับถือมา ถ้ามาหลายคัน แนบให้ครบทุกคัน' },
     { key: 'open', title: 'เปิดงานรับเข้า', hint: 'กดเปิดงาน ระบบเริ่มนับเวลารับเข้า' },
     { key: 'inspect', title: 'ตรวจสภาพสินค้า', hint: 'ดูของจริงเทียบกับเอกสาร ติ๊กให้ครบทุกข้อ' },
     { key: 'count', title: 'นับและยืนยันยอด', hint: 'ช่องด้านล่างใส่ยอดที่คนขับนับไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกด แจ้งแก้ยอด + แนบอินวอย' },
     { key: 'tag', title: 'ติดแท็ก', hint: 'ติดแท็กที่สินค้า แล้วถ่ายรูปแท็กแนบไว้' },
     { key: 'putaway', title: 'เก็บเข้า Location', hint: 'ยิงบาร์โค้ด Location หรือกดเลือกโซน ใส่จำนวนพาเลท / กล่อง แล้วล็อกตำแหน่ง' },
     { key: 'qa', title: 'QA ตรวจที่ Location', hint: 'ให้ QA (คนละคนกับคนติดแท็ก) ไปตรวจของที่ Location แล้วถ่ายรูปแท็กยืนยัน' },
-    { key: 'close', title: 'ปิดงานรับเข้า', hint: 'ตรวจสรุปแล้วกดปิดงาน (ถ้ายังไม่ได้แนบใบ Cargo Pickup Form ตอนตรวจเอกสาร ให้แนบที่นี่)' },
+    { key: 'close', title: 'ปิดงานรับเข้า', hint: 'ตรวจสรุปแล้วกดปิดงาน ใบ Cargo Pickup Form ต้องครบทุกคัน ถ้าคันไหนยังไม่ได้แนบ แนบด้านล่างได้' },
     { key: 'done', title: 'รับเข้าเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย' }
   ];
   var DOCS = ['Found', 'Missing'];
@@ -142,6 +142,7 @@
     '#wwRoot #inboundReceiptPanel{display:flex;flex-direction:column}#wwRoot #inboundReceiptPanel>.receipt-card:not(.receipt-form):not(.rc-card){display:none}' +
     '#wwRoot #inboundReceiptPanel .rc-card{order:1;padding:0;border:0;background:none;box-shadow:none}#wwRoot #inboundReceiptPanel .rc-source,#wwRoot #inboundReceiptPanel .receipt-form>strong,#wwRoot #inboundReceiptPanel .receipt-form>p,#wwRoot #inboundReceiptPanel [data-receipt-save],#wwRoot #inboundReceiptPanel label:has([data-receipt-reason]){display:none}' +
     '#wwRoot #inboundReceiptPanel input[data-receipt-unit]{font-size:24px;font-weight:700;text-align:center}#wwRoot .ww-driver{font-size:18px;line-height:1.6;margin:0 0 6px}' +
+    '#wwRoot .ww-add{display:block;width:100%;min-height:48px;margin:6px 0 10px;border-radius:12px;font-weight:700;border:1.5px dashed #2563eb;background:#eff6ff;color:#1d4ed8}#wwRoot .ww-attach .ww-card{margin-bottom:12px}#wwRoot .ww-attach .ww-row b{white-space:nowrap}' +
     '#wwBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}';
 
   function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
@@ -154,6 +155,54 @@
     if (node.removeAttribute) node.removeAttribute('data-operation-section');
     box.appendChild(node);
     return node;
+  }
+
+  // Pickup Form per truck: a House on several trucks (split legs) needs one form per truck.
+  function pickupRows(j) {
+    var legs = j && Array.isArray(j.splitLegs) && j.splitLegs.length > 1 ? j.splitLegs : null;
+    var forms = (j && j.inboundPickupForms) || {};
+    if (!legs) {
+      var one = forms.HOUSE || (j && j.inboundPickupFormAt ? { count: j.inboundPickupFormCount || 1 } : null);
+      return [{ legId: 'HOUSE', label: 'ใบ Cargo Pickup Form', count: Number(one && one.count || 0) }];
+    }
+    return legs.map(function (leg, i) {
+      var f = forms[leg.legId];
+      return { legId: leg.legId, label: 'รถคันที่ ' + (i + 1) + (leg.vehiclePlate ? ' · ' + leg.vehiclePlate : '') + (leg.driverName ? ' · ' + leg.driverName : '') + (leg.pieceCount ? ' · ' + leg.pieceCount + ' ชิ้น' : ''), count: Number(f && f.count || 0) };
+    });
+  }
+  var attachBusy = '';
+  function renderAttach(j) {
+    var boxes = document.querySelectorAll('#wwBody .ww-attach');
+    if (!j || !boxes.length) return;
+    var rows = pickupRows(j), inv = Number(j.inboundInvoicePhotoCount || 0);
+    var sig = j.houseNumber + '|' + inv + '|' + attachBusy + '|' + rows.map(function (r) { return r.legId + ':' + r.count; }).join(',');
+    var html = '<div class="ww-card"><div class="ww-row"><span>Invoice / PO</span><b>' + (inv ? 'แนบแล้ว ' + inv + ' รูป ✓' : 'ยังไม่มีรูป') + '</b></div>' +
+      '<button type="button" class="ww-add" data-kind="invoice"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'invoice' ? 'กำลังแนบ…' : '+ เพิ่ม Invoice') + '</button></div>' +
+      '<div class="ww-card"><b>ใบ Cargo Pickup Form' + (rows.length > 1 ? ' (มา ' + rows.length + ' คัน ต้องแนบครบทุกคัน)' : ' (คนขับถือมา)') + '</b>' +
+      rows.map(function (r) {
+        return '<div class="ww-row"><span>' + esc(r.label) + '</span><b>' + (r.count ? 'แนบแล้ว ' + r.count + ' รูป ✓' : 'ยังไม่แนบ') + '</b></div>' +
+          '<button type="button" class="ww-add" data-kind="pickup" data-leg="' + esc(r.legId) + '"' + (attachBusy ? ' disabled' : '') + '>' +
+          (attachBusy === 'pickup:' + r.legId ? 'กำลังแนบ…' : '+ แนบใบ Pickup' + (rows.length > 1 ? ' คันนี้' : '')) + '</button>';
+      }).join('') + '</div>';
+    boxes.forEach(function (box) { if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } });
+  }
+  // One photo (or a few) per press; each press adds to what is already attached.
+  function addAttachment(kind, legId) {
+    var j = job();
+    if (!j || attachBusy) return;
+    var input = document.createElement('input');
+    input.type = 'file'; input.accept = 'image/*,application/pdf'; input.multiple = true; input.setAttribute('capture', 'environment');
+    input.addEventListener('change', function () {
+      if (!input.files || !input.files.length) return;
+      attachBusy = kind === 'pickup' ? 'pickup:' + legId : 'invoice'; why(''); render();
+      window.filesToCompressedBase64(input).then(function (files) {
+        return window.api('/api/inbound/attach', { houseNumber: j.houseNumber, kind: kind, legId: legId, files: files });
+      }).then(function () {
+        attachBusy = '';
+        return typeof window.refresh === 'function' ? window.refresh() : null;
+      }).catch(function (e) { attachBusy = ''; why((e && e.message) || 'แนบไม่สำเร็จ ลองใหม่'); }).then(render);
+    });
+    input.click();
   }
 
   function build() {
@@ -170,6 +219,10 @@
       '<button type="button" class="ww-full" id="wwFull" data-no-i18n>เปิดเมนูเต็ม (ย้าย Location / แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('wwBody');
+    body.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('.ww-add');
+      if (b) addAttachment(b.getAttribute('data-kind'), b.getAttribute('data-leg') || '');
+    });
     var step = function (key) { var s = el('div', { class: 'ww-step', 'data-step': key, hidden: '' }); body.appendChild(s); return s; };
 
     var scan = step('scan');
@@ -186,9 +239,9 @@
     var docs = step('docs');
     take(docs, 'inboundDocStatus', 'เอกสาร Invoice / PO');
     take(docs, 'inboundDocNote', 'หมายเหตุ (ถ้ามี)');
-    take(docs, 'inboundDocFiles', 'ถ่ายรูปเอกสาร');
-    take(docs, 'inboundPickupFormFiles', 'ถ่ายรูปใบ Cargo Pickup Form (คนขับถือมา)');
-    var docKeep = el('div', { hidden: '' }); take(docKeep, 'docCheckBtn'); take(docKeep, 'openInboundBtn'); docs.appendChild(docKeep);
+    // Invoice photos and each truck's Pickup Form upload one at a time with "+ เพิ่ม" (see renderAttach).
+    docs.appendChild(el('div', { class: 'ww-attach', 'data-no-i18n': '' }));
+    var docKeep = el('div', { hidden: '' }); take(docKeep, 'inboundDocFiles'); take(docKeep, 'inboundPickupFormFiles'); take(docKeep, 'docCheckBtn'); take(docKeep, 'openInboundBtn'); docs.appendChild(docKeep);
 
     var open = step('open');
     open.appendChild(el('div', { id: 'wwOpenInfo', 'data-no-i18n': '' }));
@@ -227,7 +280,8 @@
 
     var close = step('close');
     close.appendChild(el('div', { id: 'wwCloseInfo', 'data-no-i18n': '' }));
-    take(close, 'inboundEvidenceFiles', 'แนบใบ Cargo Pickup Form / หลักฐาน EI (ถ้ายังไม่ได้แนบตอนตรวจเอกสาร)');
+    close.appendChild(el('div', { class: 'ww-attach', 'data-no-i18n': '' }));
+    take(close, 'inboundEvidenceFiles', 'หลักฐานการยืนยันจาก EI (ใช้แทนใบ Pickup ที่หาย)');
     var closeKeep = el('div', { hidden: '' }); take(closeKeep, 'closeInboundBtn'); close.appendChild(closeKeep);
 
     step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
@@ -297,7 +351,8 @@
       case 'close': return ['ปิดงานรับเข้า', function () {
         var f = $('inboundEvidenceFiles');
         // The Pickup Form is normally attached at the documents step (the driver brings it).
-        if (!(j && j.inboundPickupFormAt) && !(f && f.files && f.files.length)) return why('แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
+        var missing = j ? pickupRows(j).filter(function (x) { return !x.count; }) : [];
+        if (missing.length && !(f && f.files && f.files.length)) return why(missing.length > 1 || pickupRows(j).length > 1 ? 'ยังไม่ได้แนบใบ Cargo Pickup Form ของ ' + missing.map(function (x) { return x.label.split(' · ').slice(0, 2).join(' '); }).join(', ') + ' (หรือแนบหลักฐาน EI)' : 'แนบใบ Cargo Pickup Form หรือหลักฐาน EI อย่างน้อย 1 รูป');
         $('closeInboundBtn').click();
       }];
       case 'done': return ['สแกน House ถัดไป', nextHouse];
@@ -456,10 +511,11 @@
         '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : 'รอ QA ไปตรวจที่ Location') + '</b></div>' +
         '<small>QA ต้องเป็นคนละคนกับคนติดแท็ก เปิดแท็บแท็ก/QA จะเห็น House นี้พร้อม Location เมื่อ QA ผ่าน หน้านี้ไปขั้นปิดงานเอง</small></div>';
     }
+    if ((key === 'docs' || key === 'close') && j) renderAttach(j);
     if (key === 'close' && j) {
       $('wwCloseInfo').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
         '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QA</span><b>ผ่าน ✓</b></div>' +
-        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (j.inboundPickupFormAt ? 'แนบแล้ว ✓' : 'ยังไม่แนบ แนบด้านล่าง') + '</b></div></div>';
+        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
     $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
