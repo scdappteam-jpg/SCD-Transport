@@ -1,6 +1,6 @@
 'use strict';
 // WH3 receiving, one step at a time, like the driver screen: scan House, documents, open, inspect,
-// confirm count, tag + QA, put away, close. It is a guide on top of the existing inbound form: every
+// confirm count, tag, put away, QA at the Location, close. It is a guide on top of the existing inbound form: every
 // step presses the same buttons and saves through the same server steps, so data and rules are unchanged.
 // Only WH_Staff and WH3_TeamLeader see it; "เมนูเต็ม" switches back to the old tabbed form.
 (function (root) {
@@ -10,8 +10,9 @@
     { key: 'open', title: 'เปิดงานรับเข้า', hint: 'กดเปิดงาน ระบบเริ่มนับเวลารับเข้า' },
     { key: 'inspect', title: 'ตรวจสภาพสินค้า', hint: 'ดูของจริงเทียบกับเอกสาร ติ๊กให้ครบทุกข้อ' },
     { key: 'count', title: 'นับและยืนยันยอด', hint: 'ช่องด้านล่างใส่ยอดที่คนขับนับไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกด แจ้งแก้ยอด + แนบอินวอย' },
-    { key: 'qa', title: 'ติดแท็ก + QA ตรวจ', hint: 'ติดแท็กแล้วถ่ายรูปบาร์โค้ด จากนั้นรอ QA (คนละคน) สแกนตรวจ' },
+    { key: 'tag', title: 'ติดแท็ก', hint: 'ติดแท็กที่สินค้า แล้วถ่ายรูปแท็กแนบไว้' },
     { key: 'putaway', title: 'เก็บเข้า Location', hint: 'ยิงบาร์โค้ด Location หรือกดเลือกโซน ใส่จำนวนพาเลท / กล่อง แล้วล็อกตำแหน่ง' },
+    { key: 'qa', title: 'QA ตรวจที่ Location', hint: 'ให้ QA (คนละคนกับคนติดแท็ก) ไปตรวจของที่ Location แล้วถ่ายรูปแท็กยืนยัน' },
     { key: 'close', title: 'ปิดงานรับเข้า', hint: 'แนบใบ Cargo Pickup Form (หรือหลักฐาน EI) แล้วกดปิดงาน' },
     { key: 'done', title: 'รับเข้าเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย' }
   ];
@@ -28,8 +29,12 @@
     if (!at(job.inboundOpenedAt) || at(job.inboundOpenedAt) < at(job.inboundDocumentCheckedAt)) return 'open';
     if (!(job.inboundInspection && job.inboundInspection.checkedAt)) return 'inspect';
     if (!input.receiptComplete) return 'count';
-    // qaVerified comes with the dashboard (warehouse-quality.approved); the page's own QA check is fresher for the open House.
-    if (!(job.warehouseLocation || job.locationId)) return input.qaApproved || job.qaVerified === true ? 'putaway' : 'qa';
+    // Order: tag → put away → QA at the Location → close. QA comes after put-away so the inspector
+    // sees where the goods are. qaVerified comes with the dashboard; the page's own check is fresher.
+    var tagged = Boolean(input.tagged || job.tagInspection);
+    var qaOk = Boolean(input.qaApproved || job.qaVerified === true);
+    if (!(job.warehouseLocation || job.locationId)) return tagged || qaOk ? 'putaway' : 'tag';
+    if (!qaOk) return 'qa';
     return 'close';
   }
 
@@ -201,6 +206,7 @@
     take(scanMore, 'mPieceCard');
     count.appendChild(scanMore);
 
+    step('tag').appendChild(el('div', { id: 'wwTag', 'data-no-i18n': '' }));
     step('qa').appendChild(el('div', { id: 'wwQa', 'data-no-i18n': '' }));
 
     var put = step('putaway');
@@ -271,7 +277,9 @@
           save.click();
         }];
       }
-      case 'qa': return qa.tagged ? [null] : ['ไปติดแท็ก', function () {
+      // QA is another person, at the Location: this screen waits and moves on when QA passes.
+      case 'qa': return [null];
+      case 'tag': return qa.tagged ? [null] : ['ไปติดแท็ก', function () {
         try { showTab('quality'); } catch (e) {}
         // Open the House on the step QC screen, which then offers the way back here.
         if (j && window.MobileQuality && window.MobileQuality.openFromInbound) {
@@ -315,7 +323,7 @@
     nextHouse();
   }
   var redoDocs = null;
-  function onSkip() { why(''); if (current === 'qa') loadQa(job(), true); }
+  function onSkip() { why(''); if (current === 'qa' || current === 'tag') loadQa(job(), true); }
 
   // Counting: the boxes start with the driver's count; the staff checks the goods and confirms.
   function plannedCounts(j) { try { return InboundReceipts.planned(j).counts || {}; } catch (e) { return {}; } }
@@ -365,7 +373,7 @@
     box.innerHTML = '<p class="ww-list-h">รอรับเข้า ' + list.length + ' House · แตะเพื่อเปิดงาน</p>' + list.map(function (j) {
       var k = STEPS[indexOf(stepFor({ job: j, receiptComplete: receiptComplete(j) }))];
       // The job status lags behind tag/QA/Location (they do not change it), so show what is actually done.
-      var st = k.key === 'putaway' ? 'QA ผ่านแล้ว' : k.key === 'close' ? 'เก็บเข้า Location แล้ว' : '';
+      var st = k.key === 'putaway' ? 'ติดแท็กแล้ว' : k.key === 'qa' ? 'เก็บเข้า Location แล้ว' : k.key === 'close' ? 'QA ผ่านแล้ว' : '';
       if (!st) { try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; } }
       return '<button type="button" class="ww-card ww-pick" data-ww-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
         '<small>' + esc(j.customerName || '') + '</small><small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
@@ -382,7 +390,8 @@
   }
 
   function stepNow(j) {
-    var key = stepFor({ job: j, receiptComplete: receiptComplete(j), qaApproved: Boolean(j && qa.house === j.houseNumber && qa.approved) });
+    var mine = Boolean(j && qa.house === j.houseNumber);
+    var key = stepFor({ job: j, receiptComplete: receiptComplete(j), qaApproved: mine && qa.approved, tagged: mine && qa.tagged });
     // "แก้เอกสาร" shows the documents step until they are saved again.
     if (redoDocs && j && redoDocs.house === j.houseNumber && key === 'open' && (j.inboundDocumentCheckedAt || '') === redoDocs.docAt) return 'docs';
     redoDocs = null;
@@ -392,7 +401,8 @@
   function render() {
     if (!built) return;
     var j = job();
-    if (j && ['qa', 'putaway'].indexOf(stepFor({ job: j, receiptComplete: receiptComplete(j), qaApproved: true })) >= 0) loadQa(j, false);
+    var known = Boolean(j && qa.house === j.houseNumber);
+    if (j && ['tag', 'putaway', 'qa'].indexOf(stepFor({ job: j, receiptComplete: receiptComplete(j), qaApproved: known && qa.approved, tagged: known && qa.tagged })) >= 0) loadQa(j, false);
     var key = stepNow(j);
     var idx = indexOf(key), info = STEPS[idx];
     if (key !== current) {
@@ -434,18 +444,23 @@
     }
     if (key === 'count' && j) prefillCounts(j);
     if (key === 'inspect' || key === 'putaway') placeWd(key, j);
-    if (key === 'qa') {
-      $('wwQa').innerHTML = '<div class="ww-card"><div class="ww-row"><span>แท็ก</span><b>' + (qa.tagged ? 'ติดแล้ว ✓' + (qa.by ? ' · ' + esc(qa.by) : '') : 'ยังไม่ติดแท็ก') + '</b></div>' +
-        '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : qa.tagged ? 'รอ QA สแกนตรวจ' : 'รอติดแท็กก่อน') + '</b></div>' +
-        '<small>' + (qa.tagged ? 'QA ต้องเป็นคนละคนกับคนติดแท็ก เมื่อ QA ผ่าน หน้านี้ไปขั้นต่อไปเอง' : 'กดปุ่มด้านล่าง ระบบพาไปหน้าติดแท็กพร้อมเลข House นี้') + '</small></div>';
+    if (key === 'tag') {
+      $('wwTag').innerHTML = '<div class="ww-card"><div class="ww-row"><span>แท็ก</span><b>' + (qa.tagged ? 'ติดแล้ว ✓' + (qa.by ? ' · ' + esc(qa.by) : '') : 'ยังไม่ติดแท็ก') + '</b></div>' +
+        '<small>' + (qa.tagged ? 'ติดแท็กแล้ว หน้านี้ไปขั้นเก็บเข้า Location เอง' : 'กดปุ่มด้านล่าง ไปติดแท็กและถ่ายรูปแท็ก แล้วกลับมาเก็บเข้า Location') + '</small></div>';
+    }
+    if (key === 'qa' && j) {
+      $('wwQa').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
+        '<div class="ww-row"><span>แท็ก</span><b>ติดแล้ว ✓' + (qa.by ? ' · ' + esc(qa.by) : '') + '</b></div>' +
+        '<div class="ww-row"><span>QA</span><b>' + (qa.approved ? 'ผ่าน ✓' : 'รอ QA ไปตรวจที่ Location') + '</b></div>' +
+        '<small>QA ต้องเป็นคนละคนกับคนติดแท็ก เปิดแท็บแท็ก/QA จะเห็น House นี้พร้อม Location เมื่อ QA ผ่าน หน้านี้ไปขั้นปิดงานเอง</small></div>';
     }
     if (key === 'close' && j) {
       $('wwCloseInfo').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
         '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QA</span><b>ผ่าน ✓</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
-    $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : '';
-    $('wwSkip').style.visibility = key === 'qa' ? 'visible' : 'hidden';
+    $('wwSkip').textContent = key === 'qa' ? 'ตรวจสถานะ QA อีกครั้ง ↻' : key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : '';
+    $('wwSkip').style.visibility = key === 'qa' || key === 'tag' ? 'visible' : 'hidden';
     var a = action(key, j), go = $('wwGo');
     go.hidden = !a[0];
     if (a[0]) {

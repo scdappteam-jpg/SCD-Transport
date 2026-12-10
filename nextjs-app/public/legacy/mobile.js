@@ -68,9 +68,11 @@ function jobProgressTh(job) {
     if (!job) return "-";
     const inWh3 = job.arrivedWh3At && !job.inboundClosedAt && !job.outboundPickedAt && !["Cancelled", "Billed", "InvoiceSent"].includes(job.status);
     if (inWh3) {
-        if (job.warehouseLocation || job.locationId) return "เก็บเข้า Location แล้ว รอปิดรับเข้า";
-        if (job.qaVerified === true) return "QA ผ่านแล้ว รอเก็บเข้า Location";
-        if (job.tagInspection) return "ติดแท็กแล้ว รอ QA";
+        // Order: tag → put away → QA at the Location → close.
+        const located = Boolean(job.warehouseLocation || job.locationId);
+        if (located && job.qaVerified === true) return "QA ผ่านแล้ว รอปิดรับเข้า";
+        if (located) return "เก็บเข้า Location แล้ว รอ QA";
+        if (job.tagInspection || job.qaVerified === true) return "ติดแท็กแล้ว รอเก็บเข้า Location";
     }
     return jobStatusTh(job.status);
 }

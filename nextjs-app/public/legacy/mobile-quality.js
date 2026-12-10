@@ -43,8 +43,9 @@
         if (j.pairScanRequired && (j.qaApproval || j.lastPairScan) && PAIR_SCANNERS.includes(r)) return { flow: "pair", text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนคู่ House + Master ก่อนปล่อยสินค้า" };
         if (qaCurrent) return { flow: "none", text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
         if (!tag) return canTag ? { flow: "tag", text: "House นี้ยังไม่ติดแท็ก" } : { flow: "none", text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน" };
+        if (!j.location) return { flow: "none", text: "แท็กแล้ว รอเก็บเข้า Location ก่อน แล้ว QA ไปตรวจที่ Location", retag: canTag };
         if (tag.taggedBy === mine) return { flow: "none", text: canQa ? "คุณติดแท็ก House นี้เอง ต้องให้เพื่อนคนอื่นสแกนตรวจ QA" : "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
-        if (canQa) return { flow: "qa", text: "แท็กแล้ว รอ QA สแกนตรวจ" };
+        if (canQa) return { flow: "qa", text: `ไปตรวจที่ Location ${j.location} แล้วถ่ายรูปแท็กยืนยัน` };
         return { flow: "none", text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
     }
     const photosNeeded = () => (flow === "tag" ? byId("mqMode").value : qualityJob?.tagInspection?.mode) === "Pair" ? 2 : 1;
@@ -95,6 +96,7 @@
         show("mqRetagBtn", step === "info" && Boolean(ns.retag));
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
             <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : " · ยังไม่มี Master"}</small>
+            ${j.location ? `<span class="m-quality-row mq-location"><span>Location</span><b>${esc(j.location)}</b></span>` : ""}
             <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว (${esc(tag.mode || "")}) · ${esc(j.taggedByName || tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
             <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(j.approvedByName || qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
         document.querySelectorAll(".mq-choice-btn").forEach(b => { const on = b.dataset.mode === byId("mqMode").value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
@@ -163,7 +165,7 @@
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" }[kind]}</em></button>`).join("")
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" + (j.location ? " · " + esc(j.location) : "") }[kind]}</em></button>`).join("")
                 : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`;
         } finally { waitBusy = false; }
     }

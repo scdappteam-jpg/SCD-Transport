@@ -54,8 +54,8 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         const term=String(query.query||'').trim().toLowerCase();
         // waiting=tag: goods received, no tag yet; waiting=qa: tagged but not yet QA-approved;
         // waiting=pair: passed QA before, then Master/Flight changed, so needs a House + Master pair scan.
-        const waiting=query.waiting==='tag'?j=>Boolean(j.inboundReceipt)&&!j.tagInspection&&!j.csRejected&&!j.outboundPickedAt:query.waiting==='qa'?j=>Boolean(j.tagInspection)&&!qa.approved(j)&&!j.csRejected:query.waiting==='pair'?j=>Boolean(j.qaApproval||j.pairScanRef||j.pairScanAt)&&pairScan.required(j):()=>true;
-        return {policy,actor:{id:actor.id,role:actor.role},jobs:(db.jobs||[]).filter(j=>!['Billed','InvoiceSent','Cancelled'].includes(j.status)&&waiting(j)&&(!term||[j.houseNumber,j.hawbNumber,j.onhandNumber,j.mawbNumber,j.customerName,j.invoiceNo].some(v=>String(v||'').toLowerCase().includes(term)))).slice(0,100).map(j=>({houseNumber:j.houseNumber,hawbNumber:j.hawbNumber||'',onhandNumber:j.onhandNumber||'',master:j.mawbNumber||'',customerName:j.customerName||'',invoiceNo:j.invoiceNo||'',shipmentSource:j.shipmentSource||'SCD',status:j.status,updatedAt:j.updatedAt,trackType:j.trackType||'Single',stickerColor:j.inboundStickerColor||j.stickerColor||'',flightNo:j.flightNo||'',pairScanRequired:pairScan.required(j),lastPairScan:(j.pairScanHistory||[]).slice(-1)[0]||null,taggedByName:userName(j.tagInspection?.taggedBy),approvedByName:userName(j.qaApproval?.approvedBy),tagInspection:j.tagInspection||null,qaApproval:j.qaApproval||null,qaApproved:qa.approved(j),qaRequired:true}))};
+        const waiting=query.waiting==='tag'?j=>Boolean(j.inboundReceipt)&&!j.tagInspection&&!j.csRejected&&!j.outboundPickedAt:query.waiting==='qa'?j=>Boolean(j.tagInspection)&&Boolean(j.warehouseLocation||j.locationId)&&!qa.approved(j)&&!j.csRejected:query.waiting==='pair'?j=>Boolean(j.qaApproval||j.pairScanRef||j.pairScanAt)&&pairScan.required(j):()=>true;
+        return {policy,actor:{id:actor.id,role:actor.role},jobs:(db.jobs||[]).filter(j=>!['Billed','InvoiceSent','Cancelled'].includes(j.status)&&waiting(j)&&(!term||[j.houseNumber,j.hawbNumber,j.onhandNumber,j.mawbNumber,j.customerName,j.invoiceNo].some(v=>String(v||'').toLowerCase().includes(term)))).slice(0,100).map(j=>({houseNumber:j.houseNumber,hawbNumber:j.hawbNumber||'',onhandNumber:j.onhandNumber||'',master:j.mawbNumber||'',customerName:j.customerName||'',invoiceNo:j.invoiceNo||'',shipmentSource:j.shipmentSource||'SCD',status:j.status,updatedAt:j.updatedAt,trackType:j.trackType||'Single',stickerColor:j.inboundStickerColor||j.stickerColor||'',flightNo:j.flightNo||'',location:j.warehouseLocation||j.locationId||'',pairScanRequired:pairScan.required(j),lastPairScan:(j.pairScanHistory||[]).slice(-1)[0]||null,taggedByName:userName(j.tagInspection?.taggedBy),approvedByName:userName(j.qaApproval?.approvedBy),tagInspection:j.tagInspection||null,qaApproval:j.qaApproval||null,qaApproved:qa.approved(j),qaRequired:true}))};
     }
     if(method!=='POST')fail('Method not allowed',405);
     if(path==='/api/warehouse/external-intake'){
@@ -94,6 +94,8 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         const record=qa.approvalPlan(db,job,actor,p,scans,at);
         const files=saveFiles(job.houseNumber,'QABarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);
         job.qaApproval=record;job.qaHistory=[...job.qaHistory||[],record];job.updatedAt=at;
+        // Put-away comes before QA now: a stored Pair House with a complete count is ready for the Terminal once QA passes.
+        if(job.status==='Stored'&&(job.locationId||job.warehouseLocation)&&job.trackType==='Pair'&&require('./inbound-receipts.cjs').house(job).complete)job.status='ReadyForTerminal';
         return {ok:true,qaApproval:record,qaApproved:true,mutated:true};
     }
     fail('ไม่รองรับคำสั่ง',404);
