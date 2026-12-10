@@ -107,6 +107,7 @@ const dockDisplay = require('./dock-display.cjs');
 const dockVehicleGroup = require('./dock-vehicle-group.cjs');
 const driverDock = require('../../public/legacy/driver-dock-core.js');
 const driverDockEvents = require('./driver-dock-events.cjs');
+const inboundAttachments = require('./inbound-attachments.cjs');
 const releaseDocuments = require('./release-documents.cjs');
 const currentFeedPolicy = require('./current-feed-policy.cjs');
 const masterRehearsal = require('./master-rehearsal.cjs');
@@ -7038,6 +7039,23 @@ async function handleApi(req, res, pathname) {
             jobs: jobs.map(normalizeJob)
         });
     }
+    // Add Invoice photos or a truck's Cargo Pickup Form at any point before closing, without re-opening the job.
+    if (req.method === "POST" && pathname === "/api/inbound/attach") {
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์แนบเอกสารขาเข้า" });
+        const job = findJob(db, payload.houseNumber);
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        let result;
+        try {
+            workflowIntegrity.inbound(job, 'documents');
+            result = inboundAttachments.attach(job, payload, actor.id,
+                (fileType, files) => saveBase64Files(db, { houseNumber: job.houseNumber, fileType, files }).length, nowIso());
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: result.kind === "pickup" ? "InboundPickupFormAttached" : "InboundInvoiceAttached", note: result.legId || "", endTime: nowIso() });
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, ...result, job: normalizeJob(job) });
+    }
     if (req.method === "POST" && pathname === "/api/inbound/document-check") {
         const payload = await parseBody(req);
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ]);
@@ -7056,10 +7074,10 @@ async function handleApi(req, res, pathname) {
         });
         // Cargo Pickup Form brought by the driver: kept as the closing evidence, so closing does not ask again.
         if (Array.isArray(payload.pickupFormFiles) && payload.pickupFormFiles.length) {
-            const saved = saveBase64Files(db, { houseNumber: job.houseNumber, fileType: "InboundEvidence", files: payload.pickupFormFiles });
-            job.inboundPickupFormAt = nowIso();
-            job.inboundPickupFormBy = actor.id;
-            job.inboundPickupFormCount = (Number(job.inboundPickupFormCount) || 0) + (Array.isArray(saved) ? saved.length : payload.pickupFormFiles.length);
+            try {
+                inboundAttachments.attach(job, { kind: "pickup", legId: payload.pickupLegId, files: payload.pickupFormFiles }, actor.id,
+                    (fileType, files) => saveBase64Files(db, { houseNumber: job.houseNumber, fileType, files }).length, nowIso());
+            } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         }
         job.inboundDocStatus = payload.documentStatus || "Found";
         job.inboundDocumentCheckedAt = nowIso();
@@ -7323,9 +7341,11 @@ async function handleApi(req, res, pathname) {
         }
         if(!/^[A-Za-z0-9-]{8,100}$/.test(String(payload.requestId||'')))return sendJson(res,422,{error:'ต้องมีรหัสคำขอปิดรับเพื่อป้องกันการบันทึกซ้ำ'});
         const closeFiles = Array.isArray(payload.evidenceFiles) ? payload.evidenceFiles : [];
-        if (!closeFiles.length && !job.inboundPickupFormAt) {
+        const pickupForms = inboundAttachments.pickupStatus(job);
+        if (!closeFiles.length && !pickupForms.complete) {
+            const plates = pickupForms.rows.length > 1 ? pickupForms.missing.map(row => row.vehiclePlate || row.legId).join(", ") : "";
             return sendJson(res, 422, {
-                error: "ต้องแนบใบ Cargo Pickup Form หรือหลักฐานการยืนยันจาก EI"
+                error: plates ? `ยังไม่ได้แนบใบ Cargo Pickup Form ของรถ ${plates} (หรือแนบหลักฐานการยืนยันจาก EI)` : "ต้องแนบใบ Cargo Pickup Form หรือหลักฐานการยืนยันจาก EI"
             });
         }
         if (closeFiles.length) saveBase64Files(db, {
