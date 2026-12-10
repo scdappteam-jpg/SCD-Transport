@@ -24,9 +24,16 @@
             try {
                 const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url; });
                 const scale = Math.min(1, 1800 / Math.max(img.width, img.height));
-                const canvas = document.createElement("canvas");
-                canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
-                canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                let canvas;
+                // Same time / staff / GPS strip as other phone photos (time only on the desktop app).
+                if (typeof window.stampedPhotoCanvas === "function") {
+                    const gps = typeof window.photoStampGps === "function" ? await window.photoStampGps() : undefined;
+                    canvas = window.stampedPhotoCanvas(img, scale, new Date(), gps);
+                } else {
+                    canvas = document.createElement("canvas");
+                    canvas.width = Math.round(img.width * scale); canvas.height = Math.round(img.height * scale);
+                    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+                }
                 out.push({ base64: canvas.toDataURL("image/jpeg", 0.82).split(",").pop(), mimeType: "image/jpeg" });
             } finally { URL.revokeObjectURL(url); }
         }
