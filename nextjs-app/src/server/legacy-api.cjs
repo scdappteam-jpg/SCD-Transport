@@ -110,6 +110,7 @@ const driverDockEvents = require('./driver-dock-events.cjs');
 const releaseDocuments = require('./release-documents.cjs');
 const currentFeedPolicy = require('./current-feed-policy.cjs');
 const masterRehearsal = require('./master-rehearsal.cjs');
+const customerMerge = require('./customer-merge.cjs');
 const testMasterMute = require('./test-master-mute.cjs');
 
 const PORT = Number(process.env.PORT || 3e3);
@@ -2388,7 +2389,10 @@ function upsertJob(db, payload) {
 function getOrCreateCustomer(db, name, payload = {}) {
     const cleanName = String(name || "").trim() || "Unknown Customer";
     const found = db.customers.find(customer => customer.name.toLowerCase() === cleanName.toLowerCase());
-    if (found) return found;
+    if (found) return customerMerge.resolve(db, found);
+    // A name cut at 20 characters by the source file joins the customer that has the full name.
+    const full = customerMerge.fullMatches(db, cleanName)[0];
+    if (full) return full;
     const idBase = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 28) || "customer";
     let id = `c_${idBase}`;
     let counter = 2;
@@ -4943,6 +4947,21 @@ async function handleApi(req, res, pathname) {
             storageDir: STORAGE_DIR,
             dbFile: DB_FILE
         });
+    }
+    // Merge customers whose name was cut at 20 characters into the full-name customer.
+    // GET = preview only. POST needs the preview hash, so only the reviewed plan is applied.
+    if (pathname === '/api/admin/customer-merge' && ['GET','POST'].includes(req.method)) {
+        await refreshDbIfSharedStateChanged(true, true); db = readDb();
+        const actor = sessionUser(db, req);
+        if (actor?.role !== 'Admin') return sendJson(res, 403, { error: 'เฉพาะ Admin' });
+        if (req.method === 'GET') return sendJson(res, 200, customerMerge.plan(db));
+        const p = await parseBody(req);
+        try {
+            const result = customerMerge.apply(db, { actor, expectedHash: p.expectedHash, at: nowIso() });
+            logActivity(db, { userId: actor.id, activityType: 'CustomersMerged', detail: JSON.stringify({ merged: result.merged, movedJobs: result.movedJobs, movedBills: result.movedBills }) });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, ...result });
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (pathname === '/api/admin/master-rehearsal' && ['GET','POST'].includes(req.method)) {
         await refreshDbIfSharedStateChanged(true, true); db=readDb();
