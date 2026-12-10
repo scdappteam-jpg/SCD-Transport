@@ -8,7 +8,7 @@ const whGeofence=require('./wh-geofence.cjs');
 const paths=new Set(['/api/warehouse/quality','/api/warehouse/quality/tag','/api/warehouse/quality/scan','/api/warehouse/external-intake','/api/meeting/settings','/api/meeting/readiness','/api/driver/time-log']);
 const fail=(message,statusCode=422)=>{throw Object.assign(new Error(message),{statusCode});};
 function allowed(actor,roles){if(!actor||!roles.includes(actor.role))fail('ไม่มีสิทธิ์ดำเนินการ',403);}
-async function handle({db,actor,path,method,payload:p={},query={},at,scanUrl,saveFiles,alert,scanImage=scanner.scanImage}) {
+async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,alert}) {
     if(!paths.has(path))return null;
     const policy={enabled:false,geofencingEnabled:false,queueMinutes:15,...db.meetingSafety};
     if(path==='/api/meeting/readiness'){
@@ -78,11 +78,11 @@ async function handle({db,actor,path,method,payload:p={},query={},at,scanUrl,sav
     const job=(db.jobs||[]).find(j=>j.houseNumber===p.houseNumber);
     if(!job)fail('ไม่พบ House ที่เลือก',404);
     require('./warehouse-inbound.cjs').assertNotHeld(job);
-    if(!Array.isArray(p.scanImages)||!p.scanImages.length||p.scanImages.length>2)fail('ต้องส่งภาพสแกนบาร์โค้ด 1 หรือ 2 ภาพ ไม่มีการอนุมัติด้วยมือ');
+    if(!Array.isArray(p.scanImages)||!p.scanImages.length||p.scanImages.length>2)fail('ต้องแนบรูปแท็ก 1 หรือ 2 รูป');
     if(path.endsWith('/tag'))allowed(actor,['WH_Staff','WH3_TeamLeader','Tagging_Staff']);
     if(path.endsWith('/scan'))allowed(actor,['QA_Inspector','Check_House','WH_Staff','WH3_TeamLeader']);
-    // Never accept barcode strings or flags supplied by the browser as scan proof.
-    const scans=[];for(const image of p.scanImages)scans.push(await scanImage(image,scanUrl));
+    // The photos are attachments (the barcode is checked by the live scan); never trust flags from the browser.
+    const scans=p.scanImages.map(image=>scanner.photoEvidence(image));
     if(path==='/api/warehouse/quality/tag'){
         const record=qa.tagPlan(db,job,actor,p,scans,at);
         const files=saveFiles(job.houseNumber,'TaggingBarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);

@@ -63,7 +63,13 @@ function scanSet(db, job, mode, scans) {
     const expected = matchingCodes(db,job), hashes = new Set();
     const mawb = clean(job.mawbNumber);
     return scans.map(scan => {
-        if (!scan.imageHash || !Array.isArray(scan.barcodes)) fail('ต้องใช้ผลสแกนภาพจากเซิร์ฟเวอร์เท่านั้น',422);
+        if (!scan.imageHash || (!scan.photoOnly && !Array.isArray(scan.barcodes))) fail('ต้องใช้รูปที่ส่งผ่านเซิร์ฟเวอร์เท่านั้น',422);
+        if (scan.photoOnly) {
+            // Photo attachment only: one photo per tag, each a different picture.
+            if (hashes.has(scan.imageHash)) fail('แท็กคู่ต้องแนบรูปคนละรูป ห้ามใช้รูปเดิมซ้ำ',422);
+            hashes.add(scan.imageHash);
+            return {barcode:clean(job.houseNumber),imageHash:scan.imageHash,photoOnly:true};
+        }
         // A tag photo may also show the invoice, MAWB and shipper labels. Ignore this job's MAWB and
         // codes that cannot be a House (letters, or under 8 digits); any other House-like number,
         // known or not, still makes the photo ambiguous.
@@ -96,7 +102,7 @@ function approvalPlan(db, job, actor, p, scans, at) {
     if (job.csRejected || job.status==='Cancelled') fail('งานถูกพักหรือยกเลิก');
     const tags = scanSet(db,job,tagging.mode,scans);
     if (tags.some((tag,i)=>tag.barcode!==tagging.tags[i].barcode)) fail('ผลสแกนไม่ตรงกับแท็กที่ลงทะเบียน');
-    if (tags.some(tag=>tagging.tags.some(original=>original.imageHash===tag.imageHash))) fail('QA ต้องถ่าย/สแกนตรวจใหม่ ไม่ใช้ภาพเดิมของผู้ติดแท็ก');
+    if (tags.some(tag=>tagging.tags.some(original=>original.imageHash===tag.imageHash))) fail('QA ต้องถ่ายรูปใหม่เอง ไม่ใช้รูปเดิมของผู้ติดแท็ก');
     // Master/Flight at approval time: a later change needs a House + Master pair scan.
     return {id:crypto.randomUUID(),revision:tagging.revision,approvedBy:actor.id,approvedAt:at,tags,reference:require('./pair-scan.cjs').reference(job)};
 }
