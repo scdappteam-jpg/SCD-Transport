@@ -11,14 +11,15 @@ const opened = { ...arrived, inboundDocStatus: 'Found', inboundDocumentCheckedAt
 const inspected = { ...opened, inboundInspection: { checkedAt: '2026-12-08T01:40:00Z' } };
 
 test('WH3 receiving walks the same order the server enforces', () => {
-    assert.deepEqual(STEPS.map((s: { key: string }) => s.key), ['scan', 'docs', 'open', 'inspect', 'count', 'qa', 'putaway', 'close', 'done']);
+    assert.deepEqual(STEPS.map((s: { key: string }) => s.key), ['scan', 'docs', 'open', 'inspect', 'count', 'tag', 'putaway', 'qa', 'close', 'done']);
     assert.equal(stepFor({}), 'scan');
     assert.equal(stepFor({ job: arrived }), 'docs');
     assert.equal(stepFor({ job: { ...arrived, inboundDocStatus: 'Missing', inboundDocumentCheckedAt: '2026-12-08T01:20:00Z' } }), 'open');
     assert.equal(stepFor({ job: opened }), 'inspect');
     assert.equal(stepFor({ job: inspected }), 'count');
-    assert.equal(stepFor({ job: inspected, receiptComplete: true }), 'qa');
-    assert.equal(stepFor({ job: inspected, receiptComplete: true, qaApproved: true }), 'putaway');
+    assert.equal(stepFor({ job: inspected, receiptComplete: true }), 'tag');
+    assert.equal(stepFor({ job: inspected, receiptComplete: true, tagged: true }), 'putaway');
+    assert.equal(stepFor({ job: { ...inspected, warehouseLocation: 'A-01' }, receiptComplete: true, tagged: true }), 'qa');
     assert.equal(stepFor({ job: { ...inspected, warehouseLocation: 'A-01' }, receiptComplete: true, qaApproved: true }), 'close');
     assert.equal(stepFor({ job: { ...inspected, locationId: 'A-01', inboundClosedAt: '2026-12-08T03:00:00Z' } }), 'done');
 });

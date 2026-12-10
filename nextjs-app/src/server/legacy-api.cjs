@@ -7204,7 +7204,8 @@ async function handleApi(req, res, pathname) {
             job.scannedPieces = payload.pieces.slice();
             job.scannedPieceCount = payload.pieces.length;
         }
-        job.status = payload.trackType === "Pair" && inboundReceipts.house(job).complete ? "ReadyForTerminal" : "Stored";
+        // Before QA (put-away now comes first) the House stays Stored; QA approval moves a Pair House on.
+        job.status = payload.trackType === "Pair" && inboundReceipts.house(job).complete && warehouseQuality.approved(job) ? "ReadyForTerminal" : "Stored";
         if (wmLocation?.zoneId) {
             // Zone capacity counts jobs by warehouseZoneId; a stored House no longer holds a reservation.
             job.warehouseZoneId = wmLocation.zoneId;

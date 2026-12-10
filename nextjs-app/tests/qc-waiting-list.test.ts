@@ -7,7 +7,7 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 test('QC search can list only Houses waiting for a tag, QA or a pair scan', () => {
   const api = read('../src/server/meeting-api.cjs');
   assert.match(api, /query\.waiting==='tag'\?j=>Boolean\(j\.inboundReceipt\)&&!j\.tagInspection/);
-  assert.match(api, /query\.waiting==='qa'\?j=>Boolean\(j\.tagInspection\)&&!qa\.approved\(j\)/);
+  assert.match(api, /query\.waiting==='qa'\?j=>Boolean\(j\.tagInspection\)&&Boolean\(j\.warehouseLocation\|\|j\.locationId\)&&!qa\.approved\(j\)/);
   assert.match(api, /query\.waiting==='pair'\?j=>Boolean\(j\.qaApproval\|\|j\.pairScanRef\|\|j\.pairScanAt\)&&pairScan\.required\(j\)/);
 });
 

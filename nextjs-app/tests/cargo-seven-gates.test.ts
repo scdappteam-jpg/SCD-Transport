@@ -65,7 +65,7 @@ test('G04 SIT: pause, missing documents, mixed plate or mixed driver prevent bot
 
 test('G05 SIT: disabled rollout flags cannot bypass QA or pickup evidence; protected state is unchanged',()=>{
  const {db,job}=fixture();delete job.qaRequired;const protectedBefore=JSON.stringify({users:db.users,hr:db.hr,other:db.jobs[1]});const before=structuredClone(db);
- for(const path of quality.movementPaths)assert.throws(()=>quality.enforceMovement(db,path,{houseNumber:H}),/QA/);
+ for(const path of quality.movementPaths)assert.throws(()=>quality.enforceMovement(db,path,{houseNumber:H}),/QA|ติดแท็ก/);
  assert.throws(()=>driver.preflight(db,'/api/pickup/load',{houseNumber:H},{id:'SIT-DRIVER',role:'Driver'},at),/แนบ/);
  assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(before)));assert.equal(JSON.stringify({users:db.users,hr:db.hr,other:db.jobs[1]}),protectedBefore);
 });

@@ -119,10 +119,13 @@ function approved(job) {
     return Boolean(tag && qa && tag.identity===identity(job) && qa.revision===tag.revision && qa.approvedBy && qa.approvedBy!==tag.taggedBy && qa.tags?.length===tag.tags?.length && qa.tags.every((t,i)=>t.barcode===tag.tags[i].barcode));
 }
 function assertApproved(job) { inbound.assertNotHeld(job); if (!approved(job)) fail('ไม่อนุญาตให้ย้ายของจนกว่า QA จะอนุมัติ'); }
+// The current tag (not changed since tagging). Put-away comes before QA, so QA can check the goods at the Location.
+function tagged(job) { return Boolean(job.tagInspection && job.tagInspection.identity===identity(job)); }
+function assertTagged(job) { inbound.assertNotHeld(job); if (!tagged(job)) fail('ต้องติดแท็กก่อนเก็บเข้า Location'); }
 function assertStoredLocation(db,job){
     assertApproved(job);
     const key=String(job.warehouseLocation||job.locationId||'').trim().toLowerCase();
-    if(!key)fail('ยังปิดรับเป็น Stored ไม่ได้: ต้องจัด Location หลังผ่าน QA');
+    if(!key)fail('ยังปิดรับเป็น Stored ไม่ได้: ต้องเก็บเข้า Location ก่อน');
     const level=key.match(/-l(\d+)$/i),base=level?key.slice(0,level.index):key;
     const matches=l=>[l.id,l.code].some(v=>String(v||'').trim().toLowerCase()===base);
     const legacy=(db.locations||[]).find(matches);
@@ -148,7 +151,10 @@ function enforceMovement(db,path,p) {
     for (const job of movementJobs(db,path,p)) {
         inbound.assertNotHeld(job);
         // Core cargo gates must not depend on a rollout flag or a client flag.
-        assertApproved(job);
+        // Receiving put-away (until the receipt is closed) needs the tag; QA is then done at the Location.
+        // Every other move, and any move after closing, still needs QA approval.
+        if (inboundPutawayPaths.has(path) && !job.inboundClosedAt && !approved(job)) assertTagged(job);
+        else assertApproved(job);
         // Lithium: document + Console Office scan before goods leave storage.
         if (require('./lithium-control.cjs').releasesGoods(path,p)) {
             require('./lithium-control.cjs').assertReleased(db,job);
@@ -160,4 +166,4 @@ function enforceMovement(db,path,p) {
         if (p.trackType && p.trackType!==(job.trackType||'Single')) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
     }
 }
-module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
+module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,tagged,assertTagged,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
