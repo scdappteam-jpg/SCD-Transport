@@ -76,6 +76,7 @@ const attachmentStorageService = require("./attachment-storage.cjs");
 const warehouseReservationList = require("./warehouse-reservation-list.cjs");
 const meetingApi = require("./meeting-api.cjs");
 const jobPhotos = require("./job-photos.cjs");
+const photoThumbs = require("./photo-thumbs.cjs");
 const attendanceDeviceAuth = require("./attendance-device-auth.cjs");
 const adminPinReset = require("./admin-pin-reset.cjs");
 const pinResetRequest = require("./pin-reset-request.cjs");
@@ -9763,6 +9764,23 @@ async function handleApi(req, res, pathname) {
                 fileType: attachment.fileType
             } : null
         });
+    }
+    // Small copy of one job photo for the gallery grid (made once, then served from disk).
+    if (req.method === "GET" && pathname === "/api/jobs/photos/thumb") {
+        const actor = requireSessionRole(db, req, jobPhotos.VIEW_ROLES);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรูปของงาน" });
+        const fileId = new URL(req.url, `http://${req.headers.host}`).searchParams.get("fileId") || "";
+        const file = photoThumbs.safeId(fileId) && (db.attachments || []).find(item => item.fileId === fileId);
+        if (!file) return sendJson(res, 404, { error: "ไม่พบไฟล์" });
+        const thumb = await photoThumbs.getThumb(STORAGE_DIR, fileId, () => readJobFileBytes(file));
+        if (!thumb) return sendJson(res, 415, { error: "ไฟล์นี้ย่อรูปไม่ได้" });
+        res.writeHead(200, {
+            "Content-Type": "image/jpeg",
+            "Content-Length": thumb.length,
+            // File ids never change content, so the browser can keep the copy.
+            "Cache-Control": "private, max-age=31536000, immutable"
+        });
+        return res.end(thumb);
     }
     // All photos and files of one House by work stage; the ZIP holds the same files (optionally one stage).
     if (req.method === "GET" && (pathname === "/api/jobs/photos" || pathname === "/api/jobs/photos/zip")) {

@@ -161,7 +161,7 @@
         g.files.forEach(function (f) {
           var i = flat.push(f) - 1;
           html += '<button type="button" class="jp-tile" data-jp-i="' + i + '" aria-label="' + esc(f.label + ' ' + when(f.createdAt)) + '">' +
-            (f.isImage ? '<img loading="lazy" alt="" src="' + esc(opts.url(f.url)) + '">' : '<div class="jp-pdf">PDF</div>') +
+            (f.isImage ? '<img alt="" data-jp-thumb="' + esc(f.fileId) + '" data-jp-full="' + esc(opts.url(f.url)) + '">' : '<div class="jp-pdf">PDF</div>') +
             '<span><b>' + esc(f.label) + '</b>' + esc(when(f.createdAt)) + (f.by ? '<br>' + esc(f.by) : '') + '</span></button>';
         });
         html += '</div>';
@@ -170,6 +170,30 @@
     });
     if (!shown) html += '<p class="jp-msg">' + (step ? 'ขั้นนี้ยังไม่มีรูปหรือไฟล์แนบ' : 'House นี้ยังไม่มีรูปหรือไฟล์แนบ') + '</p>';
     body.innerHTML = html;
+    loadThumbs(body);
+  }
+
+  // Grid tiles use a small copy (~30 KB) from the server; the large view and saving keep the full file.
+  // The thumb route needs the session header, so it is fetched and shown as a blob URL.
+  var thumbs = {}, thumbQueue = [], thumbBusy = 0;
+  function loadThumbs(root) {
+    thumbQueue = [];
+    Array.prototype.forEach.call(root.querySelectorAll('img[data-jp-thumb]'), function (img) {
+      var id = img.getAttribute('data-jp-thumb');
+      if (thumbs[id]) img.src = thumbs[id];
+      else thumbQueue.push(img);
+    });
+    for (var i = 0; i < 4; i++) nextThumb();
+  }
+  function nextThumb() {
+    if (thumbBusy >= 4 || !thumbQueue.length) return;
+    var img = thumbQueue.shift(), id = img.getAttribute('data-jp-thumb');
+    thumbBusy += 1;
+    fetch(opts.url('/api/jobs/photos/thumb?fileId=' + encodeURIComponent(id)), { headers: opts.headers() })
+      .then(function (r) { if (!r.ok) throw new Error('thumb'); return r.blob(); })
+      .then(function (b) { thumbs[id] = URL.createObjectURL(b); img.src = thumbs[id]; })
+      .catch(function () { img.src = img.getAttribute('data-jp-full'); })
+      .then(function () { thumbBusy -= 1; nextThumb(); });
   }
 
   function show(i) {
