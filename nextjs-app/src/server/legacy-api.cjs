@@ -96,6 +96,7 @@ const myProfile = require("./my-profile.cjs");
 const sickCertificate = require("./sick-certificate.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
+const storageAccess = require("./storage-access.cjs");
 const mapTiles = require("./map-tiles.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const freeSlots = require("./free-slots.cjs");
@@ -4242,6 +4243,21 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/map-config.js") {
         res.writeHead(200, { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "public, max-age=300" });
         return res.end(mapTiles.script());
+    }
+    // Sign-out: end this session on the server and drop the file cookie.
+    if (req.method === "POST" && pathname === "/api/auth/logout") {
+        const token = storageAccess.bearerToken(req);
+        if (token) {
+            const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+            const session = (db.authSessions || []).find(item => item.tokenHash === tokenHash && !item.kind);
+            if (session && Date.parse(session.expiresAt) > Date.now()) { session.expiresAt = nowIso(); writeDb(db); }
+        }
+        res.setHeader("Set-Cookie", storageAccess.cookieHeader(req, ""));
+        return sendJson(res, 200, { ok: true });
+    }
+    {
+        const fileCookie = storageAccess.syncCookie(req, Boolean(sessionUser(db, req)));
+        if (fileCookie) res.setHeader("Set-Cookie", fileCookie);
     }
     if (SERVER_AUTH_REQUIRED && ![ "/api/auth/users", "/api/auth/login", "/api/auth/device/login", "/api/integrations/n8n-email", "/api/integrations/flight-risk", "/api/truck-link/view", "/api/truck-link/arrived" ].includes(pathname) && !sessionUser(db, req)) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบใหม่" });
     {
@@ -11175,8 +11191,22 @@ async function streamSupabasePeopleDirectoryPhoto(res, pathname) {
     return true;
 }
 
+// Files under /storage need a signed-in session (Bearer header or the
+// HttpOnly file cookie) and a role that may see that file.
+function storageViewer(req) {
+    const db = readDb();
+    const token = storageAccess.bearerToken(req) || storageAccess.cookieToken(req);
+    const session = token ? authTestMode.sessionFor(db, token) : null;
+    return { db, user: session ? (db.users || []).find(user => user.id === session.userId) || null : null };
+}
+
 async function serveStatic(req, res, pathname) {
     if (pathname.startsWith("/storage/")) {
+        if (SERVER_AUTH_REQUIRED) {
+            const { db: accessDb, user } = storageViewer(req);
+            if (!user) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบเพื่อเปิดไฟล์" });
+            if (!storageAccess.canRead(accessDb, user, pathname)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์เปิดไฟล์นี้" });
+        }
         const relative = decodeURIComponent(pathname.replace("/storage/", ""));
         const filePath = path.normalize(path.join(/* turbopackIgnore: true */ STORAGE_DIR, relative));
         if (!objectStorage.withinDir(STORAGE_DIR, filePath)) return sendJson(res, 403, {

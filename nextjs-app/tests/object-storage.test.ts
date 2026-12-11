@@ -232,7 +232,7 @@ test('private files copied from the bucket cannot be fetched through /storage, e
   const served:string[]=[];
   const run=async(pathname:string)=>{
     let status=0;
-    const context=vm.createContext({path,fs,decodeURIComponent,Buffer,STORAGE_DIR:pub,__dirname:root,objectStorage,
+    const context=vm.createContext({path,fs,decodeURIComponent,Buffer,STORAGE_DIR:pub,SERVER_AUTH_REQUIRED:false,__dirname:root,objectStorage,
       sendJson:(_r:unknown,code:number)=>{status=code;},streamFile:(_r:unknown,file:string)=>{served.push(file);status=200;},
       invoiceDocument:{savedHtml:()=>null},readDb:()=>({}),
       streamSupabasePeopleDirectoryPhoto:async()=>false,streamSupabaseAttendancePhoto:async()=>false,streamSupabaseAttachment:async()=>false});
