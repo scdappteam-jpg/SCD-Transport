@@ -396,3 +396,14 @@ body:not(.mobile-locked) .leaflet-control-zoom a { width: 44px !important; heigh
 /* The edit button floats in its heading; make the heading a row so the taller button can't overlap the line below. */
 body:not(.mobile-locked) h3:has(> [data-mi-edit]) { display: flex !important; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; }
 body:not(.mobile-locked) h3 > [data-mi-edit] { float: none !important; }
+
+/* Check-in and check-out look different: solid green "เข้างาน", orange outline "ออกงาน". Last record line under the title. */
+#tab-attendance .att-btn-main.att-btn-in{background:#15803d;color:#fff;border:2px solid #15803d;min-height:56px;font-size:17px}
+#tab-attendance .att-btn-main.att-btn-in:disabled{background:#94a3b8;border-color:#94a3b8}
+#tab-attendance .att-btn-main.att-btn-out{background:#fff7ed;color:#9a3412;border:2px solid #ea580c;min-height:56px;font-size:17px}
+#tab-attendance .att-btn-main.att-btn-in::before{content:"\2192  "}
+#tab-attendance .att-btn-main.att-btn-out::after{content:"  \2192"}
+.att-last-line{margin:6px 0 10px;padding:10px 12px;border-radius:12px;background:#f1f5f9;color:#334155;font-size:14px;line-height:1.6}
+.att-last-line b{color:#0f172a}
+.fo-ci-last{display:block;margin:-6px 0 12px;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.85)}
+.fo-primary-btn.big.fo-btn-checkout{background:#fff7ed;color:#9a3412;border:2px solid #ea580c}

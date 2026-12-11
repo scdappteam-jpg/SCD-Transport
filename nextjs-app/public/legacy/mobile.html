@@ -26,7 +26,7 @@
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
-    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;jobcolor=1&amp;tap44=1&amp;qaphoto=1&amp;qacoming=1">
+    <link rel="stylesheet" href="mobile-screens.css?v=20261204-absence&amp;attlast=20261211&amp;fixe2e=20261207&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;jobcolor=1&amp;tap44=1&amp;qaphoto=1&amp;qacoming=1">
   </head>
   <body class="mobile-locked">
     <header class="mobile-header">
@@ -780,6 +780,7 @@
           <h2 data-no-i18n>เช็คอิน / เช็คเอาต์</h2>
           <div id="attStatusBadge" class="att-status-badge att-status-out">ยังไม่ได้เช็คอิน</div>
         </div>
+        <p id="attLastLine" class="att-last-line" data-no-i18n role="status" hidden></p>
 
         
         
@@ -822,8 +823,8 @@
 
         
         <div class="button-row two att-action-row">
-          <button id="attCheckinBtn" type="button" class="att-btn-main" disabled>รอตรวจ GPS...</button>
-          <button id="attCheckoutBtn" type="button" class="att-btn-main danger" hidden>เช็คเอาต์</button>
+          <button id="attCheckinBtn" type="button" class="att-btn-main att-btn-in" disabled>รอตรวจ GPS...</button>
+          <button id="attCheckoutBtn" type="button" class="att-btn-main att-btn-out" hidden>ออกงาน · เช็คเอาต์</button>
         </div>
         <button id="attSimulatedCheckinBtn" type="button" class="att-btn-main soft att-simulated-checkin" hidden>เช็คอินจำลองสำหรับทดสอบ</button>
         <small id="attSimulatedCheckinHint" class="att-simulated-checkin-hint" hidden>ใช้ได้เฉพาะงานทดสอบ SIT ที่มอบหมายให้คนขับเท่านั้น — ระบบจะบันทึกว่าเป็นข้อมูลจำลอง</small>

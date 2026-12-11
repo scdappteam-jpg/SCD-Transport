@@ -97,6 +97,7 @@ const sickCertificate = require("./sick-certificate.cjs");
 const dockAutoRelease = require("./dock-auto-release.cjs");
 const eiScope = require("./ei-scope.cjs");
 const storageAccess = require("./storage-access.cjs");
+const personHistory = require("./person-history.cjs");
 const mapTiles = require("./map-tiles.cjs");
 const warehouseInbound = require("./warehouse-inbound.cjs");
 const freeSlots = require("./free-slots.cjs");
@@ -10532,6 +10533,16 @@ async function handleApi(req, res, pathname) {
         writeDb(db);
         return sendJson(res, 200, { ok: true, closed, leaveRequests: hrSecurity.scoped(db, sessionUser(db, req), db.hr.leaveRequests), otRequests: hrSecurity.scoped(db, sessionUser(db, req), db.hr.otRequests), settings: db.hr.settings });
     }
+    // Search a person by name or code, or read one person's history (check-in/out, work steps, leave, OT).
+    if (req.method === "GET" && pathname === "/api/people/history") {
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        const query = new URL(req.url, "http://localhost").searchParams;
+        try {
+            if (!query.get("userId")) return sendJson(res, 200, { people: personHistory.search(db, actor, query.get("q") || "") });
+            return sendJson(res, 200, personHistory.history(db, actor, query.get("userId"), { from: query.get("from"), to: query.get("to") }));
+        } catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
+    }
     if (req.method === "GET" && pathname === "/api/attendance/today") {
         const db = readDb();
         if (!db.attendance) db.attendance = [];
@@ -10562,9 +10573,11 @@ async function handleApi(req, res, pathname) {
                 } : null
             };
         });
+        const viewer = sessionUser(db, req);
         return sendJson(res, 200, {
             records: enriched,
             date: today,
+            myLast: viewer ? personHistory.lastAttendance(db, viewer.id) : null,
             shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, team, start, end, overnight }) => ({ id, name, team: team || '', start, end, overnight }))
         });
     }
@@ -10839,9 +10852,14 @@ async function handleApi(req, res, pathname) {
         const record = db.attendance.find(r => r.userId === userId && r.date === today && attendanceShift.isOpen(r))
             || attendanceShift.openShift(db.attendance, userId, { isSimulation: false })
             || attendanceShift.openShift(db.attendance, userId, { isSimulation: true });
-        if (!record) return sendJson(res, 404, {
-            error: "ไม่พบการเช็คอินที่ยังไม่เช็คเอาต์"
-        });
+        if (!record) {
+            const last = personHistory.lastAttendance(db, userId);
+            return sendJson(res, 404, {
+                error: `ไม่พบการเช็คอินที่ยังไม่เช็คเอาต์ (${personHistory.lastAttendanceText(last)})`,
+                code: "NO_OPEN_CHECKIN",
+                last
+            });
+        }
         let selfieBytes = null;
         if (!record.isSimulation) {
             try { selfieBytes = attendanceSelfie.accept(db, payload, "checkout"); }

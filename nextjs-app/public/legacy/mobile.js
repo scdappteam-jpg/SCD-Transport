@@ -2784,6 +2784,22 @@ function renderSimulatedCheckinControl(record) {
 
 // After check-out there is nothing left to do today, so the GPS, camera and check-in parts are hidden
 // (they used to stay on "รอตรวจ GPS..." and looked like the phone was still waiting).
+// "ลงเวลาล่าสุด: เข้างาน 10 ธ.ค. 08:02 · ออกงาน 10 ธ.ค. 17:30" so people know what the system has.
+function attLastText(last) {
+    if (!last || !last.checkInTime) return "ยังไม่เคยลงเวลาในระบบ";
+    const short = iso => escapeHtmlMobile(formatBangkokMobile(iso).replace(/(\d{1,2}:\d{2}):\d{2}$/, "$1"));
+    const out = last.checkOutTime ? `ออกงาน <b>${short(last.checkOutTime)}</b>`
+        : last.missingCheckOut ? "ไม่ได้เช็คเอาต์ (ระบบปิดรอบให้)" : "ยังไม่เช็คเอาต์";
+    return `ลงเวลาล่าสุด: เข้างาน <b>${short(last.checkInTime)}</b> · ${out}`;
+}
+
+function renderAttLastLine() {
+    const line = $("#attLastLine");
+    if (!line) return;
+    line.innerHTML = attLastText(attState.myLast);
+    line.hidden = false;
+}
+
 function renderAttendanceDayDone(record) {
     const panel = $("#tab-attendance");
     if (!panel) return;
@@ -2820,6 +2836,7 @@ async function loadAttendanceStatus() {
         const record = (res.records || []).find(r => r.userId === user.id && !r.checkOutTime && !r.missingCheckOut);
         attState.currentRecord = record || null;
         attState.shifts = Array.isArray(res.shifts) ? res.shifts : [];
+        attState.myLast = res.myLast || null;
         renderAttShiftPicker();
         // One check-in and one check-out per day: after check-out the day is done.
         attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null;
@@ -2846,6 +2863,7 @@ function renderAttendanceStatus(record) {
     const card = $("#attCurrentCard");
     const checkinBtn = $("#attCheckinBtn");
     const checkoutBtn = $("#attCheckoutBtn");
+    renderAttLastLine();
     if (!badge) return;
     renderSimulatedCheckinControl(record);
     if (record && !record.checkOutTime) {
@@ -2979,7 +2997,7 @@ async function updateAttendanceGeofenceStatus(latitude, longitude) {
         }
         if (button && !attState.currentRecord && !attState.todayDone) {
             button.disabled = result.canCheckIn === false;
-            button.textContent = result.canCheckIn === false ? "อยู่นอกพื้นที่" : "✓ เช็คอิน";
+            button.textContent = result.canCheckIn === false ? "อยู่นอกพื้นที่" : "เข้างาน · เช็คอิน";
         }
         const gpsButton = $("#attOpenGpsBtn");
         if (gpsButton) gpsButton.hidden = true;
@@ -3229,7 +3247,7 @@ async function submitAttCheckin() {
     } finally {
         if (btn && !attState.currentRecord) {
             btn.disabled = false;
-            btn.textContent = "✓ เช็คอิน";
+            btn.textContent = "เข้างาน · เช็คอิน";
         }
     }
 }
@@ -3316,10 +3334,12 @@ async function submitAttCheckout() {
     } catch (err) {
         reportAttFailure("checkout", stage, err);
         showAttResult("✕ " + (err.message || "เกิดข้อผิดพลาด"), true);
+        // No open check-in: the message already says what was last recorded; reload the screen state.
+        if (err.code === "NO_OPEN_CHECKIN") loadAttendanceStatus();
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.textContent = "เช็คเอาต์";
+            btn.textContent = "ออกงาน · เช็คเอาต์";
         }
     }
 }
@@ -3519,6 +3539,7 @@ async function foLoadAttToday(force) {
         clearTimeout(timeout);
         const data = await res.json();
         foState.attToday = data.records || [];
+        attState.myLast = data.myLast || null;
     } catch (e) {
         // Attendance is supplementary on the home screen.  A slow request
         // must never prevent the driver from seeing their assigned work.
@@ -3983,7 +4004,7 @@ async function renderMHome() {
     if (card) {
         const gpsIn = rec && rec.checkInLat ? `${Number(rec.checkInLat).toFixed(4)}, ${Number(rec.checkInLon).toFixed(4)}` : "ไม่มีพิกัด";
         const gpsOut = rec && rec.checkOutLat ? `${Number(rec.checkOutLat).toFixed(4)}, ${Number(rec.checkOutLon).toFixed(4)}` : "";
-        card.innerHTML = !rec ? `\n      <div class="fo-ci-status"><strong>ยังไม่ได้เช็คอินวันนี้</strong><span>เริ่มงานด้วยการเช็คอิน พร้อมรูปถ่ายและ GPS</span></div>\n      <button type="button" class="fo-primary-btn big" onclick="foGoCheckin()">เช็คอินเริ่มงาน</button>${foForgotLink()}` : `\n      <div class="fo-ci-status">\n        <strong>${rec.checkOutTime ? "จบวันทำงานแล้ว" : "กำลังปฏิบัติงาน"} ${foUntaggedBadge(rec)}</strong>\n        <div class="fo-ci-grid">\n          <div><small>เริ่มงาน</small><b>${formatBangkokMobile(rec.checkInTime).slice(-8, -3) || "-"}</b><span>${gpsIn}</span></div>\n          <div><small>เลิกงาน</small><b>${rec.checkOutTime ? formatBangkokMobile(rec.checkOutTime).slice(-8, -3) : "—"}</b>${gpsOut ? `<span>${gpsOut}</span>` : ""}</div>\n        </div>\n      </div>\n      ${!rec.checkOutTime ? `<button type="button" class="fo-primary-btn big outline" onclick="foGoCheckin()">เช็คเอาท์เลิกงาน</button>` : ""}${foForgotLink()}`;
+        card.innerHTML = !rec ? `\n      <div class="fo-ci-status"><strong>ยังไม่ได้เช็คอินวันนี้</strong><span>เริ่มงานด้วยการเช็คอิน พร้อมรูปถ่ายและ GPS</span><small class="fo-ci-last">${attLastText(attState.myLast)}</small></div>\n      <button type="button" class="fo-primary-btn big" onclick="foGoCheckin()">→ เข้างาน · เช็คอิน</button>${foForgotLink()}` : `\n      <div class="fo-ci-status">\n        <strong>${rec.checkOutTime ? "จบวันทำงานแล้ว" : "กำลังปฏิบัติงาน"} ${foUntaggedBadge(rec)}</strong>\n        <div class="fo-ci-grid">\n          <div><small>เริ่มงาน</small><b>${formatBangkokMobile(rec.checkInTime).slice(-8, -3) || "-"}</b><span>${gpsIn}</span></div>\n          <div><small>เลิกงาน</small><b>${rec.checkOutTime ? formatBangkokMobile(rec.checkOutTime).slice(-8, -3) : "—"}</b>${gpsOut ? `<span>${gpsOut}</span>` : ""}</div>\n        </div>\n      </div>\n      ${!rec.checkOutTime ? `<button type="button" class="fo-primary-btn big fo-btn-checkout" onclick="foGoCheckin()">ออกงาน · เช็คเอาต์ →</button>` : ""}${foForgotLink()}`;
     }
     const allDriverJobs = visibleDriverJobs();
     const runningJobs = allDriverJobs.filter(j => !mobileJobCompleted(j));

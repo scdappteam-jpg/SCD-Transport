@@ -1289,6 +1289,7 @@ function setView(view) {
     if (view === "outbound-open") renderObOpenPage();
     if (view === "grouping") renderGroupingTabs();
     if (view === "attendance") renderAttendance();
+    mountPersonHistory(view);
     if (view === "cs-queue") renderCsQueue();
     if (view === "hr") renderHR();
     if (view === "flight-board") renderFlightBoard();
@@ -7771,6 +7772,14 @@ function renderSelectedOrderPhotos(job) {
         btn.addEventListener("click", () => { if (btn.dataset.house) openJobPhotosWeb(btn.dataset.house); });
     }
 }
+
+// Search a person's history (check-in/out, work, leave, OT) on these overview pages.
+const PERSON_HISTORY_VIEWS = ["dashboard", "attendance", "staff", "hr"];
+function mountPersonHistory(view) {
+    if (PERSON_HISTORY_VIEWS.includes(view)) window.PersonHistory?.mount(document.getElementById(`view-${view}`), jobPhotoWebOptions());
+}
+// person-history.js loads after this file, so the first page shown needs a second try.
+window.addEventListener("load", () => mountPersonHistory(state.currentView));
 
 function jobPhotoWebOptions(extra) {
     return Object.assign({
