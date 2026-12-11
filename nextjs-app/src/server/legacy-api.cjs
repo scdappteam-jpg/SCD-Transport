@@ -4020,7 +4020,8 @@ const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/device/login", "/ap
 // work, so it does not queue behind dashboard loads and saves (that queue made
 // sign-in time out at shift start).  It only reads users and appends a session.
 // Device sign-in stays queued: it can also save a device registration.
-const QUEUE_FREE_SIGN_IN = new Set(["/api/auth/login"]);
+// Sign-out only ends one session, so it skips the queue too.
+const QUEUE_FREE_SIGN_IN = new Set(["/api/auth/login", "/api/auth/logout"]);
 const handlesSignIn = (method, pathname) => method === "POST" && QUEUE_FREE_SIGN_IN.has(pathname);
 
 async function handleApi(req, res, pathname) {
@@ -4036,7 +4037,7 @@ async function handleApi(req, res, pathname) {
     if (sharedStateEnabled() && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         // Sign-in does not need to wait for other people's saves to finish
         // uploading; the version check below skips while our upload runs.
-        if (!SIGN_IN_PATHS.has(pathname)) await flushSharedStatePersistence();
+        if (!SIGN_IN_PATHS.has(pathname) && !handlesSignIn(req.method, pathname)) await flushSharedStatePersistence();
         // Queue-free sign-in must not swap the shared state under a queued request.
         if (!handlesSignIn(req.method, pathname)) await refreshDbIfSharedStateChanged(true, true);
         if (!dbCache) return sendJson(res, 503, {error:'กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่', code:'STATE_WRITE_CONFLICT'});
@@ -4269,7 +4270,12 @@ async function handleApi(req, res, pathname) {
         if (token) {
             const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
             const session = (db.authSessions || []).find(item => item.tokenHash === tokenHash && !item.kind);
-            if (session && Date.parse(session.expiresAt) > Date.now()) { session.expiresAt = nowIso(); writeDb(db); }
+            if (session && Date.parse(session.expiresAt) > Date.now()) {
+                session.expiresAt = nowIso();
+                // Save only the session list, not the whole database.
+                if (sharedStateEnabled()) await scheduleAuthSessionPersist(db.authSessions).catch(() => {});
+                else writeDb(db);
+            }
         }
         res.setHeader("Set-Cookie", storageAccess.cookieHeader(req, ""));
         return sendJson(res, 200, { ok: true });

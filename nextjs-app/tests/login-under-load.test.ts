@@ -159,7 +159,7 @@ test('device sign-in does not wait behind other saves or photo uploads', () => {
   const adapter = readFileSync(new URL('../src/server/legacy-api-adapter.ts', import.meta.url), 'utf8');
   assert.match(adapter, /pathname === "\/api\/auth\/test-mode" \|\| pathname === "\/api\/auth\/device\/login"\) \{\s*await legacyApi\.flushAuthSessionPersistence\(\)/);
   assert.match(api, /const SIGN_IN_PATHS = new Set\(\["\/api\/auth\/login", "\/api\/auth\/device\/login", "\/api\/auth\/test-mode"\]\)/);
-  assert.match(api, /if \(!SIGN_IN_PATHS\.has\(pathname\)\) await flushSharedStatePersistence\(\);/);
+  assert.match(api, /if \(!SIGN_IN_PATHS\.has\(pathname\) && !handlesSignIn\(req\.method, pathname\)\) await flushSharedStatePersistence\(\);/);
   const device = slice('if (req.method === "POST" && pathname === "/api/auth/device/login")', '// Truck QR links authenticate');
   assert.match(device, /await attendanceDeviceAuth\.pinMatchesAsync\(/);
   assert.match(device, /result\.created\?flushMutationPersistence\(\):null/);
