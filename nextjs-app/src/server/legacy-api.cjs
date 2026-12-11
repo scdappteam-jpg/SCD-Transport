@@ -4,6 +4,7 @@ const stateHttp = require('./state-http.cjs');
 const stateCommit = require('./state-commit.cjs');
 const stateBackend = require('./state-backend.cjs');
 const objectStorage = require('./object-storage.cjs');
+const authImport = require('./auth-import.cjs');
 const personnelRead = require('./personnel-read.cjs');
 const supabaseServiceAuth = require('./supabase-service-auth.cjs');
 const meetingPolicy=require('./meeting-policy.cjs');
@@ -178,6 +179,13 @@ const RELATIONAL_MIRROR_ENABLED = String(process.env.RELATIONAL_MIRROR_ENABLED |
 // Local writes update dbCache immediately; this only controls how quickly a
 // different warm worker observes another worker's change.
 const SUPABASE_STATE_CHECK_INTERVAL_MS = Math.max(5000, Number(process.env.SUPABASE_STATE_CHECK_INTERVAL_MS || 15000));
+// Who checks passwords of accounts that Supabase Auth used to check:
+// "supabase" (default, unchanged) or "local" (bcrypt hashes exported from
+// Supabase, AUTH_IMPORT_FILE).  A wrong value or unreadable file stops the server.
+const AUTH_CONFIG = authImport.resolve(process.env);
+const localManagedAuth = AUTH_CONFIG.backend === "local" ? authImport.createLocalAuth({ imported: authImport.loadImport(AUTH_CONFIG.file) }) : null;
+if (AUTH_CONFIG.rollback) console.log(`[auth] Rollback from local sign-in: passwords set between ${new Date(AUTH_CONFIG.rollback.since).toISOString()} and ${new Date(AUTH_CONFIG.rollback.until).toISOString()} need an Admin reset.`);
+if (localManagedAuth) console.log(`[auth] Local sign-in for imported accounts: ${localManagedAuth.summary.accounts} accounts, ${localManagedAuth.summary.withoutHash - localManagedAuth.summary.suspended} need recovery, ${localManagedAuth.summary.suspended} suspended, ${localManagedAuth.summary.localAccounts} local-only.`);
 const SUPABASE_AUTH_TIMEOUT_MS = Math.max(3000, Number(process.env.SUPABASE_AUTH_TIMEOUT_MS || 12000));
 
 // Production must fail closed.  The old SCD_SERVER_AUTH_REQUIRED=false flag
@@ -1615,6 +1623,7 @@ async function fetchSupabaseAuth(url, options = {}) {
 }
 
 async function authenticateWithSupabaseAuth(user, password) {
+    if (localManagedAuth) return localManagedAuth.authenticate(user, password);
     if (!user || !supabaseEnabled()) return { managed: false, valid: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id,login_email&limit=1`;
     let profileResponse;
@@ -1629,6 +1638,10 @@ async function authenticateWithSupabaseAuth(user, password) {
     const profiles = await profileResponse.json().catch(() => []);
     const profile = Array.isArray(profiles) ? profiles[0] : null;
     if (!profile?.auth_user_id || !profile.login_email) return { managed: false, valid: false };
+    // After a rollback from local sign-in (see auth-import.cjs): a password
+    // changed in local mode is neither checked locally nor replaced by the
+    // pre-move Supabase one.  The account waits for an Admin reset.
+    if (authImport.changedDuringLocal(user, AUTH_CONFIG.rollback)) return { managed: true, valid: false, recoveryRequired: true, reason: "CHANGED_DURING_LOCAL" };
     try {
         const response = await fetchSupabaseAuth(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
             method: "POST",
@@ -1641,7 +1654,45 @@ async function authenticateWithSupabaseAuth(user, password) {
     }
 }
 
+// Rollback: which accounts Supabase Auth checks.  Loaded at start (paged);
+// until it has loaded, every account changed in local mode counts as pending,
+// so PIN and session checks fail closed.  An Admin reset sets
+// passwordChangedAt after AUTH_ROLLBACK_UNTIL, which ends the pending state.
+let rollbackManagedIds = AUTH_CONFIG.rollback && !supabaseEnabled() ? new Set() : null;
+async function loadRollbackManagedIds() {
+    const ids = new Set(), page = 1000;
+    for (let offset = 0; ; offset += page) {
+        const response = await fetchSupabaseAuth(`${SUPABASE_URL}/rest/v1/user_profiles?select=legacy_user_id&auth_user_id=not.is.null&login_email=not.is.null&order=legacy_user_id&limit=${page}&offset=${offset}`, {
+            headers: supabaseServiceAuth.serviceHeaders(SUPABASE_KEY)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const rows = await response.json();
+        if (!Array.isArray(rows)) throw new Error("unexpected response");
+        for (const row of rows) if (row?.legacy_user_id) ids.add(String(row.legacy_user_id));
+        if (rows.length < page) return ids;
+    }
+}
+function scheduleRollbackManagedIds(delayMs) {
+    setTimeout(async () => {
+        try {
+            rollbackManagedIds = await loadRollbackManagedIds();
+            console.log(`[auth] Rollback: ${rollbackManagedIds.size} Supabase Auth accounts loaded; changed-in-local-mode accounts among them wait for an Admin reset.`);
+        } catch (error) {
+            console.warn(`[auth] Rollback: Supabase Auth account list not loaded (${error.message}); changed accounts stay blocked, retrying in 30s.`);
+            scheduleRollbackManagedIds(30000);
+        }
+    }, delayMs);
+}
+if (AUTH_CONFIG.rollback && supabaseEnabled()) scheduleRollbackManagedIds(0);
+function rollbackRecoveryPending(user) {
+    if (!authImport.changedDuringLocal(user, AUTH_CONFIG.rollback)) return false;
+    return rollbackManagedIds === null || rollbackManagedIds.has(String(user.id));
+}
+
 async function updateSupabaseAuthPassword(user, password) {
+    // Local sign-in: every caller also stores the new local hash with
+    // passwordChangedAt, which from then on replaces the imported hash.
+    if (localManagedAuth) return { managed: false };
     if (!user || !supabaseEnabled()) return { managed: false };
     const profileUrl = `${SUPABASE_URL}/rest/v1/user_profiles?legacy_user_id=eq.${encodeURIComponent(user.id)}&select=auth_user_id&limit=1`;
     let profileResponse;
@@ -1696,7 +1747,13 @@ function sessionUser(db, req) {
     const token = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!token) return null;
     const session = authTestMode.sessionFor(db, token);
-    return session ? (db.users || []).find(user => user.id === session.userId) || null : null;
+    const user = session ? (db.users || []).find(item => item.id === session.userId) || null : null;
+    return user && accountBlocked(user) ? null : user;
+}
+// Every sign-in path and every open session stop for an account that is
+// suspended at the auth import, or waits for an Admin reset after a rollback.
+function accountBlocked(user) {
+    return Boolean(localManagedAuth?.isSuspended(user)) || rollbackRecoveryPending(user);
 }
 // SIT rehearsal evidence is allowed only on SIT houses assigned to that driver.
 function livePhotoSimulation(jobs, payload) {
@@ -1723,7 +1780,7 @@ function autoReleaseDockAfterUnload(db, bayId) {
     try { dockDisplay.ensureTickets(db); } catch (_) {}
     return released;
 }
-function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');return authTestMode.sessionFor(db,token);}
+function requestAuthSession(db,req){const token=String(req.headers.authorization||'').replace(/^Bearer\s+/i,'');const session=authTestMode.sessionFor(db,token);const user=session?(db.users||[]).find(item=>item.id===session.userId):null;return user&&accountBlocked(user)?null:session;}
 
 function formatBangkok(iso) {
     const d = new Date(iso);
@@ -4174,6 +4231,8 @@ async function handleApi(req, res, pathname) {
         if (!user) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         const supabaseAuth = await authenticateWithSupabaseAuth(user, payload.password);
         if (supabaseAuth.managed && supabaseAuth.unavailable) return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
+        if (supabaseAuth.managed && supabaseAuth.suspended) return sendJson(res, 403, { error: "บัญชีนี้ถูกระงับ กรุณาติดต่อ Admin", code: "ACCOUNT_SUSPENDED" });
+        if (supabaseAuth.managed && supabaseAuth.recoveryRequired) return sendJson(res, 403, { error: "บัญชีนี้ต้องกู้คืนรหัสผ่าน กรุณาติดต่อ HR หรือ Admin เพื่อรีเซ็ต PIN", code: "ACCOUNT_RECOVERY_REQUIRED" });
         if (supabaseAuth.managed && !supabaseAuth.valid) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         if (!supabaseAuth.managed) {
             const passwordHash = passwordHashForUser(user);
@@ -4201,6 +4260,8 @@ async function handleApi(req, res, pathname) {
         try {
             // Check the PIN off the event loop, then work on the live state.
             const candidate=attendanceDeviceAuth.findUser(db,payload.login);
+            if(candidate&&localManagedAuth?.isSuspended(candidate))return sendJson(res,403,{error:'บัญชีนี้ถูกระงับ กรุณาติดต่อ Admin',code:'ACCOUNT_SUSPENDED'});
+            if(candidate&&rollbackRecoveryPending(candidate))return sendJson(res,403,{error:'บัญชีนี้ต้องกู้คืนรหัสผ่าน กรุณาติดต่อ HR หรือ Admin เพื่อรีเซ็ต PIN',code:'ACCOUNT_RECOVERY_REQUIRED'});
             const pinMatched=candidate?.pinHash?await attendanceDeviceAuth.pinMatchesAsync(payload.pin,candidate.pinHash):false;
             db=readDb();
             const result=attendanceDeviceAuth.authenticate(db,{...payload,pinMatched,at:nowIso()}),user=result.user;
@@ -4346,6 +4407,16 @@ async function handleApi(req, res, pathname) {
         } catch (error) {
             return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code });
         }
+    }
+    if (req.method === "POST" && pathname === "/api/admin/users/lift-import-suspension") {
+        const payload = await parseBody(req);
+        if (!localManagedAuth) return sendJson(res, 409, { error: "ใช้ได้เฉพาะเมื่อเปิด AUTH_BACKEND=local", code: "NOT_LOCAL_AUTH" });
+        try {
+            const result = localManagedAuth.liftSuspension(db, { actor: sessionUser(db, req), userId: payload.userId, reason: payload.reason, at: nowIso() });
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
+            return sendJson(res, 200, result);
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
     if (req.method === "GET" && pathname === "/api/admin/staff-access") {
         try {
