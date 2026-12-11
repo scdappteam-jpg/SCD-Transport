@@ -11575,6 +11575,9 @@ function bindEvents() {
         toast(state.lang === "en" ? "English mode" : "แสดงภาษาไทย");
     });
     $("#logoutBtn").addEventListener("click", () => {
+        // End the session on the server too, so file links stop opening on this browser.
+        const logoutToken = localStorage.getItem(WEB_SESSION_TOKEN_KEY);
+        if (logoutToken) fetch(`${API_BASE}/api/auth/logout`, { method: "POST", keepalive: true, headers: { Authorization: `Bearer ${logoutToken}` } }).catch(() => {});
         localStorage.removeItem(WEB_AUTH_KEY);
         localStorage.removeItem(WEB_AUTH_USER_KEY);
         localStorage.removeItem(WEB_SESSION_TOKEN_KEY);
