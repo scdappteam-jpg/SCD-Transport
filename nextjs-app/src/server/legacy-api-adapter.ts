@@ -18,6 +18,7 @@ type LegacyResponse = {
 
 type LegacyApiModule = {
   handlesIndependentRead: (method: string, pathname: string) => boolean;
+  handlesSignIn?: (method: string, pathname: string) => boolean;
   handleIndependentRead: (request: LegacyRequest, response: LegacyResponse, pathname: string) => Promise<void>;
   serveStatic: (request: unknown, response: unknown, pathname: string) => Promise<void>;
   handleApi: (request: LegacyRequest, response: LegacyResponse, pathname: string) => Promise<void>;
@@ -71,7 +72,9 @@ const scheduleApiRequest = createApiRequestScheduler();
 
 export async function handleLegacyApiRequest(request: Request, pathname: string): Promise<Response> {
   const apiModule = await loadLegacyApi();
-  const independent = request.method === "OPTIONS" || apiModule.handlesIndependentRead(request.method, pathname);
+  // Sign-in runs beside the workflow queue: it must not wait behind dashboard loads.
+  const independent = request.method === "OPTIONS" || apiModule.handlesIndependentRead(request.method, pathname)
+    || Boolean(apiModule.handlesSignIn?.(request.method, pathname));
   return scheduleApiRequest(independent, () => handleSerializedLegacyApiRequest(request, pathname));
 }
 

@@ -744,6 +744,8 @@ async function drainAuthSessionPersist() {
 
 async function loadAuthSessions(db) {
     const rows = await stateRequest("GET", `?id=eq.${encodeURIComponent(authSessionStateId())}&select=data`, null);
+    // A sign-in whose session is still being saved is newer than the stored list.
+    if (authSessionRunning || authSessionDirty) { db.authSessions = authSessionLatest; return; }
     if (Array.isArray(rows) && Array.isArray(rows[0]?.data?.sessions)) db.authSessions = rows[0].data.sessions;
 }
 
@@ -4014,6 +4016,12 @@ function billingDocumentStatus(db, job) {
 }
 
 const SIGN_IN_PATHS = new Set(["/api/auth/login", "/api/auth/device/login", "/api/auth/test-mode"]);
+// Sign-in waits on Supabase Auth and the session save, not on other people's
+// work, so it does not queue behind dashboard loads and saves (that queue made
+// sign-in time out at shift start).  It only reads users and appends a session.
+// Device sign-in stays queued: it can also save a device registration.
+const QUEUE_FREE_SIGN_IN = new Set(["/api/auth/login"]);
+const handlesSignIn = (method, pathname) => method === "POST" && QUEUE_FREE_SIGN_IN.has(pathname);
 
 async function handleApi(req, res, pathname) {
     if (res && acceptsGzip(req)) res.scdAcceptsGzip = true;
@@ -4029,7 +4037,8 @@ async function handleApi(req, res, pathname) {
         // Sign-in does not need to wait for other people's saves to finish
         // uploading; the version check below skips while our upload runs.
         if (!SIGN_IN_PATHS.has(pathname)) await flushSharedStatePersistence();
-        await refreshDbIfSharedStateChanged(true, true);
+        // Queue-free sign-in must not swap the shared state under a queued request.
+        if (!handlesSignIn(req.method, pathname)) await refreshDbIfSharedStateChanged(true, true);
         if (!dbCache) return sendJson(res, 503, {error:'กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่', code:'STATE_WRITE_CONFLICT'});
         db = readDb();
     }
@@ -4165,6 +4174,7 @@ async function handleApi(req, res, pathname) {
         } catch (error) { return sendJson(res, error.statusCode || 400, {error: error.message}); }
     }
     if (req.method === "POST" && pathname === "/api/auth/login") {
+        const signInStarted = Date.now();
         const payload = await parseBody(req);
         const loginKey = String(payload.userId || payload.code || "").trim().toUpperCase();
         // Current code wins over an id or an old code kept as alias, so renumbered codes never log into someone else.
@@ -4174,7 +4184,11 @@ async function handleApi(req, res, pathname) {
             || activeUsers.find(item => (item.loginAliases || []).some(alias => String(alias || "").toUpperCase() === loginKey));
         if (!user) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         const supabaseAuth = await authenticateWithSupabaseAuth(user, payload.password);
-        if (supabaseAuth.managed && supabaseAuth.unavailable) return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
+        const authMs = Date.now() - signInStarted;
+        if (supabaseAuth.managed && supabaseAuth.unavailable) {
+            console.warn(`[auth] sign-in: Supabase Auth unavailable after ${authMs} ms`);
+            return sendJson(res, 503, { error: "Supabase Auth ใช้งานไม่ได้ชั่วคราว กรุณาลองใหม่" });
+        }
         if (supabaseAuth.managed && !supabaseAuth.valid) return sendJson(res, 401, { error: "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง" });
         if (!supabaseAuth.managed) {
             const passwordHash = passwordHashForUser(user);
@@ -4195,6 +4209,10 @@ async function handleApi(req, res, pathname) {
             try { await scheduleAuthSessionPersist(db.authSessions); }
             catch (_) { return sendJson(res, 503, {error: "บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่", code: "SESSION_SAVE_FAILED"}); }
         } else writeDb(db);
+        // How long each step took, for tracing slow sign-ins (no user data).
+        const totalMs = Date.now() - signInStarted;
+        res.setHeader("Server-Timing", `auth;dur=${authMs}, session;dur=${totalMs - authMs}, total;dur=${totalMs}`);
+        if (totalMs > 5000) console.warn(`[auth] slow sign-in: auth ${authMs} ms, session save ${totalMs - authMs} ms`);
         return sendJson(res, 200, { ok: true, token, expiresInSeconds: Math.round(ttlMs / 1e3), user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
     }
     if (req.method === "POST" && pathname === "/api/auth/device/login") {
@@ -11355,6 +11373,7 @@ const independentPersonnelReader = personnelRead.createPersonnelReader({
 
 module.exports = {
     handlesIndependentRead: independentPersonnelReader.handles,
+    handlesSignIn,
     handleIndependentRead: independentPersonnelReader.handle,
     flushAttachmentStorage: () => durableAttachments.flush(),
     handleApi: handleApi,
