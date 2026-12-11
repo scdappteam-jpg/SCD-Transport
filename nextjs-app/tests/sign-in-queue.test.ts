@@ -15,12 +15,13 @@ function signInRules() {
   return ctx.handlesSignIn as (method: string, pathname: string) => boolean;
 }
 
-test('only password sign-in skips the workflow queue', () => {
+test('only password sign-in and sign-out skip the workflow queue', () => {
   const handlesSignIn = signInRules();
   assert.equal(handlesSignIn('POST', '/api/auth/login'), true);
   assert.equal(handlesSignIn('GET', '/api/auth/login'), false);
   assert.equal(handlesSignIn('POST', '/api/auth/device/login'), false, 'device sign-in can save a device, so it stays queued');
   assert.equal(handlesSignIn('POST', '/api/auth/test-mode'), false);
+  assert.equal(handlesSignIn('POST', '/api/auth/logout'), true, 'sign-out only ends one session');
   assert.equal(handlesSignIn('POST', '/api/attendance/checkin'), false);
 });
 
@@ -69,4 +70,11 @@ test('reloading shared data while a new session is still saving keeps that sessi
   ctx.later = later;
   await vm.runInContext('loadAuthSessions(later)', ctx);
   assert.deepEqual(later.authSessions?.map(s => s.id), ['OLD', 'NEW'], 'after the save the stored list is used');
+});
+
+test('sign-out does not wait for other uploads and saves only the session list', () => {
+  assert.match(api, /if \(!SIGN_IN_PATHS\.has\(pathname\) && !handlesSignIn\(req\.method, pathname\)\) await flushSharedStatePersistence\(\);/);
+  const logout = api.slice(api.indexOf('pathname === "/api/auth/logout"'), api.indexOf('const fileCookie = storageAccess.syncCookie'));
+  assert.match(logout, /if \(sharedStateEnabled\(\)\) await scheduleAuthSessionPersist\(db\.authSessions\)/);
+  assert.doesNotMatch(logout.replace(/else writeDb\(db\);/, ''), /writeDb\(/, 'shared mode must not re-upload the whole database');
 });
