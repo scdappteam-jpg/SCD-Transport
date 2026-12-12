@@ -1,11 +1,19 @@
 "use client";
 
-import {useState} from "react";
+import {useEffect,useState} from "react";
 import Script from "next/script";
 import styles from "./styles.module.css";
 
 const DEVICE_KEY="scdAttendanceDeviceToken";
 const SESSION_KEY="scdTransportMobileSession";
+// The open forgot-PIN request of this phone: its status token, the code and when it was sent.
+const RESET_KEY="scdPinResetRequest";
+type ResetRequest={token:string;login:string;at:string;status:"Pending"|"Done"};
+const RESET_MAX_AGE_MS=3*24*60*60*1000;
+function readReset():ResetRequest|null{
+ try{const value=JSON.parse(localStorage.getItem(RESET_KEY)||"null") as ResetRequest|null;if(!value?.token||Date.now()-Date.parse(value.at)>RESET_MAX_AGE_MS){localStorage.removeItem(RESET_KEY);return null;}return value;}catch{return null;}
+}
+const timeOf=(iso:string)=>new Date(iso).toLocaleString("th-TH",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
 type LoginResult={token?:string;sharedDevice?:boolean;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
 
 function deviceToken(){
@@ -20,12 +28,22 @@ function deviceLabel(){
 }
 
 export default function AttendanceAuthPage(){
- const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);const [sharedWarning,setSharedWarning]=useState<LoginResult|null>(null);
+ const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);const [sharedWarning,setSharedWarning]=useState<LoginResult|null>(null);const [reset,setReset]=useState<ResetRequest|null>(null);
+ // Show this phone's open forgot-PIN request, and check it every 20 s until Admin has reset the PIN.
+ // Read after the first paint: localStorage does not exist while the page is prerendered.
+ useEffect(()=>{const timer=setTimeout(()=>{const saved=readReset();if(saved){setReset(saved);setLogin(current=>current||saved.login);}},0);return()=>clearTimeout(timer);},[]);
+ useEffect(()=>{
+  if(!reset||reset.status==="Done")return;
+  let stopped=false;
+  const check=async()=>{try{const response=await fetch(`/api/auth/device/forgot-pin/status?token=${encodeURIComponent(reset.token)}`,{cache:"no-store"});const data=await response.json() as {status?:string};if(!stopped&&data.status==="Done"){const done={...reset,status:"Done" as const};localStorage.setItem(RESET_KEY,JSON.stringify(done));setReset(done);}}catch{/* try again on the next tick */}};
+  check();const timer=setInterval(check,20000);
+  return()=>{stopped=true;clearInterval(timer);};
+ },[reset]);
  // "ลืมรหัส": ask Admin to reset the PIN. Needs the employee code only.
  async function forgotPin(){
   if(!login.trim()){setStatus("กรอกรหัสพนักงานก่อน แล้วกด ลืมรหัส อีกครั้ง");return;}
   setBusy(true);setStatus("กำลังส่งคำขอรีเซ็ตรหัส…");
-  try{const response=await fetch("/api/auth/device/forgot-pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login})});const data=await response.json().catch(()=>({})) as {message?:string;error?:string};if(!response.ok)throw new Error(data.error||"ส่งคำขอไม่สำเร็จ กรุณาลองอีกครั้ง");setStatus(data.message||"ส่งคำขอรีเซ็ตรหัสถึงแอดมินแล้ว");}
+  try{const response=await fetch("/api/auth/device/forgot-pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({login})});const data=await response.json().catch(()=>({})) as {message?:string;error?:string;token?:string};if(!response.ok)throw new Error(data.error||"ส่งคำขอไม่สำเร็จ กรุณาลองอีกครั้ง");setStatus("");if(data.token){const next:ResetRequest={token:data.token,login:login.trim(),at:new Date().toISOString(),status:"Pending"};localStorage.setItem(RESET_KEY,JSON.stringify(next));setReset(next);}else setStatus(data.message||"ส่งคำขอรีเซ็ตรหัสถึงแอดมินแล้ว");}
   catch(error){setStatus(error instanceof Error?error.message:"ส่งคำขอไม่สำเร็จ");}finally{setBusy(false);}
  }
  async function begin(event:React.FormEvent){
@@ -39,7 +57,7 @@ export default function AttendanceAuthPage(){
    catch{throw new Error(controller.signal.aborted?"ระบบตอบช้ากว่าปกติ กรุณากดยืนยันอีกครั้ง":"เชื่อมต่อไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วกดอีกครั้ง");}
    finally{clearTimeout(timer);}
    const data=await response.json().catch(()=>({})) as LoginResult;if(!response.ok)throw new Error(data.error||"ยืนยันอุปกรณ์ไม่ได้ กรุณากดอีกครั้ง");
-   localStorage.setItem(SESSION_KEY,data.token||"");
+   localStorage.setItem(SESSION_KEY,data.token||"");localStorage.removeItem(RESET_KEY);
    // This phone is also another employee's attendance device: warn first, then go on.
    if(data.sharedDevice){setSharedWarning(data);setStatus("");return;}
    continueAfterLogin(data);
@@ -57,6 +75,14 @@ export default function AttendanceAuthPage(){
  }
  return <main className={styles.page}><Script id="camera-browser-guide" src="/legacy/browser-guide.js?v=20261210" strategy="afterInteractive"/><section className={styles.card}>
   <div className={styles.brand}>SCD</div><h1>ลงเวลาพนักงาน</h1><p>QR นี้ใช้เปิดระบบเท่านั้น กรอกรหัสพนักงานและ PIN เพื่อยืนยันอุปกรณ์ประจำตัว</p>
+  {reset&&!pending?<div className={reset.status==="Done"?`${styles.resetCard} ${styles.resetDone}`:styles.resetCard} role="status" aria-live="polite">
+   <ol className={styles.resetSteps}>
+    <li className={styles.stepDone}>ส่งคำขอแล้ว <small>{timeOf(reset.at)} · รหัส {reset.login}</small></li>
+    <li className={reset.status==="Done"?styles.stepDone:styles.stepNow}>{reset.status==="Done"?"แอดมินรีเซ็ตรหัสให้แล้ว":"รอแอดมินรีเซ็ตรหัส"}{reset.status==="Done"?null:<small>หน้านี้เช็กให้อัตโนมัติ ไม่ต้องกดซ้ำ</small>}</li>
+    <li className={reset.status==="Done"?styles.stepNow:undefined}>ขอ PIN ชั่วคราวจากแอดมินหรือหัวหน้า แล้วใส่ในช่อง PIN ด้านล่าง ระบบจะให้ตั้ง PIN ใหม่</li>
+   </ol>
+   <button type="button" className={styles.resetCancel} onClick={()=>{localStorage.removeItem(RESET_KEY);setReset(null);}}>{reset.status==="Done"?"ซ่อน":"ยกเลิกการติดตาม"}</button>
+  </div>:null}
   {!pending?<form onSubmit={begin} className={styles.form}><label>รหัสพนักงาน / Username<input value={login} onChange={e=>setLogin(e.target.value)} autoComplete="username" required placeholder="สแกนบัตรหรือพิมพ์รหัส"/></label><label>PIN ตัวเลข 6 หลัก<span className={styles.pinWrap}><input value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="current-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังตรวจสอบ…":"ยืนยัน PIN และเข้าหน้าลงเวลา"}</button><button type="button" className={styles.forgot} onClick={forgotPin} disabled={busy}>ลืมรหัส</button><a href="/legacy/mobile.html">กลับศูนย์รวมพนักงาน</a></form>:<form onSubmit={saveCredential} className={styles.form}><h2>ตั้ง PIN ครั้งแรก</h2><p>PIN ใหม่นี้ใช้ชุดเดียวกันทั้งระบบงาน ทะเบียนบุคลากร และการลงเวลา</p><label>PIN ใหม่ 6 หลัก<span className={styles.pinWrap}><input value={nextPin} onChange={e=>setNextPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><label>ยืนยัน PIN ใหม่<span className={styles.pinWrap}><input value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังบันทึก…":"บันทึก PIN และเข้าใช้งาน"}</button></form>}
   <p className={styles.status} role="status">{status}</p>{sharedWarning?<div className={styles.overlay} role="alertdialog" aria-modal="true" aria-labelledby="shared-title" aria-describedby="shared-body"><div className={styles.dialog}>
    <h2 id="shared-title">เครื่องนี้มีพนักงานคนอื่นใช้ลงเวลาด้วย</h2>

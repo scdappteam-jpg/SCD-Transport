@@ -8129,7 +8129,10 @@ async function resetStaffPin(button, requested = null) {
     const user = requested || (state.personnelDirectory || []).find(person => person.id === state.selectedStaffId);
     if (!user) return toast("กรุณาเลือกพนักงานก่อน");
     const label = `${user.code || user.id} ${user.name || ""}`.trim();
+    // A random temporary PIN is filled in; the Admin may type another.
+    const suggested = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
     const pin = await scdPrompt({
+        value: suggested,
         title: `รีเซ็ต PIN · ${label}`,
         note: "พิมพ์ PIN ชั่วคราว 6 หลัก แล้วแจ้งเจ้าของบัญชี ระบบจะให้เขาตั้ง PIN ใหม่ทันทีที่เข้าสู่ระบบ และออกจากระบบทุกเครื่องที่ค้างอยู่",
         label: "PIN ชั่วคราว",
@@ -8141,6 +8144,12 @@ async function resetStaffPin(button, requested = null) {
     if (!/^\d{6}$/.test(value)) return toast("PIN ชั่วคราวต้องเป็นตัวเลข 6 หลัก");
     await runAction(button, async () => {
         const result = await api("/api/admin/users/reset-pin", { userId: user.id, pin: value });
+        // Keep the temporary PIN on screen until the next reset, so it can be read out to the person.
+        const done = $("#pinResetResult");
+        if (done && requested) {
+            done.hidden = false;
+            done.innerHTML = `รีเซ็ตแล้ว: <strong>${safeHtml(result.code || label)}</strong> ${safeHtml(user.name || "")} · PIN ชั่วคราว <strong class="pin-reset-code">${safeHtml(value)}</strong><br><small>แจ้งรหัสนี้ให้เจ้าตัวโดยตรง หน้าลงเวลาของเขาจะขึ้นว่าแอดมินรีเซ็ตแล้ว และให้ตั้ง PIN ใหม่ตอนเข้าระบบ</small>`;
+        }
         toast(`รีเซ็ต PIN ของ ${result.code || label} แล้ว — ต้องตั้ง PIN ใหม่เมื่อเข้าสู่ระบบ${result.sessionsEnded ? ` (ออกจากระบบ ${result.sessionsEnded} เครื่อง)` : ""}`);
     });
     if (currentWebUser()?.role === "Admin") loadPinResetRequests();
@@ -13486,6 +13495,7 @@ function renderAlerts() {
             }).catch(() => {});
         });
     });
+    if (currentWebUser()?.role === "Admin" && Date.now() - (state.pinResetFetchedAt || 0) > 120000) loadPinResetRequests();
     const total = items.length;
     const badge = $("#sidebarAlertBadge");
     if (badge) {
@@ -14673,6 +14683,7 @@ const DEVICE_EVENT_LABEL = { AttendanceDeviceRegistered: "ผูกเครื�
 // Forgot-PIN requests from the attendance sign-in page (Admin only).
 async function loadPinResetRequests() {
     state.pinResetLoaded = true;
+    state.pinResetFetchedAt = Date.now();
     const summary = $("#pinResetSummary");
     if (!summary) return;
     try {
@@ -14689,6 +14700,8 @@ function renderPinResetRequests() {
     const summary = $("#pinResetSummary"), list = $("#pinResetList");
     if (!summary || !list) return;
     const items = state.pinResetRequests || [];
+    const badge = $("#staffPinBadge");
+    if (badge) { badge.textContent = items.length; badge.hidden = items.length === 0; }
     summary.textContent = items.length ? `รอรีเซ็ต ${items.length} คน — กดรีเซ็ต PIN แล้วแจ้งรหัสชั่วคราวให้เจ้าตัว` : "ไม่มีคำขอค้าง";
     list.innerHTML = items.length ? `<table><thead><tr><th>พนักงาน</th><th>แผนก</th><th>ขอเมื่อ</th><th></th></tr></thead><tbody>${items.map(item => `<tr>
       <td><strong>${safeHtml(item.code)}</strong> ${safeHtml(item.name)}</td>

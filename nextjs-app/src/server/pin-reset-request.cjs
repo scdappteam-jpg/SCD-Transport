@@ -7,26 +7,47 @@ const crypto = require('node:crypto');
 const ANSWER = 'ส่งคำขอรีเซ็ตรหัสถึงแอดมินแล้ว กรุณารอแอดมินแจ้งรหัสชั่วคราว';
 const RECENT_MS = 10 * 60 * 1000;
 
+// Each "ลืมรหัส" press gets a random token the phone keeps, so the page can
+// later show whether Admin has reset the PIN.  Only a hash is stored.  A code
+// that does not exist gets a token too (never stored), so the answer still
+// never says whether the code exists.
+const newToken = () => crypto.randomBytes(24).toString('base64url');
+const tokenHash = token => crypto.createHash('sha256').update(String(token || '')).digest('hex');
+
 function request(db, { user, at }) {
-    if (!user) return { ok: true, message: ANSWER, created: false };
+    const token = newToken();
+    if (!user) return { ok: true, message: ANSWER, created: false, token };
     db.pinResetRequests ||= [];
     const open = db.pinResetRequests.find(item => item.userId === user.id && item.status === 'Pending');
     if (open) {
+        open.tokenHashes = [...(open.tokenHashes || []), tokenHash(token)].slice(-10);
         const fresh = Date.parse(at) - Date.parse(open.requestedAt) < RECENT_MS;
-        if (fresh) return { ok: true, message: ANSWER, created: false };
+        if (fresh) return { ok: true, message: ANSWER, created: false, token, request: open, changed: true };
         open.requestedAt = at;
         open.repeatCount = (open.repeatCount || 0) + 1;
-        return { ok: true, message: ANSWER, created: false, request: open, renotify: true };
+        return { ok: true, message: ANSWER, created: false, request: open, renotify: true, token };
     }
     const item = {
         id: `PINREQ-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
         userId: user.id,
         code: user.code || '',
         status: 'Pending',
-        requestedAt: at
+        requestedAt: at,
+        tokenHashes: [tokenHash(token)]
     };
     db.pinResetRequests.push(item);
-    return { ok: true, message: ANSWER, created: true, request: item };
+    return { ok: true, message: ANSWER, created: true, request: item, token };
+}
+
+// Status for the phone that asked: Pending until an Admin resets the PIN, then
+// Done.  An unknown token reads as Pending, like a code that does not exist.
+function status(db, token) {
+    const value = String(token || '');
+    if (!/^[A-Za-z0-9_-]{20,80}$/.test(value)) return { status: 'Pending' };
+    const hash = tokenHash(value);
+    const item = (db.pinResetRequests || []).find(row => (row.tokenHashes || []).includes(hash));
+    if (!item || item.status !== 'Done') return { status: 'Pending' };
+    return { status: 'Done', doneAt: item.doneAt || '' };
 }
 
 // Called after an Admin resets the PIN: open requests for that person are done.
@@ -56,4 +77,4 @@ function telegramText(user, result) {
     return `${who} กดลืมรหัส${again}\nรีเซ็ตได้ที่ หน้าบุคลากร › คำขอลืมรหัส PIN แล้วแจ้งรหัสชั่วคราวให้เจ้าตัวโดยตรง`;
 }
 
-module.exports = { request, closeFor, listOpen, telegramText, ANSWER };
+module.exports = { request, status, closeFor, listOpen, telegramText, ANSWER };

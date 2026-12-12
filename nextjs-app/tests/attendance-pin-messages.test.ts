@@ -52,7 +52,7 @@ test('Admin sees open forgot-PIN requests with current names; others are refused
 
 test('personnel page has the forgot-PIN request panel for Admin',()=>{
  const html=readFileSync(new URL('../public/legacy/index.html',import.meta.url),'utf8'),app=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
- assert.match(html,/id="pinResetPanel"[^>]*hidden/);assert.match(html,/pinreq=20261208/);
+ assert.match(html,/id="pinResetPanel"[^>]*hidden/);assert.match(html,/pinreq=20261212/);
  assert.match(app,/\/api\/admin\/pin-reset-requests/);assert.match(app,/pinPanel\.hidden = currentWebUser\(\)\?\.role !== "Admin"/);
 });
 
