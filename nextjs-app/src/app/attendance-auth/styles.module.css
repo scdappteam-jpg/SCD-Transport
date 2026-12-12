@@ -14,3 +14,12 @@
 .dialog h2{margin:0 0 8px;color:#9a3412;font-size:20px;line-height:1.5}
 .dialog p{margin:0 0 18px;color:#334155;line-height:1.6}
 .dialog button{width:100%;min-height:52px;border:0;border-radius:13px;color:#fff;background:#0b4ea2;font-size:16px;font-weight:800}
+
+/* Forgot-PIN request: the three steps and where the person is now. */
+.resetCard{margin-top:16px;padding:14px 16px;border:1px solid #cbd8e8;border-radius:14px;background:#f5f8fc}
+.resetDone{border-color:#86c9a4;background:#effaf3}
+.resetSteps{margin:0;padding-left:22px;list-style:decimal;display:grid;gap:8px;color:#52657e;line-height:1.55}
+.resetSteps small{display:block;color:#64748b;font-weight:400}
+.stepDone{color:#166534}
+.stepNow{color:#0b4ea2;font-weight:700}
+.resetCancel{margin-top:10px;min-height:44px;padding:0 12px;border:0;background:none;color:#0b4ea2;font-size:14px;text-decoration:underline}

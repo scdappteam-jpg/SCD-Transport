@@ -4270,8 +4270,17 @@ async function handleApi(req, res, pathname) {
             // Also to the Admin Telegram group; the phone never waits for Telegram.
             const telegramAlert = { kind: "PinReset-Request", severity: "warning", title: "คำขอรีเซ็ตรหัส PIN", message: pinResetRequest.telegramText(user, result) };
             telegramNotify.send(telegramAlert, telegramNotify.effectiveEnv(db)).catch(() => {});
+        } else if (result.changed) {
+            // A repeat press within 10 minutes: only its status token is new.
+            writeDb(db);
+            if (sharedStateEnabled()) { dbCache = db; await dbPersistPromise; }
         }
-        return sendJson(res, 200, { ok: true, message: result.message });
+        return sendJson(res, 200, { ok: true, message: result.message, token: result.token });
+    }
+    // The sign-in page asks whether its forgot-PIN request has been handled.
+    if (req.method === "GET" && pathname === "/api/auth/device/forgot-pin/status") {
+        const token = new URL(req.url, "http://localhost").searchParams.get("token");
+        return sendJson(res, 200, pinResetRequest.status(db, token));
     }
     // Truck QR links authenticate with their own expiring token (truck-link.cjs).
     // Public: tile provider for the maps, loaded by a <script> tag before sign-in.
