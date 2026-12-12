@@ -105,13 +105,16 @@ function provisionTestPin(db, user, pin, version, at) {
     return { changed: true };
 }
 
+// Wrong PINs never lock the person out: they can try again at once.  Many
+// wrong PINs in a short time are reported to Admin instead (see legacy-api).
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const FAILURE_ALERT_AT = 10;
+
 function rateState(db, userId, now = Date.now()) {
     db.deviceLoginAttempts = (db.deviceLoginAttempts || []).filter(item => now - Date.parse(item.at) < 24 * 60 * 60 * 1000).slice(-2000);
-    const failures = db.deviceLoginAttempts.filter(item => item.userId === userId && item.result === 'Failed').sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    const lastFive = failures.slice(-5);
-    const triggered = lastFive.length === 5 && Date.parse(lastFive.at(-1).at) - Date.parse(lastFive[0].at) <= 15 * 60 * 1000;
-    const lockedUntil = triggered ? Date.parse(lastFive.at(-1).at) + 30 * 60 * 1000 : 0;
-    return { recent: lastFive, locked: triggered && now < lockedUntil, lockedUntil: lockedUntil ? new Date(lockedUntil).toISOString() : '' };
+    const recent = db.deviceLoginAttempts.filter(item => item.userId === userId && item.result === 'Failed' && now - Date.parse(item.at) <= FAILURE_WINDOW_MS);
+    // True only on the attempt that reaches the threshold, so Admin hears once per burst.
+    return { recent, failures: recent.length, alert: recent.length === FAILURE_ALERT_AT, locked: false };
 }
 
 function recordAttempt(db, userId, result, reason, at) {
@@ -149,8 +152,6 @@ function closeOldRequests(db, userId, at) {
 function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched }) {
     const user = findUser(db, login);
     if (!user) fail('ข้อมูลยืนยันไม่ถูกต้อง', 401, 'AUTH_FAILED');
-    const rate = rateState(db, user.id);
-    if (rate.locked) fail('ลองยืนยันหลายครั้งเกินไป กรุณารอ 30 นาทีหรือติดต่อหัวหน้า', 429, 'PIN_LOCKED');
     // The server checks the PIN asynchronously first (pinMatched) so the
     // event loop is not blocked; direct callers still get the sync check.
     const pinOk = typeof pinMatched === 'boolean' ? pinMatched : Boolean(user.pinHash && pinMatches(pin, user.pinHash));
