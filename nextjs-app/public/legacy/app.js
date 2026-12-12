@@ -1,5 +1,15 @@
 const APP_VERSION = "v8";
 
+// Dashboard dates: one format everywhere on the page, day/month/year (ค.ศ.), as in the date boxes.
+function formatDashDate(value, withTime = false) {
+    if (!value) return "";
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? new Date(`${value}T00:00:00+07:00`) : new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const opts = { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", year: "numeric" };
+    if (withTime) Object.assign(opts, { hour: "2-digit", minute: "2-digit", hour12: false });
+    return date.toLocaleString("en-GB", opts).replace(",", "");
+}
+
 function formatBangkok(iso) {
     if (!iso) return "";
     try {
@@ -3228,7 +3238,7 @@ function renderExecutiveSummary() {
     const topCustomerEl = $("#execTopCustomer");
     topCustomerEl.textContent = topCustomer ? topCustomer[0] : "-";
     topCustomerEl.title = topCustomer ? `${topCustomer[0]} (${topCustomer[1]} jobs)` : "";
-    $("#execSummarySubtitle").textContent = `เฉพาะช่วงวันที่เลือก ${state.filters.dateFrom} ถึง ${state.filters.dateTo} · ${total} งาน (ทั้งระบบ ${(state.dashboard?.jobs || []).length} งาน) · อัปเดต ${new Intl.DateTimeFormat("th-TH", {
+    $("#execSummarySubtitle").textContent = `เฉพาะช่วงวันที่เลือก ${formatDashDate(state.filters.dateFrom)} ถึง ${formatDashDate(state.filters.dateTo)} · ${total} งาน (ทั้งระบบ ${(state.dashboard?.jobs || []).length} งาน) · อัปเดต ${new Intl.DateTimeFormat("th-TH", {
         timeZone: "Asia/Bangkok",
         hour: "2-digit",
         minute: "2-digit"
@@ -3255,13 +3265,8 @@ function renderExecutiveSummary() {
         if (riskJobs.length) healthButtons.push(`<button type="button" style="${btnStyle};color:#b91c1c;border-color:#fecaca;background:#fef2f2" onclick="setView('orders')">ดูงานเสี่ยง (${riskJobs.length})</button>`);
         healthActionsEl.innerHTML = healthButtons.join("") || `<span style="font-size:12px;color:#16a34a;font-weight:600">ไม่มีงานค้างที่ต้องเร่ง</span>`;
     }
+    // The risk count is already a KPI above, so the rows start with what it does not show.
     const insights = [ {
-        icon: "alert-triangle",
-        cls: riskJobs.length ? "risk" : "ok",
-        label: "งานเสี่ยง",
-        value: `${riskJobs.length} งาน`,
-        hint: riskJobs[0]?.houseNumber || "ไม่มีงานเสี่ยงเด่น"
-    }, {
         icon: "plane-takeoff",
         cls: "info",
         label: "Flight หลัก",
@@ -3309,7 +3314,7 @@ function renderFlightRiskPanel() {
           <button type="button" onclick="openFlightRiskJob('${safeHtml(job.houseNumber)}')" style="display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,1fr) minmax(180px,1.4fr) auto;gap:12px;align-items:center;text-align:left;border:1px solid #fecaca;border-left:5px solid ${severity(job)};border-radius:10px;background:#fff;padding:11px 13px;cursor:pointer">
             <strong>${safeHtml(job.houseNumber)}</strong>
             <span>${safeHtml(job.flightNo || "TBC")} · ${safeHtml(job.slaProfile || "-")}${job.mustNotMissFlight ? " · C/K NO-MISS" : ""}</span>
-            <span>ต้องถึงสนามบินก่อน <b>${safeHtml(formatBangkok(job.effectiveAirportDueAt))}</b></span>
+            <span>ต้องถึงสนามบินก่อน <b>${safeHtml(formatDashDate(job.effectiveAirportDueAt, true))}</b></span>
             <b style="color:${severity(job)}">${safeHtml(job.flightRiskStatus)}</b>
           </button>
         `).join("")}
@@ -3414,13 +3419,13 @@ function renderProcessControlStrip() {
         hintTh: "มาจาก Line/Email",
         hintEn: "Line / Email source"
     }, {
-        th: "รอ CS อนุมัติ",
+        th: "รอ CS ยืนยัน",
         en: "Pending CS",
         value: s.pendingCs || 0,
         icon: "user-check",
         tone: "risk",
         view: "cs-queue",
-        hintTh: "ต้องตรวจและอนุมัติ",
+        hintTh: "ต้องตรวจและยืนยัน",
         hintEn: "Need approval"
     }, {
         th: "รอแนบหลักฐาน",
@@ -3513,7 +3518,8 @@ function renderProcessControlStrip() {
         hintTh: `ปิดแล้ว ${item.completed || 0} / เสี่ยง ${item.risks || 0} / SLA ${item.slaMinutes} นาที`,
         hintEn: `${item.completed || 0} closed / ${item.risks || 0} risk / SLA ${item.slaMinutes}m`
     })) ];
-    box.innerHTML = cards.map(card => `\n    <button type="button" class="process-control-card ${card.tone}" onclick="setView('${card.view}')">\n      <i data-lucide="${card.icon}" aria-hidden="true"></i>\n      <span>${labelPairHtml(card.th, card.en)}<em>${safeHtml(labelPair(card.hintTh, card.hintEn).main)}</em></span>\n      <strong>${card.value}</strong>\n    </button>\n  `).join("");
+    // These counts come from the whole system, not the date range above: say so on the strip.
+    box.innerHTML = `<p class="dash-scope-note">ตัวเลขชุดนี้นับ<strong>ทั้งระบบ</strong> ไม่ขึ้นกับช่วงวันที่ที่เลือกด้านบน</p>` + cards.map(card => `\n    <button type="button" class="process-control-card ${card.tone}" onclick="setView('${card.view}')">\n      <i data-lucide="${card.icon}" aria-hidden="true"></i>\n      <span>${labelPairHtml(card.th, card.en)}<em>${safeHtml(labelPair(card.hintTh, card.hintEn).main)}</em></span>\n      <strong>${card.value}</strong>\n    </button>\n  `).join("");
     if (window.lucide?.createIcons) window.lucide.createIcons();
 }
 
@@ -3577,7 +3583,7 @@ function renderDailyChart() {
     labels.innerHTML = keys.map((key, index) => {
         const x = left + step * index;
         const labelDate = new Date(`${key}T00:00:00`);
-        const text = labelDate.toLocaleDateString("th-TH", {
+        const text = labelDate.toLocaleDateString("en-GB", {
             day: "2-digit",
             month: "2-digit"
         });
@@ -3600,7 +3606,7 @@ function renderDailyChart() {
             return showLabel ? `<text x="${point[0].toFixed(1)}" y="${Math.max(14, point[1] - 12).toFixed(1)}">${counts[index]}</text>` : "";
         }).join("");
     }
-    if (subtitle) subtitle.textContent = `${state.filters.dateFrom} ถึง ${state.filters.dateTo} · ${jobs.length} งาน / ${jobs.length} jobs`;
+    if (subtitle) subtitle.textContent = `${formatDashDate(state.filters.dateFrom)} ถึง ${formatDashDate(state.filters.dateTo)} · ${jobs.length} งาน`;
 }
 
 function statusBuckets(jobs = dashboardFilteredJobs()) {
