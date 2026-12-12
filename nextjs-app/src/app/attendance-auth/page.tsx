@@ -6,7 +6,7 @@ import styles from "./styles.module.css";
 
 const DEVICE_KEY="scdAttendanceDeviceToken";
 const SESSION_KEY="scdTransportMobileSession";
-type LoginResult={token?:string;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
+type LoginResult={token?:string;sharedDevice?:boolean;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
 
 function deviceToken(){
  let value=localStorage.getItem(DEVICE_KEY)||"";
@@ -20,7 +20,7 @@ function deviceLabel(){
 }
 
 export default function AttendanceAuthPage(){
- const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);
+ const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);const [sharedWarning,setSharedWarning]=useState<LoginResult|null>(null);
  // "ลืมรหัส": ask Admin to reset the PIN. Needs the employee code only.
  async function forgotPin(){
   if(!login.trim()){setStatus("กรอกรหัสพนักงานก่อน แล้วกด ลืมรหัส อีกครั้ง");return;}
@@ -40,11 +40,16 @@ export default function AttendanceAuthPage(){
    finally{clearTimeout(timer);}
    const data=await response.json().catch(()=>({})) as LoginResult;if(!response.ok)throw new Error(data.error||"ยืนยันอุปกรณ์ไม่ได้ กรุณากดอีกครั้ง");
    localStorage.setItem(SESSION_KEY,data.token||"");
-   if(data.user?.mustChangePin||data.user?.mustChangePassword){setPending(data);setStatus("เข้าใช้ครั้งแรก กรุณาตั้ง PIN ใหม่ก่อนใช้งาน");return;}
-   localStorage.setItem("scdTransportMobileAuth","ok");localStorage.setItem("smartLogisticsMobileUser",data.user?.id||"");
-   if(data.user)localStorage.setItem("smartLogisticsMobileUserProfile",JSON.stringify({...data.user,status:data.user.status||"Active"}));
-   setStatus("ยืนยันสำเร็จ กำลังเปิดหน้าลงเวลา…");location.replace("/legacy/mobile.html?view=attendance&verified=device");
+   // This phone is also another employee's attendance device: warn first, then go on.
+   if(data.sharedDevice){setSharedWarning(data);setStatus("");return;}
+   continueAfterLogin(data);
   }catch(error){setStatus(error instanceof Error?error.message:"ยืนยันไม่ได้");}finally{setBusy(false);}
+ }
+ function continueAfterLogin(data:LoginResult){
+  if(data.user?.mustChangePin||data.user?.mustChangePassword){setPending(data);setStatus("เข้าใช้ครั้งแรก กรุณาตั้ง PIN ใหม่ก่อนใช้งาน");return;}
+  localStorage.setItem("scdTransportMobileAuth","ok");localStorage.setItem("smartLogisticsMobileUser",data.user?.id||"");
+  if(data.user)localStorage.setItem("smartLogisticsMobileUserProfile",JSON.stringify({...data.user,status:data.user.status||"Active"}));
+  setStatus("ยืนยันสำเร็จ กำลังเปิดหน้าลงเวลา…");location.replace("/legacy/mobile.html?view=attendance&verified=device");
  }
  async function saveCredential(event:React.FormEvent){
   event.preventDefault();if(!/^\d{6}$/.test(nextPin)){setStatus("PIN ต้องเป็นตัวเลข 6 หลัก");return;}if(nextPin!==confirmPin){setStatus("PIN ทั้งสองช่องไม่ตรงกัน");return;}if(!pending?.token){setStatus("Session หมดอายุ กรุณาเข้าสู่ระบบใหม่");return;}setBusy(true);setStatus("กำลังบันทึกรหัสเดียวสำหรับทุกระบบ…");
@@ -53,7 +58,12 @@ export default function AttendanceAuthPage(){
  return <main className={styles.page}><Script id="camera-browser-guide" src="/legacy/browser-guide.js?v=20261210" strategy="afterInteractive"/><section className={styles.card}>
   <div className={styles.brand}>SCD</div><h1>ลงเวลาพนักงาน</h1><p>QR นี้ใช้เปิดระบบเท่านั้น กรอกรหัสพนักงานและ PIN เพื่อยืนยันอุปกรณ์ประจำตัว</p>
   {!pending?<form onSubmit={begin} className={styles.form}><label>รหัสพนักงาน / Username<input value={login} onChange={e=>setLogin(e.target.value)} autoComplete="username" required placeholder="สแกนบัตรหรือพิมพ์รหัส"/></label><label>PIN ตัวเลข 6 หลัก<span className={styles.pinWrap}><input value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="current-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังตรวจสอบ…":"ยืนยัน PIN และเข้าหน้าลงเวลา"}</button><button type="button" className={styles.forgot} onClick={forgotPin} disabled={busy}>ลืมรหัส</button><a href="/legacy/mobile.html">กลับศูนย์รวมพนักงาน</a></form>:<form onSubmit={saveCredential} className={styles.form}><h2>ตั้ง PIN ครั้งแรก</h2><p>PIN ใหม่นี้ใช้ชุดเดียวกันทั้งระบบงาน ทะเบียนบุคลากร และการลงเวลา</p><label>PIN ใหม่ 6 หลัก<span className={styles.pinWrap}><input value={nextPin} onChange={e=>setNextPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><label>ยืนยัน PIN ใหม่<span className={styles.pinWrap}><input value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังบันทึก…":"บันทึก PIN และเข้าใช้งาน"}</button></form>}
-  <p className={styles.status} role="status">{status}</p><small>อุปกรณ์ที่ใช้ยืนยันจะถูกผูกกับบัญชีนี้อัตโนมัติ เปลี่ยนโทรศัพท์ได้เองโดยยืนยัน PIN บนเครื่องใหม่ ระบบบันทึกการเปลี่ยนเครื่องไว้ให้หัวหน้าตรวจ</small>
+  <p className={styles.status} role="status">{status}</p>{sharedWarning?<div className={styles.overlay} role="alertdialog" aria-modal="true" aria-labelledby="shared-title" aria-describedby="shared-body"><div className={styles.dialog}>
+   <h2 id="shared-title">เครื่องนี้มีพนักงานคนอื่นใช้ลงเวลาด้วย</h2>
+   <p id="shared-body">ไม่ควรใช้โทรศัพท์เครื่องเดียวกันลงเวลาแทนกัน ให้แต่ละคนใช้เครื่องของตัวเอง ระบบบันทึกการใช้เครื่องร่วมกันและแจ้งหัวหน้ากับแอดมินแล้ว</p>
+   <button type="button" autoFocus onClick={()=>{const data=sharedWarning;setSharedWarning(null);continueAfterLogin(data);}}>รับทราบ ใช้งานต่อ</button>
+  </div></div>:null}
+  <small>อุปกรณ์ที่ใช้ยืนยันจะถูกผูกกับบัญชีนี้อัตโนมัติ เปลี่ยนโทรศัพท์ได้เองโดยยืนยัน PIN บนเครื่องใหม่ ระบบบันทึกการเปลี่ยนเครื่องไว้ให้หัวหน้าตรวจ</small>
  </section></main>;
 }
 

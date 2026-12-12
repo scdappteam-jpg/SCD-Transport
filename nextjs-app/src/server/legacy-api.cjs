@@ -1789,6 +1789,21 @@ function notifySharedDevice(db, user, otherIds, at) {
     for (const recipientUserId of recipients) createHrNotification(db, { recipientUserId, title: "พบการลงเวลาจากเครื่องเดียวกันหลายคน", body: `${label(user)} เข้าใช้ด้วยเครื่องเดียวกับ ${others}`, request: { id: key }, kind: "device-shared" });
 }
 
+// Wrong PINs no longer lock anyone out.  When one account gets many wrong PINs
+// in 15 minutes, every Admin and the Admin Telegram group are told once, so a
+// guessing attempt is still seen.
+function notifyPinFailures(db, user) {
+    if (!user) return;
+    const rate = attendanceDeviceAuth.rateState(db, user.id);
+    if (!rate.alert) return;
+    const label = `${user.code || ""} ${user.name || ""}`.trim();
+    const body = `${label} กรอก PIN ผิด ${rate.failures} ครั้งใน 15 นาที ถ้าไม่ใช่เจ้าของบัญชี ให้รีเซ็ต PIN ที่หน้าบุคลากร`;
+    for (const admin of (db.users || []).filter(item => item.role === "Admin" && item.status !== "Inactive" && item.id !== user.id)) {
+        createHrNotification(db, { recipientUserId: admin.id, title: "มีการกรอก PIN ผิดหลายครั้ง", body });
+    }
+    telegramNotify.send({ kind: "Pin-Failures", severity: "warning", title: "กรอก PIN ผิดหลายครั้ง", message: body }, telegramNotify.effectiveEnv(db)).catch(() => {});
+}
+
 function notifyHrApprover(db, request, kind) {
     hrSecurity.approvalRecipients(db, request.employeeId).forEach(recipientUserId => {
         createHrNotification(db, { recipientUserId, title: "มีคำขอ HR รออนุมัติ", body: `${(db.users || []).find(user => user.id === request.employeeId)?.name || request.employeeId} ส่งคำขอ${kind === "ot" ? "โอที" : kind === "attendance" ? "แก้ไขเวลาเข้างาน" : "ลา"}`, request, kind });
@@ -4236,8 +4251,8 @@ async function handleApi(req, res, pathname) {
                 try{await Promise.all([result.created?flushMutationPersistence():null,scheduleAuthSessionPersist(db.authSessions)]);}
                 catch(error){return sendJson(res,503,{error:'บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณากดลองอีกครั้ง',code:'DEVICE_SESSION_SAVE_FAILED'});}
             }
-            return sendJson(res,200,{ok:true,token,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
-        }catch(error){if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
+            return sendJson(res,200,{ok:true,token,sharedDevice:result.sharedWith.length>0,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
+        }catch(error){if(error.code==='PIN_WRONG'||error.code==='INITIAL_PIN_WRONG')notifyPinFailures(db,attendanceDeviceAuth.findUser(db,payload.login));if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     if (req.method === "POST" && pathname === "/api/auth/device/forgot-pin") {
         // No session here: the answer never says whether the code exists.

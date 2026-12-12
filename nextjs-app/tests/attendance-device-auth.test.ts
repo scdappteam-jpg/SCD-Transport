@@ -88,7 +88,18 @@ test('attendance verification requires the same session, employee and device tok
  assert.throws(()=>auth.verifySession(db,session,'EMP-2',tokenA),(error:any)=>error.code==='DEVICE_REAUTH_REQUIRED');
 });
 
-test('five failed PIN attempts in 15 minutes lock device login',()=>{
- const now=Date.parse('2026-11-19T04:10:00.000Z'),db:any={deviceLoginAttempts:Array.from({length:5},(_,i)=>({userId:'EMP-1',result:'Failed',at:new Date(now-i*1000).toISOString()}))};
- assert.equal(auth.rateState(db,'EMP-1',now).locked,true);assert.equal(auth.rateState(db,'EMP-1',now+31*60*1000).locked,false);
+test('wrong PINs never lock device login; the 10th in 15 minutes raises one Admin alert',()=>{
+ const now=Date.parse('2026-11-19T04:10:00.000Z'),attempts=(n:number)=>Array.from({length:n},(_,i)=>({userId:'EMP-1',result:'Failed',at:new Date(now-i*1000).toISOString()}));
+ assert.equal(auth.rateState({deviceLoginAttempts:attempts(5)},'EMP-1',now).locked,false);
+ assert.equal(auth.rateState({deviceLoginAttempts:attempts(9)},'EMP-1',now).alert,false);
+ assert.equal(auth.rateState({deviceLoginAttempts:attempts(10)},'EMP-1',now).alert,true);
+ assert.equal(auth.rateState({deviceLoginAttempts:attempts(11)},'EMP-1',now).alert,false);
+ // Older than 15 minutes: not counted.
+ assert.equal(auth.rateState({deviceLoginAttempts:attempts(10)},'EMP-1',now+16*60*1000).failures,0);
+});
+
+test('the right PIN works straight after many wrong ones',()=>{
+ const db:any=fixture();
+ for(let i=0;i<8;i++)assert.throws(()=>auth.authenticate(db,{login:'EMP001',pin:'000000',deviceToken:tokenA,deviceLabel:'Phone A',at}),(error:any)=>/PIN_WRONG/.test(error.code));
+ assert.equal(auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at}).user.id,'EMP-1');
 });
