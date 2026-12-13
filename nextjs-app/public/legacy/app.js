@@ -78,6 +78,7 @@ const state = {
     selectedHouse: "",
     adminQueueGroups: [],
     autoGroupSearch: "",
+    outboundGroupSearch: "",
     groupingTab: "inbound",
     alertSearch: "",
     alertFilter: "all",
@@ -5231,7 +5232,17 @@ function renderOutboundGroups() {
     const emptyEl = document.getElementById("outboundGroupEmpty");
     const countEl = document.getElementById("outboundGroupCount");
     const total = groups.reduce((s, g) => s + g.rows.length, 0);
-    if (countEl) countEl.textContent = `${total} งาน`;
+    const keyword = (state.outboundGroupSearch || "").trim().toLowerCase();
+    const jobs = state.dashboard?.jobs || [];
+    // Keep each group's index in the full list: the card's click handler looks it up there.
+    const visible = groups.map((g, idx) => ({ g, idx })).filter(({ g }) => !keyword || groupSearchMatches([
+        g.flight, g.dest, ...g.rows.map(r => {
+            const job = jobs.find(j => j.houseNumber === r.houseNumber) || {};
+            return `${r.houseNumber} ${r.awbNumber || ""} ${job.mawbNumber || job.masterNumber || ""} ${r.customerName || ""} ${r.destination || ""}`;
+        })
+    ].join(" "), keyword));
+    const visibleTotal = visible.reduce((s, item) => s + item.g.rows.length, 0);
+    if (countEl) countEl.textContent = keyword ? `${visibleTotal}/${total} งาน` : `${total} งาน`;
     if (!groups.length) {
         if (emptyEl) emptyEl.style.display = "";
         if (listEl) listEl.innerHTML = "";
@@ -5239,7 +5250,11 @@ function renderOutboundGroups() {
     }
     if (emptyEl) emptyEl.style.display = "none";
     if (!listEl) return;
-    listEl.innerHTML = groups.map((g, idx) => {
+    if (!visible.length) {
+        listEl.innerHTML = `<div class="empty-state compact">ไม่พบกลุ่มที่ตรงกับคำค้น / No matching group</div>`;
+        return;
+    }
+    listEl.innerHTML = visible.map(({ g, idx }) => {
         const custs = [ ...new Set(g.rows.map(r => r.customerName).filter(Boolean)) ].join(" / ") || "—";
         const movedCount = g.rows.filter(r => r.moved).length;
         return `\n    <button type="button" onclick="toggleObGroup(${idx})"\n      class="group-card-btn" id="obg-${idx}"\n      style="width:100%;text-align:left;background:#fff;border:1.5px solid #e2e8f0;border-radius:11px;padding:13px 15px;cursor:pointer;transition:all .15s"\n      onmouseover="this.style.borderColor='#0f766e';this.style.background='#f0fdf4'"\n      onmouseout="this.style.borderColor='#e2e8f0';this.style.background='#fff'">\n      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">\n        <div style="font-weight:800;font-size:13px;color:#0f766e">${g.flight}${g.dest ? " → " + g.dest : ""}</div>\n        <span style="background:#f0fdf4;color:#166534;font-size:11px;font-weight:700;padding:3px 9px;border-radius:6px">${g.rows.length} งาน</span>\n      </div>\n      <div style="font-size:11px;color:#475569;margin-bottom:3px">${custs}</div>\n      ${movedCount ? `<div style="font-size:10px;color:#d97706">↷ ย้ายแล้ว ${movedCount} งาน</div>` : ""}\n    </button>`;
@@ -12515,6 +12530,10 @@ function bindEvents() {
         state.autoGroupSearch = event.target.value;
         renderAdminWorkQueue();
     });
+    $("#outboundGroupSearch")?.addEventListener("input", event => {
+        state.outboundGroupSearch = event.target.value;
+        renderOutboundGroups();
+    });
     $("#alertFilterBar")?.addEventListener("click", event => {
         const tab = event.target.closest("[data-alert-filter]");
         if (!tab) return;
@@ -13648,6 +13667,15 @@ function renderAdminApprovedQueue() {
     list.innerHTML = jobs.length ? jobs.map(job => `\n      <button class="queue-job ${state.selectedHouse === job.houseNumber ? "selected" : ""}" type="button" onclick="selectApprovedJobForCargo('${escapeAttr(job.houseNumber)}')">\n        <span class="queue-main"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${safeHtml(job.customerName || "-")} · ${safeHtml(job.flightNo || "ยังไม่มี Flight")} · ${safeHtml(jobPackingLabel(job))}</small></span>\n        <span class="queue-tags"><b class="ok">CS อนุมัติแล้ว</b><b>เลือกเปิดใบ</b></span>\n      </button>`).join("") : `<div class="empty-state compact">ไม่มีงานที่ CS อนุมัติรอเปิดใบ Cargo</div>`;
 }
 
+// Grouping search: plain text match, or the same text without dashes and spaces so a
+// Master typed as 99912345678 still finds 999-12345678.
+function groupSearchMatches(haystack, keyword) {
+    const text = String(haystack || "").toLowerCase();
+    if (text.includes(keyword)) return true;
+    const compactKeyword = keyword.replace(/[\s-]/g, "");
+    return compactKeyword.length >= 4 && text.replace(/[\s-]/g, "").includes(compactKeyword);
+}
+
 function renderAdminWorkQueue() {
     const list = $("#adminWorkQueue");
     if (!list) return;
@@ -13659,11 +13687,8 @@ function renderAdminWorkQueue() {
         index: index
     })).filter(({group: group}) => {
         if (!keyword) return true;
-        const haystack = [ group.customerName, group.pickupDate, group.pickupLocation, group.flightNo, ...group.jobs.map(job => `${job.houseNumber} ${job.mawbNumber || job.masterNumber || ""} ${job.customerName || ""} ${job.flightNo || ""} ${job.pickupLocation || ""}`) ].join(" ").toLowerCase();
-        if (haystack.includes(keyword)) return true;
-        // Master numbers are often typed without the dash or spaces (999-12345678 as 99912345678).
-        const compactKeyword = keyword.replace(/[\s-]/g, "");
-        return compactKeyword.length >= 4 && haystack.replace(/[\s-]/g, "").includes(compactKeyword);
+        const haystack = [ group.customerName, group.pickupDate, group.pickupLocation, group.flightNo, ...group.jobs.map(job => `${job.houseNumber} ${job.mawbNumber || job.masterNumber || ""} ${job.customerName || ""} ${job.flightNo || ""} ${job.pickupLocation || ""}`) ].join(" ");
+        return groupSearchMatches(haystack, keyword);
     });
     const visibleTotal = visibleGroups.reduce((sum, item) => sum + item.group.jobs.length, 0);
     state.adminQueueGroups = groups;
