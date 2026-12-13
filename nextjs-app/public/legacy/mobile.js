@@ -3687,6 +3687,34 @@ function foOpenRequeue(houseToken) {
 
 /* ══════════ ช่องเทียบท่าของฉัน (มือถือ) ══════════ */
 let mobileDockRequest=0,mobileDockBusy=false;
+// Unload proof photos live here, not in the card: the card is redrawn on every refresh.
+const mobileDockProof={key:'',files:[]};
+const MOBILE_DOCK_PROOF_MAX=10;
+function mobileDockProofFor(key){
+    if(mobileDockProof.key!==key){mobileDockProof.files.forEach(item=>URL.revokeObjectURL(item.url));mobileDockProof.key=key;mobileDockProof.files=[];}
+    return mobileDockProof.files;
+}
+function driverDockProofHtml(data,house,sit){
+    const files=mobileDockProofFor(`${house}|${data.bay.id}|${data.bay.assignedAt||''}`);
+    const thumbs=files.map((item,i)=>`<span style="position:relative;display:inline-block"><img src="${item.url}" alt="รูปที่ ${i+1}" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1"><button type="button" data-dock-proof-remove="${i}" aria-label="ลบรูปที่ ${i+1}" style="position:absolute!important;top:-6px!important;right:-6px!important;width:26px!important;height:26px!important;min-width:26px!important;min-height:26px!important;max-width:26px!important;padding:0!important;margin:0!important;border-radius:50%!important;background:#ef4444!important;color:#fff!important;font-size:14px!important;line-height:26px!important;border:0!important;box-shadow:none!important">✕</button></span>`).join('');
+    const full=files.length>=MOBILE_DOCK_PROOF_MAX;
+    return `<div class="dock-proof"><b>${sit?'รูปลงสินค้าเสร็จ (SIT จำลอง)':'รูปยืนยันลงสินค้าเสร็จ'}</b>
+      <p style="margin:4px 0 8px">ถ่ายจากกล้องในแอปเท่านั้น ถ่ายได้หลายรูป (สูงสุด ${MOBILE_DOCK_PROOF_MAX})</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px">${thumbs}</div>
+      <button type="button" class="fo-primary-btn outline" data-dock-proof-capture ${full||mobileDockBusy?'disabled':''}>📷 ${files.length?`ถ่ายเพิ่ม (มี ${files.length} รูป)`:'ถ่ายรูปด้วยกล้อง'}</button></div>`;
+}
+async function driverDockCaptureProof(){
+    if(mobileDockBusy)return;
+    if(!window.LivePhoto)return showMobileActionModal('เปิดกล้องไม่ได้','โหลดกล้องในแอปไม่สำเร็จ กรุณารีเฟรชหน้า');
+    if(mobileDockProof.files.length>=MOBILE_DOCK_PROOF_MAX)return;
+    const key=mobileDockProof.key;
+    try{
+        const file=await window.LivePhoto.capture({title:'รูปยืนยันลงสินค้าเสร็จ'});
+        if(mobileDockProof.key!==key)return;
+        mobileDockProof.files.push({file,url:URL.createObjectURL(file)});
+    }catch(e){if(!e?.cancelled)toast(e?.message||'ถ่ายรูปไม่สำเร็จ');return;}
+    void renderMDock();
+}
 function driverDockControls(data,house){
     if(currentUser()?.role!=='Driver')return '';
     const p=data.progress||{},sit=/^SIT(?:UI)?[-A-Z0-9]/i.test(house);
@@ -3698,7 +3726,7 @@ function driverDockControls(data,house){
       ${data.receiptConfirmedAt?'<p>มียอดรับเข้าคลังยืนยันไว้แล้ว ขั้นตอน Dock นี้ไม่แก้ยอดหรือเวลารับเดิม</p>':''}
       <p>เข้าท่า: ${time(p.arrivedAt)}<br>เริ่มลง: ${time(p.unloadStartedAt)}<br>ลงเสร็จ: ${time(p.unloadCompletedAt)}</p>
       ${sit&&!p.unloadCompletedAt?'<label><input type="checkbox" data-dock-simulation> ยืนยันใช้ข้อมูลจำลองเฉพาะ SIT นี้</label>':''}
-      ${p.unloadStartedAt&&!p.unloadCompletedAt?`<label>${sit?'หลักฐานลงสินค้าเสร็จจำลองเฉพาะ SIT':'ภาพหรือเอกสารยืนยันลงสินค้าเสร็จ'}<input type="file" data-dock-proof accept="image/png,image/jpeg,image/webp,application/pdf"></label>`:''}
+      ${p.unloadStartedAt&&!p.unloadCompletedAt?driverDockProofHtml(data,house,sit):''}
       ${steps.map(([event,label,done,blocked])=>`<button type="button" class="fo-primary-btn" style="margin-top:8px" data-driver-dock-event="${event}" ${done||blocked||mobileDockBusy?'disabled':''}>${label}${done?' · บันทึกแล้ว':''}</button>`).join('')}
       ${(p.events||[]).filter(e=>e.evidence?.length).map(e=>'<p>'+e.evidence.map(f=>`<a href="${escapeHtmlMobile(f.url)}" target="_blank" rel="noopener">เปิดหลักฐานลงสินค้าเสร็จ</a>`).join(' · ')+'</p>').join('')}
       </section>`;
@@ -3710,15 +3738,18 @@ function driverDockStep(button){
     const event=button.dataset.driverDockEvent,sit=/^SIT(?:UI)?[-A-Z0-9]/i.test(context.house);
     const simulation=sit&&Boolean(box.querySelector('[data-dock-simulation]')?.checked);
     if(sit&&!simulation)return showMobileActionModal('ต้องยืนยันข้อมูล SIT','เลือกยืนยันใช้ข้อมูลจำลองเฉพาะ SIT ก่อนบันทึก');
-    const input=box.querySelector('[data-dock-proof]');
-    if(event==='unload-complete'&&!input?.files?.length)return showMobileActionModal('ยังไม่มีหลักฐาน','แนบภาพหรือเอกสารลงสินค้าเสร็จก่อนบันทึก');
+    const proof=mobileDockProof.files.slice();
+    if(event==='unload-complete'&&!proof.length)return showMobileActionModal('ยังไม่มีรูป','ถ่ายรูปยืนยันลงสินค้าเสร็จด้วยกล้องในแอปก่อนบันทึก อย่างน้อย 1 รูป');
     const roundHouses=context.bay.houseNumbers?.length?context.bay.houseNumbers:[context.house];
     const wholeVehicle=roundHouses.length>1;
     showConfirmSheet(button.textContent,`${wholeVehicle?'ทั้งรถ '+roundHouses.length+' House: '+roundHouses.join(', '):'House '+context.house} / ${context.bay.id} / คิว ${DriverDock.ticket(context.bay.queueNumber)}${sit?' / SIT จำลองเท่านั้น':''}`,()=>{
         mobileDockBusy=true;
         void runAction(button,async()=>{
-            const files=event==='unload-complete'?await filesToCompressedBase64(input):[];
-            const dockResult=await api(wholeVehicle?'/api/driver/dock-round-event':'/api/driver/dock-event',{houseNumber:context.house,bayId:context.bay.id,assignedAt:context.bay.assignedAt,expectedRevision:context.progress?.revision||0,event,simulation,requestId:crypto.randomUUID(),evidence:files[0],note:sit?'SIT ONLY: simulated driver Dock event, no physical goods movement.':''});
+            const actionAt=new Date().toISOString();
+            const files=[];
+            if(event==='unload-complete')for(const item of proof)files.push(await fileToCompressedBase64({files:[item.file]},1600,.85));
+            const dockResult=await api(wholeVehicle?'/api/driver/dock-round-event':'/api/driver/dock-event',{houseNumber:context.house,bayId:context.bay.id,assignedAt:context.bay.assignedAt,expectedRevision:context.progress?.revision||0,event,simulation,requestId:crypto.randomUUID(),actionAt,evidence:files[0],evidenceList:files,note:sit?'SIT ONLY: simulated driver Dock event, no physical goods movement.':''});
+            if(event==='unload-complete'){mobileDockProof.files.forEach(item=>URL.revokeObjectURL(item.url));mobileDockProof.files=[];}
             toast(dockResult?.autoReleased?`ลงสินค้าครบแล้ว · คืนช่อง ${dockResult.autoReleased.bayId} อัตโนมัติ ออกจากช่องได้เลย`:event==='unload-complete'?(wholeVehicle?'ลงสินค้าครบทั้งรถ '+roundHouses.length+' House แล้ว':'ลงสินค้า House นี้เสร็จแล้ว · รถจะว่างเมื่อลงครบทั้งรอบ'):'บันทึกขั้นตอน Dock แล้ว');
         }).finally(()=>{mobileDockBusy=false;void renderMDock();});
     });
@@ -3726,7 +3757,11 @@ function driverDockStep(button){
 async function renderMDock() {
     const box = $("#foDockCard");
     if (!box) return;
-    if(!box.dataset.driverDockBound){box.dataset.driverDockBound='1';box.addEventListener('click',event=>{const button=event.target.closest('[data-driver-dock-event]');if(button&&!button.disabled)driverDockStep(button);});}
+    if(!box.dataset.driverDockBound){box.dataset.driverDockBound='1';box.addEventListener('click',event=>{
+        if(event.target.closest('[data-dock-proof-capture]'))return void driverDockCaptureProof();
+        const remove=event.target.closest('[data-dock-proof-remove]');
+        if(remove){if(mobileDockBusy)return;const [item]=mobileDockProof.files.splice(Number(remove.dataset.dockProofRemove),1);if(item)URL.revokeObjectURL(item.url);return void renderMDock();}
+        const button=event.target.closest('[data-driver-dock-event]');if(button&&!button.disabled)driverDockStep(button);});}
     const request=++mobileDockRequest;
     const user = currentUser();
     const house = driverDockSelection()?.houseNumber || "";

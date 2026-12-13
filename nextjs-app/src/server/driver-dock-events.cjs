@@ -31,10 +31,18 @@ function prepare(db,actor,p,at=new Date().toISOString()){
     if(progress.events.length!==index)fail(index===1?'ต้องยืนยันเข้าท่าก่อนเริ่มลงสินค้า':index===2?'ต้องเริ่มลงสินค้าก่อนยืนยันลงเสร็จ':'ลำดับ Dock ไม่ถูกต้อง');
     if(!sit&&p.event==='arrive'&&job.inboundReceipt)fail('งานนี้มียอดรับแล้ว ต้องตรวจผู้รับผิดชอบก่อนบันทึกเข้าท่าย้อนหลัง');
     if(!Number.isFinite(Date.parse(at))||Date.parse(at)<Date.parse(bay.assignedAt)||progress.events.some(e=>Date.parse(e.at)>Date.parse(at)))fail('เวลา Dock ไม่ถูกต้อง');
-    if(p.event==='unload-complete')evidence(p.evidence,'ภาพหรือเอกสารยืนยันลงสินค้าเสร็จ');
+    if(p.event==='unload-complete')for(const file of unloadEvidence(p))evidence(file,'รูปยืนยันลงสินค้าเสร็จ');
     const roundId=driverHistory.round(job).id;
     const roundJobs=roundId?(db.jobs||[]).filter(j=>j.driverId===job.driverId&&driverHistory.round(j).id===roundId):[job];
     return {job,bay,progress,roundJobs,replayed:false,record:{requestId:p.requestId,event:p.event,at,by:actor.id,bayId:bay.id,assignedAt:bay.assignedAt,queueNumber:bay.queueNumber||null,simulation:sit,note:String(p.note||'').trim().slice(0,500),evidenceFileIds:[]}};
+}
+// Unload proof: several live-camera photos (evidenceList), or one file from an older client (evidence).
+const MAX_UNLOAD_PHOTOS=10;
+function unloadEvidence(p){
+    const list=(Array.isArray(p.evidenceList)&&p.evidenceList.length?p.evidenceList:[p.evidence]).filter(Boolean);
+    if(!list.length)fail('ต้องถ่ายรูปยืนยันลงสินค้าเสร็จ');
+    if(list.length>MAX_UNLOAD_PHOTOS)fail(`แนบรูปยืนยันลงสินค้าเสร็จได้ไม่เกิน ${MAX_UNLOAD_PHOTOS} รูป`);
+    return list;
 }
 function apply(plan,files=[]){
     if(plan.replayed)return plan.record;
@@ -62,4 +70,4 @@ function prepareRound(db,actor,p,at=new Date().toISOString()) {
     });
     return {plans,houseNumbers:houses,bay:first.bay};
 }
-module.exports={prepare,apply,prepareRound};
+module.exports={prepare,apply,prepareRound,unloadEvidence};

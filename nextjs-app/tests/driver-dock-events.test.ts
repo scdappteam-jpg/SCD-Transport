@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -79,9 +80,28 @@ test('SIT flags cannot be used for real Houses and real receipt cannot be backda
 test('evidence is required on completion and wrong MIME cannot advance events',()=>{
  const db=fixture();events.apply(events.prepare(db,actor,payload(),'2026-10-28T01:01:00Z'));events.apply(events.prepare(db,actor,payload('unload-start',1),'2026-10-28T01:02:00Z'));
  const old=structuredClone(db);
- assert.throws(()=>events.prepare(db,actor,payload('unload-complete',2),'2026-10-28T01:03:00Z'),/แนบ/);
+ assert.throws(()=>events.prepare(db,actor,payload('unload-complete',2),'2026-10-28T01:03:00Z'),/ถ่ายรูป/);
  assert.throws(()=>events.prepare(db,actor,{...payload('unload-complete',2),evidence:{...proof,mimeType:'application/pdf'}},'2026-10-28T01:03:00Z'));
  assert.deepEqual(db,old);
+});
+test('unload proof takes several photos, checks each one, and caps at 10',()=>{
+ const db=fixture();events.apply(events.prepare(db,actor,payload(),'2026-10-28T01:01:00Z'));events.apply(events.prepare(db,actor,payload('unload-start',1),'2026-10-28T01:02:00Z'));
+ const done=payload('unload-complete',2);
+ assert.equal(events.unloadEvidence({...done,evidenceList:[proof,proof,proof]}).length,3);
+ assert.doesNotThrow(()=>events.prepare(db,actor,{...done,evidence:undefined,evidenceList:[proof,proof]},'2026-10-28T01:03:00Z'));
+ assert.throws(()=>events.prepare(db,actor,{...done,evidence:undefined,evidenceList:[proof,{...proof,mimeType:'application/pdf'}]},'2026-10-28T01:03:00Z'));
+ assert.throws(()=>events.unloadEvidence({...done,evidenceList:Array(11).fill(proof)}),/ไม่เกิน 10/);
+ const plan=events.prepare(db,actor,{...done,evidenceList:[proof,proof]},'2026-10-28T01:03:00Z');
+ assert.deepEqual(events.apply(plan,[{fileId:'F1'},{fileId:'F2'}]).evidenceFileIds,['F1','F2']);
+});
+test('driver phone takes unload proof with the live camera, not a file picker',()=>{
+ const mobile=readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
+ assert.doesNotMatch(mobile,/data-dock-proof accept=/);
+ assert.match(mobile,/data-dock-proof-capture/);
+ assert.match(mobile,/LivePhoto\.capture\(\{title:'รูปยืนยันลงสินค้าเสร็จ'\}\)/);
+ assert.match(mobile,/evidenceList:files/);
+ const api=readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
+ assert.equal((api.match(/requireLivePhotos\(db,[^;]*'รูปยืนยันลงสินค้าเสร็จ',30\]\]\)/g)||[]).length,2);
 });
 test('assignment generation isolates old progress and preserves original history',()=>{
  const db=fixture();events.apply(events.prepare(db,actor,payload(),'2026-10-28T01:01:00Z'));db.dock.bays[0].assignedAt='2026-10-28T02:00:00Z';
