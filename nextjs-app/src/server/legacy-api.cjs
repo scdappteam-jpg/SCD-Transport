@@ -10248,11 +10248,23 @@ async function handleApi(req, res, pathname) {
         const radiusMeters = Number(payload.radiusMeters || db.hr.settings.attendance.defaultRadiusMeters || 200);
         if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180 || !Number.isFinite(radiusMeters) || radiusMeters < 20 || radiusMeters > 5000) return sendJson(res, 400, { error: "Invalid check-in location" });
         let location = payload.id ? db.hr.checkInLocations.find(item => item.id === payload.id) : null;
+        // Personal site: the form sends employee codes; a toggle resends the stored ids; otherwise keep what is stored.
+        let onlyEmployeeIds = Array.isArray(location?.onlyEmployeeIds) ? location.onlyEmployeeIds : [];
+        if (payload.onlyEmployeeCodes !== undefined) {
+            const codes = [...new Set((Array.isArray(payload.onlyEmployeeCodes) ? payload.onlyEmployeeCodes : String(payload.onlyEmployeeCodes || "").split(/[\s,]+/)).map(code => String(code || "").trim().toUpperCase()).filter(Boolean))];
+            const found = codes.map(code => (db.users || []).find(user => String(user.code || "").toUpperCase() === code && user.status !== "Inactive"));
+            const missing = codes.filter((code, index) => !found[index]);
+            if (missing.length) return sendJson(res, 400, { error: `ไม่พบพนักงานรหัส ${missing.join(", ")}` });
+            onlyEmployeeIds = found.map(user => user.id);
+        } else if (Array.isArray(payload.onlyEmployeeIds)) {
+            onlyEmployeeIds = payload.onlyEmployeeIds.filter(id => (db.users || []).some(user => user.id === id));
+        }
+        if (onlyEmployeeIds.length && payload.testOnly === true) return sendJson(res, 400, { error: "เลือกได้อย่างเดียว: เฉพาะบัญชีทดสอบ หรือ เฉพาะพนักงานที่ระบุ" });
         if (!location) {
             location = { id: `LOC-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`, createdAt: nowIso() };
             db.hr.checkInLocations.push(location);
         }
-        Object.assign(location, { name, latitude, longitude, radiusMeters, active: payload.active !== false, testOnly: payload.testOnly === true, branch: String(payload.branch || "").trim().slice(0, 160), updatedAt: nowIso() });
+        Object.assign(location, { name, latitude, longitude, radiusMeters, active: payload.active !== false, testOnly: payload.testOnly === true, onlyEmployeeIds, branch: String(payload.branch || "").trim().slice(0, 160), updatedAt: nowIso() });
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());
         writeDb(db);
         return sendJson(res, 200, { ok: true, location, checkInLocations: db.hr.checkInLocations });
@@ -10265,7 +10277,7 @@ async function handleApi(req, res, pathname) {
         const defaultRadiusMeters = Number(payload.defaultRadiusMeters);
         if (!Number.isFinite(defaultRadiusMeters) || defaultRadiusMeters < 20 || defaultRadiusMeters > 5000) return sendJson(res, 400, { error: "รัศมีต้องอยู่ระหว่าง 20 ถึง 5,000 เมตร" });
         const enforceAssignedLocations = payload.enforceAssignedLocations === true;
-        if (enforceAssignedLocations && !(db.hr.checkInLocations || []).some(location => location.active !== false && location.testOnly !== true)) return sendJson(res, 409, { error: "ต้องสร้างจุดเช็กอินอย่างน้อย 1 จุดก่อนเปิดบังคับ GPS" });
+        if (enforceAssignedLocations && !(db.hr.checkInLocations || []).some(location => hrSecurity.realSite(location))) return sendJson(res, 409, { error: "ต้องสร้างจุดเช็กอินอย่างน้อย 1 จุดก่อนเปิดบังคับ GPS" });
         const previousAttendance = db.hr.settings.attendance || {};
         const requireSelfie = typeof payload.requireSelfie === "boolean" ? payload.requireSelfie : previousAttendance.requireSelfie !== false;
         db.hr.settings.attendance = { ...previousAttendance, defaultRadiusMeters, enforceAssignedLocations, requireSelfie };

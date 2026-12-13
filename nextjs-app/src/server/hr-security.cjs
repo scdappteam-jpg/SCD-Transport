@@ -114,10 +114,15 @@ function preflight(db, path, payload, actor) {
 
 // A check-in site marked testOnly is for trying the app at a place where staff do not really work:
 // only test accounts and Admin can check in there, and it never counts as a real site.
-function realSite(location) { return Boolean(location) && location.active !== false && location.testOnly !== true; }
+// A personal site (onlyEmployeeIds) is for named employees only, e.g. checking out away from WH3;
+// it is not a shared site either, so it never becomes the WH3 point or opens to other staff.
+function personalSite(location) { return Array.isArray(location?.onlyEmployeeIds) && location.onlyEmployeeIds.length > 0; }
+function realSite(location) { return Boolean(location) && location.active !== false && location.testOnly !== true && !personalSite(location); }
 function canUseTestSites(user) { return user?.isTestAccount === true || user?.role === 'Admin'; }
 function siteUsableBy(location, user) {
-    return Boolean(location) && location.active !== false && (location.testOnly !== true || canUseTestSites(user));
+    if (!location || location.active === false) return false;
+    if (personalSite(location)) return Boolean(user?.id) && location.onlyEmployeeIds.includes(user.id);
+    return location.testOnly !== true || canUseTestSites(user);
 }
 
 function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, options = {}) {
@@ -134,7 +139,7 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     const radians = value => value * Math.PI / 180;
     // Test accounts and Admin may use test-only sites even when they have assigned sites.
     const locations = (db.hr?.checkInLocations || []).filter(location => siteUsableBy(location, employee) &&
-        (!assigned.length || assigned.includes(location.id) || location.testOnly === true)).flatMap(location => {
+        (!assigned.length || assigned.includes(location.id) || location.testOnly === true || personalSite(location))).flatMap(location => {
         const lat = Number(location.latitude), lon = Number(location.longitude);
         const radius = Number(location.radiusMeters ?? db.hr?.settings?.attendance?.defaultRadiusMeters ?? 200);
         if (location.latitude == null || location.longitude == null || !Number.isFinite(lat) || !Number.isFinite(lon) ||
@@ -163,4 +168,4 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
 }
 
-module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, realSite, siteUsableBy, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };
+module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, realSite, personalSite, siteUsableBy, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };
