@@ -13710,9 +13710,16 @@ function renderAlerts() {
         }).join("");
         const emptyHtml = rows.length === 0 ? `<div class="ak-empty"><span class="ak-empty-icon" aria-hidden="true">✓</span><p>${keyword ? "ไม่พบรายการที่ตรงกับคำค้น" : "ไม่มีรายการค้าง"}</p></div>` : "";
         const moreNote = categoryItems.length > 30 ? `<p class="ak-more">แสดง 30 จาก ${categoryItems.length} รายการ</p>` : "";
-        return `<section class="ak-col" data-col="${g.key}" style="--col-color:${g.color};--col-bg:${g.bg}" aria-label="${g.title}">\n      <header class="ak-col-head">\n        <div class="ak-col-title">\n          <span class="ak-col-dot"></span>\n          <strong>${g.title}</strong>\n          <b class="ak-col-count">${categoryItems.length}</b>\n        </div>\n        <p class="ak-col-hint">${g.hint}</p>\n      </header>\n      <div class="ak-col-body">\n        ${cardsHtml}${emptyHtml}${moreNote}\n      </div>\n    </section>`;
+        // Phones with "all" selected show 5 cards per category (CSS); this opens the rest of the category.
+        const phoneMore = filterKey === "all" && rows.length > 5 ? `<button type="button" class="ghost-button ak-phone-more" data-ak-open="${g.key}">ดูทั้งหมดในหมวดนี้ (${categoryItems.length})</button>` : "";
+        return `<section class="ak-col" data-col="${g.key}" style="--col-color:${g.color};--col-bg:${g.bg}" aria-label="${g.title}">\n      <header class="ak-col-head">\n        <div class="ak-col-title">\n          <span class="ak-col-dot"></span>\n          <strong>${g.title}</strong>\n          <b class="ak-col-count">${categoryItems.length}</b>\n        </div>\n        <p class="ak-col-hint">${g.hint}</p>\n      </header>\n      <div class="ak-col-body">\n        ${cardsHtml}${emptyHtml}${moreNote}${phoneMore}\n      </div>\n    </section>`;
     });
     target.innerHTML = cols.join("");
+    target.querySelectorAll("[data-ak-open]").forEach(button => button.addEventListener("click", () => {
+        state.alertFilter = button.dataset.akOpen;
+        renderAlerts();
+        $("#alertFilterBar")?.scrollIntoView({ block: "start" });
+    }));
     target.querySelectorAll(".ak-card.clickable").forEach(card => {
         card.addEventListener("click", event => {
             if (event.target.closest("button")) return;

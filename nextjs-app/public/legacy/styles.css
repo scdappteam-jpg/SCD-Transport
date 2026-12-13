@@ -1000,3 +1000,24 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
   .hr-shift-editor .hr-shift-row .hr-shift-active{min-height:40px;font-size:12px;align-self:end}
   .hr-shift-editor .hr-shift-row>button{min-height:40px;align-self:end}
 }
+
+/* QC WH3: filter chips and pager; phones read each job as a card */
+.qa-tools{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+.qa-tools .ak-filter b{margin-left:4px;font-variant-numeric:tabular-nums}
+.qa-table tbody tr[hidden]{display:none!important}
+/* Alerts: the per-category "see all" button only matters on phones */
+.ak-phone-more{display:none}
+@media (max-width:760px){
+  .alerts-kanban[data-filter="all"] .ak-col-body>.ak-card:nth-of-type(n+6),.alerts-kanban[data-filter="all"] .ak-more{display:none!important}
+  .alerts-kanban[data-filter="all"] .ak-phone-more{display:flex;width:100%;justify-content:center;align-items:center;min-height:44px;margin-top:4px}
+  .qa-table thead{display:none}
+  .qa-table,.qa-table tbody{display:block;width:100%!important;min-width:0!important}
+  .qa-table select,.qa-table input:not([type=checkbox]){max-width:100%;min-width:0}
+  .qa-table-wrap{overflow:visible!important}
+  .qa-table tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;margin-bottom:10px;padding:12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#fff;line-height:1.55}
+  .qa-table tbody td{display:block;padding:0!important;border:0!important;min-width:0;font-size:13px;overflow-wrap:anywhere}
+  .qa-table tbody td:nth-child(3),.qa-table tbody td:nth-child(4){grid-column:1/-1}
+  .qa-table tbody td:nth-child(3){display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .qa-table tbody td:nth-child(3) input[type=file]{width:100%;min-height:44px}
+  .qa-table .qaAction{width:100%;min-height:44px}
+}
