@@ -5972,9 +5972,11 @@ async function handleApi(req, res, pathname) {
         try{
             const p=await parseBody(req),actor=sessionUser(db,req);
             const round=driverDockEvents.prepareRound(db,actor,p);
+            const proof=p.event==='unload-complete'?driverDockEvents.unloadEvidence(p):[];
+            if(proof.length)requireLivePhotos(db,round.plans.map(plan=>plan.job),{...p,userId:actor.id},[[proof,'รูปยืนยันลงสินค้าเสร็จ',30]]);
             const records=[];
             for(const plan of round.plans){
-                const files=!plan.replayed&&p.event==='unload-complete'?[saveBase64File(db,{houseNumber:plan.job.houseNumber,fileType:'WH3UnloadEvidence',base64:p.evidence.base64,mimeType:p.evidence.mimeType})]:[];
+                const files=!plan.replayed?proof.map(file=>saveBase64File(db,{houseNumber:plan.job.houseNumber,fileType:'WH3UnloadEvidence',base64:file.base64,mimeType:file.mimeType})):[];
                 records.push(driverDockEvents.apply(plan,files));
                 if(!plan.replayed)logActivity(db,{houseNumber:plan.job.houseNumber,userId:actor.id,activityType:'DriverDock:'+p.event,dockBay:plan.bay.id,simulation:plan.record.simulation,endTime:plan.record.at});
             }
@@ -5989,7 +5991,9 @@ async function handleApi(req, res, pathname) {
             const p=await parseBody(req),actor=sessionUser(db,req);
             const plan=driverDockEvents.prepare(db,actor,p);
             if(plan.replayed)return sendJson(res,200,{ok:true,replayed:true,record:plan.record,progress:plan.progress});
-            const files=p.event==='unload-complete'?[saveBase64File(db,{houseNumber:plan.job.houseNumber,fileType:'WH3UnloadEvidence',base64:p.evidence.base64,mimeType:p.evidence.mimeType})]:[];
+            const proof=p.event==='unload-complete'?driverDockEvents.unloadEvidence(p):[];
+            if(proof.length)requireLivePhotos(db,[plan.job],{...p,userId:actor.id},[[proof,'รูปยืนยันลงสินค้าเสร็จ',30]]);
+            const files=proof.map(file=>saveBase64File(db,{houseNumber:plan.job.houseNumber,fileType:'WH3UnloadEvidence',base64:file.base64,mimeType:file.mimeType}));
             const record=driverDockEvents.apply(plan,files);
             logActivity(db,{houseNumber:plan.job.houseNumber,userId:actor.id,activityType:'DriverDock:'+record.event,dockBay:record.bayId,simulation:record.simulation,endTime:record.at});
             const autoReleased=record.event==='unload-complete'?autoReleaseDockAfterUnload(db,plan.bay.id):null;
