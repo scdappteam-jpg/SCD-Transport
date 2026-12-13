@@ -886,3 +886,75 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .wpf-empty{padding:16px;text-align:center}
 .wpf-clear{margin-left:8px;border:0;background:none;color:#1d4ed8;font:inherit;text-decoration:underline;cursor:pointer;padding:4px}
 @media (max-width:760px){.wizard-pick-filter{grid-template-columns:1fr}}
+
+/* Staff page: one section at a time, searchable list with pages */
+.staff-tabs{display:flex;gap:6px;margin:14px 0 4px;padding:4px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#f8fafc;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.staff-tabs [data-staff-tab]{flex:0 0 auto;display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#334155;font:inherit;font-size:14px;font-weight:500;line-height:1.5;cursor:pointer;white-space:nowrap}
+.staff-tabs [data-staff-tab].active{background:#fff;color:#0b4ea2;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.staff-tabs [data-staff-tab]:focus-visible{outline:2px solid #1d4ed8;outline-offset:1px}
+.staff-tab-count{min-width:22px;padding:0 7px;border-radius:999px;background:#e2e8f0;color:#334155;font-size:12px;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}
+.staff-tab-count.alert{background:#b91c1c;color:#fff}
+.staff-tab-count.warn{background:#fef3c7;color:#92400e}
+.staff-pane-off{display:none!important}
+.staff-list-tools{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:end;margin-top:14px}
+.staff-list-tools label{display:grid;gap:4px;font-size:13px;color:#475569}
+.staff-list-tools input,.staff-list-tools select{width:100%;min-height:44px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font:inherit;font-size:15px}
+.staff-list-count{margin:8px 0;color:#475569;font-size:13px;line-height:1.6;font-variant-numeric:tabular-nums}
+.staff-pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:12px;font-size:14px;color:#334155;font-variant-numeric:tabular-nums}
+.staff-pager button{min-height:44px;min-width:96px}
+.staff-more{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px;color:#475569;font-size:13px}
+.staff-more button{min-height:44px}
+@media (min-width:1101px){#view-staff .staff-layout>.side-stack{position:sticky;top:88px;align-self:start}}
+@media (max-width:760px){
+  .staff-list-tools{grid-template-columns:1fr}
+  .staff-more{flex-direction:column;align-items:stretch}
+}
+#view-staff #staffTable td:nth-child(2){min-width:170px}
+#view-staff #staffTable td{vertical-align:middle}
+
+/* Phones: the page clips anything wider than the screen (body overflow-x:clip), so wide
+   parts must shrink or scroll inside their own box instead of being cut off. */
+@media (max-width:760px){
+  .page>*,.page [class*="layout"]>*,.page .panel>*,.page .card>*,.tracking-detail>*,.staff-access-panel>*{min-width:0;max-width:100%}
+  .page .tracking-detail,.page .orders-layout,.page .staff-layout{grid-template-columns:minmax(0,1fr)!important}
+  .page :is(div,section,article):has(> table):not(.table-wrap){overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .wh-status-layout{padding:12px}
+  .wh-status-layout>*{min-width:0;max-width:100%}
+  .whs-map-wrap,.cargo-preview{max-width:100%}
+}
+/* Phones: staff-page tables read as stacked cards, no sideways scrolling */
+@media (max-width:760px){
+  #view-staff .staff-list-pane .table-wrap{border:0!important;background:transparent!important;overflow:visible}
+  #view-staff .staff-list-pane thead,#view-staff .staff-access-panel thead{display:none}
+  #view-staff .staff-list-pane table,#view-staff .staff-list-pane tbody,#view-staff .staff-access-panel table,#view-staff .staff-access-panel tbody{display:block;width:100%!important;min-width:0!important}
+  #view-staff #staffTable tr,#view-staff .staff-access-panel tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;position:relative;margin-bottom:8px;padding:10px 12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#fff;line-height:1.6}
+  #view-staff #staffTable td,#view-staff .staff-access-panel tbody td{display:block;padding:0!important;border:0!important;background:transparent!important;font-size:14px;color:#334155;min-width:0}
+  #view-staff #staffTable tr{padding-right:60px}
+  #view-staff #staffTable td:nth-child(2){order:-1;flex-basis:100%;min-width:0!important;font-size:15px;color:#0f172a}
+  #view-staff #staffTable td:nth-child(6),#view-staff #staffTable td:nth-child(7){display:none}
+  #view-staff #staffTable td:nth-child(8){position:absolute;right:8px;top:50%;transform:translateY(-50%)}
+  #view-staff #staffTable .staff-row-action{min-width:44px;min-height:44px}
+  #view-staff .staff-access-panel tbody td:first-child{flex-basis:100%;font-size:13px;color:#475569}
+  #view-staff .staff-access-panel tbody td:last-child{flex-basis:100%}
+  #view-staff .staff-access-panel>div:has(> table){overflow:visible}
+  #deviceChangeList>table,#spoofList>table,#pinResetList>table{display:block}
+}
+/* Phones: summary cards two per row on every page; staff department cards scroll sideways */
+@media (max-width:760px){
+  .page .metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+  .page .metric-grid .metric-card{min-height:0!important;padding:12px!important}
+  .page .metric-grid .metric-card p{font-size:12px;line-height:1.5}
+  .page .metric-grid .metric-card strong{font-size:22px}
+  #teamDepartmentGrid{display:flex!important;gap:10px;overflow-x:auto;-webkit-overflow-scrolling:touch;scroll-snap-type:x mandatory;padding-bottom:6px}
+  #teamDepartmentGrid>*{flex:0 0 82%;scroll-snap-align:start}
+  #view-staff .staff-layout>.card>.button-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #view-staff .staff-layout>.card>.button-pair>*{min-height:44px;min-width:0;font-size:13px;white-space:normal;line-height:1.4}
+}
+@media (max-width:760px){
+  .wh-status-layout>section{grid-template-columns:minmax(0,1fr)!important}
+  .wh-status-layout>section>*{min-width:0;max-width:100%}
+}
+@media (max-width:760px){
+  /* Inline fixed-column grids (e.g. 4 x 130px summary boxes) cannot fit a phone: two per row */
+  .page [style*="grid-template-columns:repeat(3,minmax("],.page [style*="grid-template-columns:repeat(4,minmax("],.page [style*="grid-template-columns:repeat(5,minmax("],.page [style*="grid-template-columns:repeat(6,minmax("]{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+}

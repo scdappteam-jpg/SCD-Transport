@@ -110,6 +110,10 @@ const state = {
     pendingExportType: null,
     selectedStaffId: null,
     staffRoleFilter: "All",
+    staffTab: "list",
+    staffSearch: "",
+    staffPage: 0,
+    deviceRowsShown: 20,
     personnelDirectory: [],
     personnelDirectoryLoaded: false,
     personnelDirectoryLoading: false,
@@ -8246,6 +8250,7 @@ function renderStaff() {
         $("#staffTotal").textContent = state.personnelDirectoryLoading ? "…" : "0";
         $("#staffTable").innerHTML = `<tr><td colspan="8"><div class="empty-state">${safeHtml(state.personnelDirectoryError || "กำลังเชื่อมข้อมูลทะเบียนบุคลากร…")}</div></td></tr>`;
         renderTeamDepartments([]);
+        applyStaffTab();
         return;
     }
     const activeIds = new Set(users.map(user => user.id));
@@ -8254,15 +8259,81 @@ function renderStaff() {
     $("#staffAvgKpi").textContent = `${stats.length ? Math.round(stats.reduce((sum, item) => sum + item.kpi, 0) / stats.length) : 0}%`;
     $("#staffLineConnected").textContent = new Set(users.map(user => user.department).filter(Boolean)).size;
     renderTeamDepartments(users);
-    const visibleUsers = state.staffRoleFilter === "All" ? users : users.filter(user => user.department === state.staffRoleFilter);
-    $("#staffTable").innerHTML = visibleUsers.map((staff, index) => {
+    renderStaffDeptOptions(users);
+    const visibleUsers = staffListVisible(users, state.staffRoleFilter, state.staffSearch);
+    const pageCount = Math.max(1, Math.ceil(visibleUsers.length / STAFF_PAGE_SIZE));
+    state.staffPage = Math.min(Math.max(0, state.staffPage || 0), pageCount - 1);
+    const pageStart = state.staffPage * STAFF_PAGE_SIZE;
+    const pageUsers = visibleUsers.slice(pageStart, pageStart + STAFF_PAGE_SIZE);
+    const filtered = visibleUsers.length !== users.length;
+    $("#staffListCount").textContent = visibleUsers.length
+        ? `${filtered ? `พบ ${visibleUsers.length} จาก ${users.length} คน` : `ทั้งหมด ${users.length} คน`} · แสดงคนที่ ${pageStart + 1}–${pageStart + pageUsers.length}`
+        : `ไม่พบพนักงานที่ตรงกับคำค้น (ทั้งหมด ${users.length} คน)`;
+    const countList = $("#staffTabCountList");
+    if (countList) countList.textContent = users.length;
+    const pager = $("#staffPager");
+    if (pager) {
+        pager.hidden = pageCount <= 1;
+        $("#staffPageInfo").textContent = `หน้า ${state.staffPage + 1} / ${pageCount}`;
+        $("#staffPrevPage").disabled = state.staffPage === 0;
+        $("#staffNextPage").disabled = state.staffPage >= pageCount - 1;
+    }
+    $("#staffTable").innerHTML = pageUsers.map(staff => {
         const stat = staffStat(staff.id);
-        const code = staff.code || `EMP${String(index + 1).padStart(3, "0")}`;
+        const code = staff.code || `EMP${String(users.indexOf(staff) + 1).padStart(3, "0")}`;
         const avatar = staff.photoUrl ? `<span class="mini-avatar personnel-photo" style="overflow:hidden"><img src="${safeHtml(window.SCDPersonnelPhotos.previewUrl(staff.photoUrl))}" data-original-source="${safeHtml(staff.photoUrl)}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover" data-initial="${safeHtml((staff.name || "-")[0])}" onerror="if(!window.SCDPersonnelPhotos.retryOriginal(this)){const p=this.parentElement;p.textContent=this.dataset.initial;}"></span>` : `<span class="mini-avatar">${safeHtml((staff.name || "-")[0])}</span>`;
         return `\n    <tr>\n      <td><strong>${safeHtml(code)}</strong></td>\n      <td>${avatar}<strong>${safeHtml(staff.name)}</strong>${staff.nickname ? `<small>ชื่อเล่น ${safeHtml(staff.nickname)}</small>` : ""}</td>\n      <td>${safeHtml(staff.position || "-")}</td>\n      <td><span class="pill inbound">${safeHtml(staff.department || "ไม่ระบุแผนก")}</span></td>\n      <td>${safeHtml(staff.phone || "-")}</td>\n      <td>${stat.totalJobs}</td>\n      <td>${stat.completedJobs}</td>\n      <td><button class="staff-row-action" type="button" data-staff-id="${safeHtml(staff.id)}" title="ดูข้อมูล"><i data-lucide="eye"></i></button></td>\n    </tr>\n  `;
     }).join("");
     const selected = users.find(user => user.id === state.selectedStaffId) || users[0];
     if (selected) renderStaffDetail(selected);
+    applyStaffTab();
+}
+
+// The staff page used to stack every panel and all ~400 people in one column (47,000px).
+// Now the panels are tabs, the list is searchable and shows 25 people a page.
+const STAFF_PAGE_SIZE = 25;
+
+function staffListVisible(users, department = "All", text = "") {
+    const words = String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return users.filter(user => {
+        if (department !== "All" && user.department !== department) return false;
+        if (!words.length) return true;
+        const hay = [ user.code, user.name, user.nickname, user.englishName, user.position, user.department, user.phone ].join(" ").toLowerCase();
+        return words.every(word => hay.includes(word));
+    });
+}
+
+function renderStaffDeptOptions(users) {
+    const select = $("#staffDeptFilter");
+    if (!select) return;
+    const counts = countBy(users, user => user.department || "ไม่ระบุแผนก");
+    const current = state.staffRoleFilter || "All";
+    select.innerHTML = `<option value="All">ทุกแผนก (${users.length})</option>` + counts.map(([name, count]) => `<option value="${safeHtml(name)}" ${name === current ? "selected" : ""}>${safeHtml(name)} (${count})</option>`).join("");
+    select.value = counts.some(([name]) => name === current) ? current : "All";
+}
+
+function applyStaffTab() {
+    const panes = $$("#view-staff [data-staff-pane]");
+    const available = new Set(panes.filter(pane => !pane.hidden).map(pane => pane.dataset.staffPane));
+    available.add("list");
+    if (!available.has(state.staffTab)) state.staffTab = "list";
+    panes.forEach(pane => pane.classList.toggle("staff-pane-off", pane.dataset.staffPane !== state.staffTab));
+    const bar = $("#staffTabs");
+    if (!bar) return;
+    bar.hidden = available.size < 2;
+    bar.querySelectorAll("[data-staff-tab]").forEach(tab => {
+        tab.hidden = !available.has(tab.dataset.staffTab);
+        const on = tab.dataset.staffTab === state.staffTab;
+        tab.classList.toggle("active", on);
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+}
+
+function setStaffTabCount(id, count) {
+    const el = $(id);
+    if (!el) return;
+    el.textContent = count;
+    el.hidden = !count;
 }
 
 async function loadPersonnelDirectoryForStaff(force = false) {
@@ -11756,11 +11827,49 @@ function bindEvents() {
         const user = state.personnelDirectory.find(item => item.id === button.dataset.staffId);
         if (!user) return;
         renderStaffDetail(user);
+        // One-column layouts put the detail card below the list: bring it into view.
+        const detail = $("#view-staff .staff-detail");
+        if (detail && detail.getBoundingClientRect().top > window.innerHeight - 80) detail.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("#staffTabs")?.addEventListener("click", event => {
+        const tab = event.target.closest("[data-staff-tab]");
+        if (!tab) return;
+        state.staffTab = tab.dataset.staffTab;
+        applyStaffTab();
+    });
+    $("#staffListSearch")?.addEventListener("input", event => {
+        state.staffSearch = event.target.value;
+        state.staffPage = 0;
+        renderStaff();
+        initializeIcons();
+    });
+    $("#staffDeptFilter")?.addEventListener("change", event => {
+        state.staffRoleFilter = event.target.value;
+        state.staffPage = 0;
+        renderStaff();
+        initializeIcons();
+    });
+    [ [ "#staffPrevPage", -1 ], [ "#staffNextPage", 1 ] ].forEach(([id, step]) => $(id)?.addEventListener("click", () => {
+        state.staffPage += step;
+        renderStaff();
+        initializeIcons();
+        $("#staffListCount")?.scrollIntoView({ block: "nearest" });
+    }));
+    $("#deviceChangeList")?.addEventListener("click", event => {
+        if (!event.target.closest("[data-device-more]")) return;
+        state.deviceRowsShown = (state.deviceRowsShown || 20) + 20;
+        renderDeviceEvents();
+    });
+    $("#openStaffFormBtn")?.addEventListener("click", () => {
+        state.staffTab = "list";
+        applyStaffTab();
     });
     $("#teamDepartmentGrid").addEventListener("click", event => {
         const card = event.target.closest("[data-team-role]");
         if (!card) return;
         state.staffRoleFilter = card.dataset.teamRole;
+        state.staffPage = 0;
+        state.staffTab = "list";
         renderStaff();
         initializeIcons();
     });
@@ -14785,6 +14894,7 @@ function renderPinResetRequests() {
     const items = state.pinResetRequests || [];
     const badge = $("#staffPinBadge");
     if (badge) { badge.textContent = items.length; badge.hidden = items.length === 0; }
+    setStaffTabCount("#staffTabCountAccess", items.length);
     summary.textContent = items.length ? `รอรีเซ็ต ${items.length} คน — กดรีเซ็ต PIN แล้วแจ้งรหัสชั่วคราวให้เจ้าตัว` : "ไม่มีคำขอค้าง";
     list.innerHTML = items.length ? `<table><thead><tr><th>พนักงาน</th><th>แผนก</th><th>ขอเมื่อ</th><th></th></tr></thead><tbody>${items.map(item => `<tr>
       <td><strong>${safeHtml(item.code)}</strong> ${safeHtml(item.name)}</td>
@@ -14815,6 +14925,7 @@ function renderSpoofList() {
     if (!summary || !list) return;
     const items = state.spoofItems || [];
     const open = items.filter(item => !item.review);
+    setStaffTabCount("#staffTabCountSpoof", open.length);
     summary.textContent = items.length ? `60 วันล่าสุด: รอตรวจ ${open.length} รายการ · ตรวจแล้ว ${items.length - open.length} — ดูพื้นหลังเซลฟี่ว่าใช่ที่ทำงานหรือไม่` : "60 วันล่าสุดไม่พบการลงเวลาที่น่าสงสัย";
     const reviewText = item => item.review ? `<b class="spoof-${item.review.result}">${item.review.result === "fake" ? "ปลอมตำแหน่ง" : "ปกติ"}</b>${item.review.note ? `<small> · ${safeHtml(item.review.note)}</small>` : ""}` : `<div class="spoof-actions"><button type="button" class="ghost-button" data-spoof-result="normal" data-spoof-id="${safeHtml(item.id)}">ปกติ</button><button type="button" class="ghost-button spoof-fake-btn" data-spoof-result="fake" data-spoof-id="${safeHtml(item.id)}">ปลอมตำแหน่ง</button></div>`;
     list.innerHTML = items.length ? `<table><thead><tr><th>พนักงาน</th><th>ลงเวลาเข้า</th><th>สิ่งที่พบ</th><th>เซลฟี่</th><th>ผลตรวจ</th></tr></thead><tbody>${items.map(item => `<tr class="${item.high ? "spoof-high" : ""}">
@@ -14862,16 +14973,18 @@ function renderDeviceEvents() {
     const { events = [], sharedDevices = [] } = state.deviceEvents || {};
     const who = item => safeHtml(`${item.userCode ? `${item.userCode} ` : ""}${item.userName || ""}`.trim());
     const changes = events.filter(item => item.action === "AttendanceDeviceChanged").length;
+    setStaffTabCount("#staffTabCountDevice", sharedDevices.length);
     summary.textContent = `เครื่องที่ใช้ร่วมกันตอนนี้ ${sharedDevices.length} เครื่อง · เปลี่ยนเครื่องใน 30 วัน ${changes} ครั้ง`;
     const shared = sharedDevices.length ? `<h4>เครื่องที่ใช้ลงเวลาร่วมกันหลายคน</h4>
       <table><thead><tr><th>เครื่อง</th><th>พนักงาน</th><th>ใช้ล่าสุด</th></tr></thead><tbody>${sharedDevices.map(device => `<tr class="device-shared"><td>${safeHtml(device.deviceLabel)}</td><td>${device.people.map(who).join("<br>")}</td><td>${safeHtml(formatBangkok(device.lastUsedAt))}</td></tr>`).join("")}</tbody></table>` : "";
-    const rows = events.map(item => {
+    const shown = Math.min(events.length, state.deviceRowsShown || 20);
+    const rows = events.slice(0, shown).map(item => {
         const detail = item.action === "AttendanceDeviceChanged" ? `${safeHtml(item.previousDeviceLabel || "เครื่องเดิม")} → ${safeHtml(item.deviceLabel)}`
             : item.action === "AttendanceSharedDeviceUsed" ? `${safeHtml(item.deviceLabel)} · ใช้ร่วมกับ ${item.others.map(who).join(", ")}`
             : safeHtml(item.deviceLabel || item.reason || "");
         return `<tr${item.action === "AttendanceSharedDeviceUsed" ? ' class="device-shared"' : ""}><td>${safeHtml(formatBangkok(item.at))}</td><td>${who(item)}</td><td>${safeHtml(item.department || "")}</td><td>${DEVICE_EVENT_LABEL[item.action] || safeHtml(item.action)}</td><td>${detail}</td></tr>`;
     }).join("");
-    list.innerHTML = `${shared}<h4>ประวัติ 30 วันล่าสุด</h4>${rows ? `<table><thead><tr><th>เวลา</th><th>พนักงาน</th><th>แผนก</th><th>เหตุการณ์</th><th>รายละเอียด</th></tr></thead><tbody>${rows}</tbody></table>` : "<p>ยังไม่มีประวัติ</p>"}`;
+    list.innerHTML = `${shared}<h4>ประวัติ 30 วันล่าสุด</h4>${rows ? `<table><thead><tr><th>เวลา</th><th>พนักงาน</th><th>แผนก</th><th>เหตุการณ์</th><th>รายละเอียด</th></tr></thead><tbody>${rows}</tbody></table>${events.length > shown ? `<div class="staff-more"><span>แสดง ${shown} จาก ${events.length} รายการ</span><button type="button" class="ghost-button" data-device-more>แสดงเพิ่มอีก ${Math.min(20, events.length - shown)} รายการ</button></div>` : ""}` : "<p>ยังไม่มีประวัติ</p>"}`;
 }
 
 /* ══════════ เปิดให้พนักงานเข้าใช้: โหมดเห็นเฉพาะ HR + ออก PIN ชั่วคราว (Admin) ══════════ */
