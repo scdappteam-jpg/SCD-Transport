@@ -3288,37 +3288,57 @@ function renderExecutiveSummary() {
     $("#execInsightList").innerHTML = insights.map(item => `\n    <button type="button" class="exec-insight ${item.cls}" onclick="setView('${item.cls === "risk" ? "alerts" : "orders"}')">\n      <i data-lucide="${item.icon}" aria-hidden="true"></i>\n      <span><b>${item.label}</b><em>${safeHtml(item.hint)}</em></span>\n      <strong>${safeHtml(item.value)}</strong>\n    </button>\n  `).join("");
 }
 
+// Split flights that are still ahead from those whose airport time has already passed.
+// The passed ones usually left already and only lack a status update, so they go in a
+// folded list below instead of pushing today's flights out of the top rows.
+function splitFlightRisks(risks, now = Date.now()) {
+    const upcoming = [], overdue = [];
+    for (const job of risks) {
+        const due = new Date(job.effectiveAirportDueAt).getTime();
+        (Number.isFinite(due) && due < now ? overdue : upcoming).push(job);
+    }
+    upcoming.sort((a, b) => new Date(a.effectiveAirportDueAt) - new Date(b.effectiveAirportDueAt));
+    overdue.sort((a, b) => new Date(b.effectiveAirportDueAt) - new Date(a.effectiveAirportDueAt));
+    return { upcoming, overdue };
+}
+
 function renderFlightRiskPanel() {
     const panel = $("#flightRiskPanel");
     if (!panel) return;
     const visibleHouses = new Set(dashboardFilteredJobs().map(job => job.houseNumber));
     const risks = (state.dashboard?.flightRiskJobs || []).filter(job => visibleHouses.has(job.houseNumber));
-    const summary = {
-        critical: risks.filter(job => [ "Critical", "Breached" ].includes(job.flightRiskStatus)).length,
-        urgent: risks.filter(job => job.flightRiskStatus === "Urgent").length,
-        noMiss: risks.filter(job => job.mustNotMissFlight).length
-    };
     panel.hidden = !risks.length;
     if (!risks.length) return;
+    const { upcoming, overdue } = splitFlightRisks(risks);
+    const noMiss = upcoming.filter(job => job.mustNotMissFlight).length;
     const severity = risk => [ "Critical", "Breached" ].includes(risk.flightRiskStatus) ? "#b91c1c" : risk.flightRiskStatus === "Urgent" ? "#c2410c" : "#a16207";
+    const row = (job, passed) => `
+          <button type="button" class="flight-risk-row${passed ? " is-overdue" : ""}" onclick="openFlightRiskJob('${safeHtml(job.houseNumber)}')" style="border-left-color:${passed ? "#94a3b8" : severity(job)}">
+            <strong>${safeHtml(job.houseNumber)}</strong>
+            <span>${safeHtml(job.flightNo || "TBC")} · ${safeHtml(job.slaProfile || "-")}${job.mustNotMissFlight ? " · C/K NO-MISS" : ""}</span>
+            <span>${passed ? "เลยเวลาถึงสนามบิน" : "ต้องถึงสนามบินก่อน"} <b>${safeHtml(formatDashDate(job.effectiveAirportDueAt, true))}</b></span>
+            <b style="color:${passed ? "#475569" : severity(job)}">${passed ? "เลยเวลาแล้ว" : safeHtml(job.flightRiskStatus)}</b>
+          </button>`;
     panel.innerHTML = `
       <div class="card-head">
         <div>
-          <h2>Flight Risk วันนี้ / งานเสี่ยงตกไฟลท์</h2>
-          <p>Critical ${summary.critical || 0} · Urgent ${summary.urgent || 0} · C/K No-Miss ${summary.noMiss || 0}</p>
+          <h2>Flight Risk / งานเสี่ยงตกไฟลท์</h2>
+          <p>ยังไม่ถึงเวลา ${upcoming.length} งาน · C/K No-Miss ${noMiss} · เลยเวลาแล้ว ${overdue.length} งาน</p>
         </div>
         <button class="ghost-button" type="button" onclick="setView('alerts')">ดูแจ้งเตือนทั้งหมด</button>
       </div>
-      <div style="display:grid;gap:8px">
-        ${risks.slice(0, 8).map(job => `
-          <button type="button" onclick="openFlightRiskJob('${safeHtml(job.houseNumber)}')" style="display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,1fr) minmax(180px,1.4fr) auto;gap:12px;align-items:center;text-align:left;border:1px solid #fecaca;border-left:5px solid ${severity(job)};border-radius:10px;background:#fff;padding:11px 13px;cursor:pointer">
-            <strong>${safeHtml(job.houseNumber)}</strong>
-            <span>${safeHtml(job.flightNo || "TBC")} · ${safeHtml(job.slaProfile || "-")}${job.mustNotMissFlight ? " · C/K NO-MISS" : ""}</span>
-            <span>ต้องถึงสนามบินก่อน <b>${safeHtml(formatDashDate(job.effectiveAirportDueAt, true))}</b></span>
-            <b style="color:${severity(job)}">${safeHtml(job.flightRiskStatus)}</b>
-          </button>
-        `).join("")}
-      </div>`;
+      <div class="flight-risk-list">
+        ${upcoming.length ? upcoming.slice(0, 8).map(job => row(job, false)).join("") : `<p class="flight-risk-empty">ไม่มีงานที่ยังไม่ถึงเวลาและเสี่ยงตกไฟลท์</p>`}
+        ${upcoming.length > 8 ? `<p class="flight-risk-more">และอีก ${upcoming.length - 8} งาน ดูทั้งหมดที่ "ดูแจ้งเตือนทั้งหมด"</p>` : ""}
+      </div>
+      ${overdue.length ? `
+      <details class="flight-risk-overdue">
+        <summary>เลยเวลาถึงสนามบินแล้ว ${overdue.length} งาน · ตรวจว่าส่งแล้วแต่ยังไม่อัปเดตสถานะ หรือตกไฟลท์จริง</summary>
+        <div class="flight-risk-list">
+          ${overdue.slice(0, 20).map(job => row(job, true)).join("")}
+          ${overdue.length > 20 ? `<p class="flight-risk-more">แสดง 20 งานล่าสุด จากทั้งหมด ${overdue.length} งาน</p>` : ""}
+        </div>
+      </details>` : ""}`;
 }
 
 function openFlightRiskJob(houseNumber) {

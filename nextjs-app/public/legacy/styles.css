@@ -864,3 +864,12 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .exec-summary-main .exec-insights{position:relative;z-index:1;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px}
 @media (max-width:900px){.exec-summary-main .exec-insights{grid-template-columns:1fr}}
 .dash-scope-note{grid-column:1/-1;margin:0 0 2px;color:#475569;font-size:13px;line-height:1.6}
+
+.flight-risk-list{display:grid;gap:8px}
+.flight-risk-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(120px,1fr) minmax(180px,1.4fr) auto;gap:12px;align-items:center;text-align:left;border:1px solid #fecaca;border-left:5px solid #b91c1c;border-radius:10px;background:#fff;padding:11px 13px;cursor:pointer;font:inherit;line-height:1.5}
+.flight-risk-row.is-overdue{border-color:#e2e8f0;background:#f8fafc;color:#334155}
+.flight-risk-empty,.flight-risk-more{margin:0;color:#475569;font-size:13px;line-height:1.6}
+.flight-risk-overdue{margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px}
+.flight-risk-overdue>summary{cursor:pointer;font-weight:600;color:#334155;line-height:1.6;padding:6px 0}
+.flight-risk-overdue>.flight-risk-list{margin-top:8px}
+@media (max-width:760px){.flight-risk-row{grid-template-columns:1fr auto}}
