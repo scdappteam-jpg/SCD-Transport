@@ -111,6 +111,8 @@ const state = {
     selectedStaffId: null,
     staffRoleFilter: "All",
     staffTab: "list",
+    hrTab: "requests",
+    contactPage: 0,
     staffSearch: "",
     staffPage: 0,
     deviceRowsShown: 20,
@@ -8407,6 +8409,20 @@ async function loadContacts(force = false) {
     }
 }
 
+const CONTACTS_PAGE_SIZE = 30;
+
+// Every word typed must appear somewhere in the contact ("tg cargo" finds TG's cargo desk).
+function contactsVisible(contacts, query = "", category = "All") {
+    const words = String(query || "").trim().toLocaleLowerCase("th-TH").split(/\s+/).filter(Boolean);
+    return contacts.filter(contact => {
+        if (category !== "All" && contact.category !== category) return false;
+        if (!words.length) return true;
+        const hay = [contact.category, contact.organization, contact.name, contact.role, contact.phone, contact.email, contact.airlineCode, contact.terminal, contact.note]
+            .filter(Boolean).join(" ").toLocaleLowerCase("th-TH");
+        return words.every(word => hay.includes(word));
+    });
+}
+
 function renderContacts() {
     const loading = $("#contactsLoading");
     const table = $("#contactsTableWrap");
@@ -8414,17 +8430,24 @@ function renderContacts() {
     if (!body || !state.contactsLoaded) return;
     const query = String($("#contactSearch")?.value || "").trim().toLocaleLowerCase("th-TH");
     const category = $("#contactCategory")?.value || "All";
-    const rows = state.contacts.filter(contact => {
-        if (category !== "All" && contact.category !== category) return false;
-        if (!query) return true;
-        return [contact.category, contact.organization, contact.name, contact.role, contact.phone, contact.email, contact.airlineCode, contact.terminal, contact.note]
-            .filter(Boolean).join(" ").toLocaleLowerCase("th-TH").includes(query);
-    });
+    const rows = contactsVisible(state.contacts, query, category);
     $("#contactResultCount").textContent = rows.length;
+    // 491 contacts made one 29,000px table: show them 30 at a time.
+    const pageCount = Math.max(1, Math.ceil(rows.length / CONTACTS_PAGE_SIZE));
+    state.contactPage = Math.min(Math.max(0, state.contactPage || 0), pageCount - 1);
+    const pageStart = state.contactPage * CONTACTS_PAGE_SIZE;
+    const pageRows = rows.slice(pageStart, pageStart + CONTACTS_PAGE_SIZE);
+    const pager = $("#contactsPager");
+    if (pager) {
+        pager.hidden = pageCount <= 1;
+        $("#contactsPageInfo").textContent = `หน้า ${state.contactPage + 1} / ${pageCount} · รายการที่ ${pageStart + 1}–${pageStart + pageRows.length} จาก ${rows.length}`;
+        $("#contactsPrevPage").disabled = state.contactPage === 0;
+        $("#contactsNextPage").disabled = state.contactPage >= pageCount - 1;
+    }
     if (!rows.length) {
         body.innerHTML = `<tr><td colspan="6"><div class="contacts-empty">ไม่พบข้อมูลติดต่อที่ตรงกับคำค้น</div></td></tr>`;
     } else {
-        body.innerHTML = rows.map(contact => {
+        body.innerHTML = pageRows.map(contact => {
             const firstPhone = String(contact.phone || "").match(/\+?\d[\d\s().-]{6,}\d/)?.[0] || "";
             const phoneHref = firstPhone.replace(/[^\d+]/g, "");
             const identity = [contact.name, contact.role].filter(Boolean).join(" · ") || "-";
@@ -9200,11 +9223,14 @@ function hrShiftRow(shift = {}) {
       </div>`;
 }
 
+const HR_SHIFT_EDITOR_HEAD = `<div class="hr-shift-head" aria-hidden="true"><span>ทีม</span><span>ชื่อกะ</span><span>เวลาเข้า</span><span>เวลาออก</span><span></span><span></span></div>`;
+
 function hrShiftEditor() {
     const shifts = state.hrSettings?.attendance?.shifts || [];
     return `<div class="hr-shift-editor">
         <h4>กะทำงาน</h4>
         <p class="hint">เมื่อมีกะที่เปิดใช้งานอย่างน้อย 1 กะ พนักงานทุกคนยกเว้นคนขับต้องเลือกกะก่อนเช็คอิน · กะที่เวลาออกน้อยกว่าเวลาเข้าคือกะข้ามคืน (เช่น 19:00–07:00) · หน้าเช็คอินจัดกลุ่มกะตามช่อง "ทีม"</p>
+        ${shifts.length ? HR_SHIFT_EDITOR_HEAD : ""}
         <div id="hrShiftRows">${shifts.map(hrShiftRow).join("") || `<p class="empty-state compact" id="hrShiftEmpty">ยังไม่มีกะ — ตอนนี้เช็คอินได้โดยไม่ต้องเลือกกะ</p>`}</div>
         <div class="hr-shift-actions">
           <button type="button" class="ghost-button" onclick="addHrShiftRow()">+ เพิ่มกะ</button>
@@ -9215,6 +9241,7 @@ function hrShiftEditor() {
 
 function addHrShiftRow() {
     $("#hrShiftEmpty")?.remove();
+    if (!$(".hr-shift-head")) $("#hrShiftRows")?.insertAdjacentHTML("beforebegin", HR_SHIFT_EDITOR_HEAD);
     $("#hrShiftRows")?.insertAdjacentHTML("beforeend", hrShiftRow({}));
     $("#hrShiftRows .hr-shift-row:last-child .hr-shift-name")?.focus();
 }
@@ -9245,7 +9272,48 @@ async function saveHrAttendanceSettings() {
     } catch (error) { toast(error.message || "บันทึกนโยบายเช็กอินไม่สำเร็จ"); }
 }
 
+// The HR page stacked requests, settings, absences and a full report (16,600px).
+// Its sections are tabs now; sections that are created later get their tab when they appear.
+function hrPaneOf(el) {
+    if (el.id === "hrReportBox") return "report";
+    if (el.id === "hrAbsenceCard") return "absence";
+    if (el.id === "hrCoreSetup" || el.id === "hrOperationsSetup") return "setup";
+    if (el.matches(".hr-layout, .hr-queue-card")) return "requests";
+    return null;
+}
+
+function applyHrTab() {
+    const view = $("#view-hr");
+    const bar = $("#hrTabs");
+    if (!view || !bar) return;
+    const panes = [ ...view.children ].map(el => [ el, hrPaneOf(el) ]).filter(([, pane]) => pane);
+    const available = new Set(panes.map(([, pane]) => pane));
+    if (!available.has(state.hrTab)) state.hrTab = "requests";
+    panes.forEach(([el, pane]) => el.classList.toggle("staff-pane-off", pane !== state.hrTab));
+    bar.querySelectorAll("[data-hr-tab]").forEach(tab => {
+        tab.hidden = !available.has(tab.dataset.hrTab);
+        const on = tab.dataset.hrTab === state.hrTab;
+        tab.classList.toggle("active", on);
+        tab.setAttribute("aria-selected", on ? "true" : "false");
+    });
+}
+
+function ensureHrTabs() {
+    const view = $("#view-hr");
+    if (!view || view.dataset.hrTabsReady) return;
+    view.dataset.hrTabsReady = "1";
+    new MutationObserver(applyHrTab).observe(view, { childList: true });
+    $("#hrTabs")?.addEventListener("click", event => {
+        const tab = event.target.closest("[data-hr-tab]");
+        if (!tab) return;
+        state.hrTab = tab.dataset.hrTab;
+        applyHrTab();
+    });
+}
+
 async function renderHR() {
+    ensureHrTabs();
+    applyHrTab();
     if (!$("#hrKpiGrid")) return;
     try {
         await loadHrData();
