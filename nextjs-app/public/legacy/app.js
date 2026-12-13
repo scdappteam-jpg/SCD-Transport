@@ -9168,7 +9168,7 @@ function renderHrCoreSetup() {
     const profile = state.hrEmployeeProfiles[employeeId] || {};
     const payroll = state.hrPayrollProfiles[employeeId] || {};
     const assignments = new Set(profile.assignedLocationIds || []);
-    const locationRows = state.hrCheckInLocations.length ? state.hrCheckInLocations.map(location => `<article class="hr-calendar-item ${location.active === false ? "amber" : "green"}"><div><strong>${safeHtml(location.name)}</strong><span>${safeHtml(location.branch || "ไม่ระบุสาขา")} · ${safeHtml(location.latitude)}, ${safeHtml(location.longitude)} · รัศมี ${safeHtml(location.radiusMeters)} ม.${location.testOnly === true ? " · เฉพาะบัญชีทดสอบ" : ""}</span></div><div><b>${location.active === false ? "ปิดใช้" : "ใช้งาน"}</b><button type="button" class="ghost-button" onclick="editHrCheckinLocation('${safeHtml(location.id)}')">แก้ไข</button><button type="button" class="ghost-button" onclick="toggleHrCheckinLocation('${safeHtml(location.id)}')">${location.active === false ? "เปิดใช้" : "ปิดใช้"}</button></div></article>`).join("") : `<p class="empty-state compact">ยังไม่มีจุดเช็กอิน — ระบบยังไม่บังคับรัศมี</p>`;
+    const locationRows = state.hrCheckInLocations.length ? state.hrCheckInLocations.map(location => `<article class="hr-calendar-item ${location.active === false ? "amber" : "green"}"><div><strong>${safeHtml(location.name)}</strong><span>${safeHtml(location.branch || "ไม่ระบุสาขา")} · ${safeHtml(location.latitude)}, ${safeHtml(location.longitude)} · รัศมี ${safeHtml(location.radiusMeters)} ม.${location.testOnly === true ? " · เฉพาะบัญชีทดสอบ" : ""}${hrLocationOnlyCodes(location).length ? " · เฉพาะ " + safeHtml(hrLocationOnlyCodes(location).join(", ")) : ""}</span></div><div><b>${location.active === false ? "ปิดใช้" : "ใช้งาน"}</b><button type="button" class="ghost-button" onclick="editHrCheckinLocation('${safeHtml(location.id)}')">แก้ไข</button><button type="button" class="ghost-button" onclick="toggleHrCheckinLocation('${safeHtml(location.id)}')">${location.active === false ? "เปิดใช้" : "ปิดใช้"}</button></div></article>`).join("") : `<p class="empty-state compact">ยังไม่มีจุดเช็กอิน — ระบบยังไม่บังคับรัศมี</p>`;
     container.innerHTML = `
       <section class="card hr-request-card">
         <div class="card-head"><div><h2>โปรไฟล์พนักงาน / Employee Profile</h2><p>ข้อมูลปฏิบัติงานสำหรับผูกหัวหน้างาน สาขา และจุดเช็กอิน</p></div></div>
@@ -9206,6 +9206,7 @@ function renderHrCoreSetup() {
           <label>Latitude<input id="hrLocationLatitude" type="number" step="any" placeholder="13.6900"></label>
           <label>Longitude<input id="hrLocationLongitude" type="number" step="any" placeholder="100.7501"></label>
           <label>รัศมี (เมตร)<input id="hrLocationRadius" type="number" min="20" max="5000" value="${safeHtml(state.hrSettings.attendance?.defaultRadiusMeters || 200)}"></label>
+          <label>เฉพาะพนักงาน (รหัส SCD คั่นด้วยจุลภาค)<input id="hrLocationOnlyCodes" placeholder="ว่างไว้ = ทุกคนใช้ได้ · เช่น SCD230"></label>
           <label class="hr-check-inline"><input id="hrLocationTestOnly" type="checkbox"> เฉพาะบัญชีทดสอบและแอดมิน (พนักงานจริงเช็กอินที่จุดนี้ไม่ได้)</label>
         </div>
         <button type="button" class="primary-button" onclick="saveHrCheckinLocation()">บันทึกจุดเช็กอิน</button>
@@ -9254,6 +9255,11 @@ async function saveHrPayrollProfile() {
     } catch (error) { toast(error.message || "บันทึกข้อมูลเงินเดือนไม่สำเร็จ"); }
 }
 
+// Employee codes of a personal check-in site (stored as user ids).
+function hrLocationOnlyCodes(location) {
+    return (location?.onlyEmployeeIds || []).map(id => (state.users || []).find(user => user.id === id)?.code || id);
+}
+
 async function saveHrCheckinLocation() {
     try {
         const data = await api("/api/hr/checkin-location", {
@@ -9264,7 +9270,8 @@ async function saveHrCheckinLocation() {
             latitude: $("#hrLocationLatitude").value,
             longitude: $("#hrLocationLongitude").value,
             radiusMeters: $("#hrLocationRadius").value,
-            testOnly: Boolean($("#hrLocationTestOnly")?.checked)
+            testOnly: Boolean($("#hrLocationTestOnly")?.checked),
+            onlyEmployeeCodes: $("#hrLocationOnlyCodes")?.value || ""
         });
         state.hrCheckInLocations = data.checkInLocations || state.hrCheckInLocations;
         renderHrCoreSetup();
@@ -9285,6 +9292,7 @@ function editHrCheckinLocation(id) {
     $("#hrLocationLongitude").value = location.longitude;
     $("#hrLocationRadius").value = location.radiusMeters;
     if ($("#hrLocationTestOnly")) $("#hrLocationTestOnly").checked = location.testOnly === true;
+    if ($("#hrLocationOnlyCodes")) $("#hrLocationOnlyCodes").value = hrLocationOnlyCodes(location).join(", ");
     $("#hrLocationName").focus();
 }
 

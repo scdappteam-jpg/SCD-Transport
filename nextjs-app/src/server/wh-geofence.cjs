@@ -28,7 +28,7 @@ function distanceMeters(lat1, lon1, lat2, lon2) {
 function enforce(db, actor, nowIso) {
     const { enabled, radiusMeters } = settings(db);
     if (!enabled || !actor || !STAFF.has(actor.role)) return null;
-    const points = (db.hr?.checkInLocations || []).filter(l => hrSecurity.siteUsableBy(l, actor) && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
+    const points = (db.hr?.checkInLocations || []).filter(l => hrSecurity.siteUsableBy(l, actor) && !hrSecurity.personalSite(l) && Number.isFinite(Number(l.latitude)) && Number.isFinite(Number(l.longitude)));
     if (!points.length) fail("เปิดบังคับรัศมีคลังแล้ว แต่ยังไม่ได้ตั้งพิกัดคลัง กรุณาให้ Admin ตั้งพิกัดจุดเช็คอิน", 409);
     const open = (db.attendance || []).filter(r => r.userId === actor.id && attendanceShift.isCurrent(r, Date.parse(nowIso)) && attendanceShift.isOpen(r) && r.isSimulation !== true && Number.isFinite(Number(r.checkInLat)) && Number.isFinite(Number(r.checkInLon)));
     if (!open.length) fail(`ต้องลงเวลาเข้างานในรัศมี ${radiusMeters} ม. จากคลังก่อนสแกนหรือย้ายสินค้า`);
