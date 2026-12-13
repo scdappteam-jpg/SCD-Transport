@@ -988,3 +988,15 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
   .hr-shift-editor .hr-shift-row>label:not(.hr-shift-active) input{font-size:14px!important;line-height:1.4;min-height:40px}
 }
 @media (max-width:720px){.hr-shift-head{display:none}}
+/* HR on phones: long lists show 5 items and a "show all" button; each shift takes two short lines */
+.hr-list-more{display:none}
+@media (max-width:760px){
+  #hrApprovalQueue:not(.hr-list-all)>article:nth-of-type(n+6),#hrNotificationList:not(.hr-list-all)>article:nth-of-type(n+6){display:none!important}
+  .hr-list-more{display:flex!important;width:100%;justify-content:center;align-items:center;min-height:44px;margin-top:8px}
+  .hr-shift-editor .hr-shift-row{grid-template-columns:1fr 1fr auto!important;gap:6px 8px;padding:8px 10px}
+  .hr-shift-editor .hr-shift-row>label{margin:0!important;font-size:11px;gap:2px}
+  .hr-shift-editor .hr-shift-row>button{grid-row:1;grid-column:3}
+  .hr-shift-editor .hr-shift-row input:not([type=checkbox]){min-height:40px!important;padding:6px 8px!important;font-size:14px!important;min-width:0;width:100%}
+  .hr-shift-editor .hr-shift-row .hr-shift-active{min-height:40px;font-size:12px;align-self:end}
+  .hr-shift-editor .hr-shift-row>button{min-height:40px;align-self:end}
+}

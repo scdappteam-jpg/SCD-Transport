@@ -8952,6 +8952,25 @@ function renderHrApprovalQueue() {
         const canCancel = (currentWebUser()?.id === req.employeeId || hrCanManageCore()) && [ "pendingLead", "pendingExecutive", "approved" ].includes(req.status);
         return `\n      <article class="hr-request-row ${req.kind}">\n        <div class="hr-row-main">\n          <strong>${safeHtml(hrEmployeeName(req.employeeId))}${isNewHr(req.kind + ":" + req.id) ? window.scdNewBadge : ""}</strong>\n          <span>${safeHtml(primary)}</span>\n          <small>${safeHtml(detail)}${req.workRef ? ` · ${safeHtml(req.workRef)}` : ""}</small>\n          ${req.rejectionReason ? `<em>เหตุผลปฏิเสธ: ${safeHtml(req.rejectionReason)}</em>` : ""}\n          ${isLeave ? hrCertificateLine(req) : ""}\n        </div>\n        <div class="hr-row-status">${hrStatusPill(req.status)}</div>\n        <div class="hr-row-actions">\n          ${canApprove ? `<button type="button" onclick="approveHrRequest('${req.kind}','${req.id}')">${req.status === "approved" && req.kind === "ot" ? "บันทึกจริง" : req.status === "done" ? "ปิดรอบ" : "อนุมัติ"}</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive" ].includes(req.status) ? `<button class="danger" type="button" onclick="rejectHrRequest('${req.kind}','${req.id}')">ไม่อนุมัติ</button>` : ""}\n          ${[ "pendingLead", "pendingExecutive", "approved" ].includes(req.status) ? `<button class="ghost" type="button" onclick="cancelHrRequest('${req.kind}','${req.id}')">ยกเลิก</button>` : ""}\n        </div>\n      </article>`;
     }).join("") : `<div class="empty-state compact">ยังไม่มีคำขอ HR</div>`;
+    hrListMore("hrApprovalQueue");
+}
+
+// Phones show the first 5 items of a long HR list; this button shows the rest (CSS hides it on desktop).
+function hrListMore(id) {
+    const list = document.getElementById(id);
+    if (!list) return;
+    const total = list.querySelectorAll(":scope > article").length;
+    let button = document.getElementById(id + "More");
+    if (total <= 5) { button?.remove(); list.classList.remove("hr-list-all"); return; }
+    if (!button) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.id = id + "More";
+        button.className = "ghost-button hr-list-more";
+        button.addEventListener("click", () => { list.classList.toggle("hr-list-all"); hrListMore(id); });
+        list.after(button);
+    }
+    button.textContent = list.classList.contains("hr-list-all") ? "ย่อรายการ" : `ดูทั้งหมด (${total} รายการ)`;
 }
 
 function renderHrCalendar() {
@@ -8973,6 +8992,7 @@ function renderHrNotifications() {
     if (!container) return;
     const notifications = state.hrNotifications || [];
     container.innerHTML = notifications.length ? notifications.map(item => `<article class="hr-request-row"><div class="hr-row-main"><strong>${safeHtml(item.title || "HR")}</strong><span>${safeHtml(item.body || "")}</span><small>${safeHtml(formatBangkok(item.createdAt) || "")}</small></div>${item.read ? `<div class="hr-row-status">อ่านแล้ว</div>` : `<div class="hr-row-status"><button class="ghost" type="button" onclick="markHrNotificationRead('${item.id}')">อ่านแล้ว</button></div>`}</article>`).join("") : `<div class="empty-state compact">ไม่มีการแจ้งเตือน HR</div>`;
+    hrListMore("hrNotificationList");
 }
 
 async function markHrNotificationRead(id) {

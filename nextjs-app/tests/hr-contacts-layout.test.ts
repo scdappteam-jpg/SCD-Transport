@@ -40,3 +40,9 @@ test('HR tabs stay hidden on phones and shift labels are shown once',()=>{
  assert.match(app,/const HR_SHIFT_EDITOR_HEAD = /);
  assert.match(app,/if \(!\$\("\.hr-shift-head"\)\) \$\("#hrShiftRows"\)\?\.insertAdjacentHTML\("beforebegin", HR_SHIFT_EDITOR_HEAD\)/);
 });
+
+test('HR lists show 5 items and a show-all button on phones and shifts use two lines',()=>{
+ assert.match(css,/#hrApprovalQueue:not\(\.hr-list-all\)>article:nth-of-type\(n\+6\)/);
+ assert.match(app,/hrListMore\("hrNotificationList"\)/);
+ assert.match(css,/\.hr-shift-editor \.hr-shift-row\{grid-template-columns:1fr 1fr auto!important/);
+});
