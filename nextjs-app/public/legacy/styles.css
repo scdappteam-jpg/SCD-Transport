@@ -860,3 +860,7 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .wizard-add-empty{margin:4px 0;color:#64748b;font-size:14px}
 @media(max-width:700px){.wizard-add-row{grid-template-columns:1fr auto}.wizard-add-row span:nth-child(2){grid-column:1/-1;grid-row:2}}
 .pin-reset-code{font-size:20px;letter-spacing:2px;font-variant-numeric:tabular-nums}
+
+.exec-summary-main .exec-insights{position:relative;z-index:1;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:12px}
+@media (max-width:900px){.exec-summary-main .exec-insights{grid-template-columns:1fr}}
+.dash-scope-note{grid-column:1/-1;margin:0 0 2px;color:#475569;font-size:13px;line-height:1.6}
