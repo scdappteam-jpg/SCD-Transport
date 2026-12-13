@@ -12510,6 +12510,11 @@ function bindEvents() {
         state.alertSearch = event.target.value;
         renderAlerts();
     });
+    // The grouping search box filters the auto-group list by customer, date, place, Flight or House.
+    $("#autoGroupSearch")?.addEventListener("input", event => {
+        state.autoGroupSearch = event.target.value;
+        renderAdminWorkQueue();
+    });
     $("#alertFilterBar")?.addEventListener("click", event => {
         const tab = event.target.closest("[data-alert-filter]");
         if (!tab) return;
