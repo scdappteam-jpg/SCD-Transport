@@ -13659,8 +13659,11 @@ function renderAdminWorkQueue() {
         index: index
     })).filter(({group: group}) => {
         if (!keyword) return true;
-        const haystack = [ group.customerName, group.pickupDate, group.pickupLocation, group.flightNo, ...group.jobs.map(job => `${job.houseNumber} ${job.customerName || ""} ${job.flightNo || ""} ${job.pickupLocation || ""}`) ].join(" ").toLowerCase();
-        return haystack.includes(keyword);
+        const haystack = [ group.customerName, group.pickupDate, group.pickupLocation, group.flightNo, ...group.jobs.map(job => `${job.houseNumber} ${job.mawbNumber || job.masterNumber || ""} ${job.customerName || ""} ${job.flightNo || ""} ${job.pickupLocation || ""}`) ].join(" ").toLowerCase();
+        if (haystack.includes(keyword)) return true;
+        // Master numbers are often typed without the dash or spaces (999-12345678 as 99912345678).
+        const compactKeyword = keyword.replace(/[\s-]/g, "");
+        return compactKeyword.length >= 4 && haystack.replace(/[\s-]/g, "").includes(compactKeyword);
     });
     const visibleTotal = visibleGroups.reduce((sum, item) => sum + item.group.jobs.length, 0);
     state.adminQueueGroups = groups;
