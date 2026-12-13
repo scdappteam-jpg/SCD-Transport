@@ -24,5 +24,21 @@ test('dashboard dates use one day/month/year format in ค.ศ.',()=>{
  assert.equal(formatDashDate('2026-11-13'),'13/11/2026');
  assert.equal(formatDashDate('2026-12-10T08:00:00Z',true),'10/12/2026 15:00');
  assert.equal(formatDashDate(''),'');
- assert.match(app,/ต้องถึงสนามบินก่อน <b>\$\{safeHtml\(formatDashDate\(job\.effectiveAirportDueAt, true\)\)\}/);
+ assert.match(app,/<b>\$\{safeHtml\(formatDashDate\(job\.effectiveAirportDueAt, true\)\)\}<\/b>/);
+});
+
+test('flights whose airport time has passed are split from the ones still ahead',()=>{
+ const start=app.indexOf('function splitFlightRisks(');
+ const src=app.slice(start,app.indexOf('\nfunction ',start+10));
+ const split=vm.runInNewContext(`${src};splitFlightRisks`);
+ const now=Date.parse('2026-12-13T05:00:00Z');
+ const r=split([
+  {houseNumber:'A',effectiveAirportDueAt:'2026-12-11T05:00:00Z'},
+  {houseNumber:'B',effectiveAirportDueAt:'2026-12-13T09:00:00Z'},
+  {houseNumber:'C',effectiveAirportDueAt:'2026-12-12T05:00:00Z'},
+  {houseNumber:'D',effectiveAirportDueAt:'2026-12-13T06:00:00Z'},
+ ],now);
+ assert.deepEqual([...r.upcoming.map((j:{houseNumber:string})=>j.houseNumber)],['D','B']);
+ assert.deepEqual([...r.overdue.map((j:{houseNumber:string})=>j.houseNumber)],['C','A']);
+ assert.match(app,/<details class="flight-risk-overdue">/);
 });
