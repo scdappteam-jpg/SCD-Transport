@@ -4570,6 +4570,8 @@ function openGroupWizard({mode: mode = "auto", groupIndex: groupIndex = null, jo
         pageDrivers: {},
         currentPage: 0,
         search: "",
+        pickFilter: "",
+        pickCustomer: "",
         previewZoom: .82,
         ctfMeta: {},
         flightKey: flightKey,
@@ -4586,6 +4588,18 @@ function closeGroupWizard() {
     state.groupWizard.open = false;
     $("#autoGroupModal")?.classList.remove("show");
     $("#autoGroupModal")?.setAttribute("aria-hidden", "true");
+}
+
+// Step 1 filter: a customer picked from the list and/or typed text that matches
+// House, customer, Flight, pickup date or destination.
+function wizardPickVisibleJobs(jobs, text = "", customer = "") {
+    const words = String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return jobs.filter(job => {
+        if (customer && (job.customerName || "") !== customer) return false;
+        if (!words.length) return true;
+        const hay = [ job.houseNumber, job.customerName, job.flightNo, job.pickupDate, job.destination || job.routeType ].join(" ").toLowerCase();
+        return words.every(word => hay.includes(word));
+    });
 }
 
 function renderGroupWizard() {
@@ -4609,10 +4623,33 @@ function renderGroupWizard() {
         const totalPcs = allGroupJobs.reduce((s, j) => s + Number(j.pieceCount || 0), 0);
         const selPcs = allGroupJobs.filter(j => selected.includes(j.houseNumber)).reduce((s, j) => s + Number(j.pieceCount || 0), 0);
         const group = state.groupWizard;
-        $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-panel wizard-overview-panel">\n        <h3>1. สรุปกลุ่มงาน — เลือกงานที่จะออกใบรอบนี้</h3>\n        <div class="wizard-group-summary">\n          <article><span>บริษัท</span><strong>${safeHtml(allGroupJobs[0]?.customerName || "-")}</strong></article>\n          <article><span>วันที่รับ</span><strong>${safeHtml(group.jobs?.[0]?.pickupDate || "-")}</strong></article>\n          <article><span>Flight</span><strong>${safeHtml(group.jobs?.[0]?.flightNo || "-")}</strong></article>\n          <article class="wos-sel"><span>เลือกแล้ว</span><strong>${selected.length} / ${allGroupJobs.length} งาน · ${selPcs} ชิ้น</strong></article>\n        </div>\n        <div class="wizard-overview-actions">\n          <button class="woa-btn" type="button" data-woa-select="all">เลือกทั้งหมด</button>\n          <button class="woa-btn secondary" type="button" data-woa-select="none">ยกเลิกทั้งหมด</button>\n          <small class="woa-hint">งานที่ไม่เลือกจะยังอยู่ใน queue รอรอบถัดไป</small>\n        </div>\n        ${(() => {
+        const pickText = group.pickFilter || "";
+        const pickCustomer = group.pickCustomer || "";
+        const visibleJobs = wizardPickVisibleJobs(allGroupJobs, pickText, pickCustomer);
+        const filtering = Boolean(pickText.trim() || pickCustomer);
+        const customerCounts = countBy(allGroupJobs, j => j.customerName || "-");
+        const selectedJobsHere = allGroupJobs.filter(j => selected.includes(j.houseNumber));
+        const selectedCustomers = [ ...new Set(selectedJobsHere.map(j => j.customerName || "-")) ];
+        // Cards describe the picked jobs; several values read "N Flight" instead of showing only the first.
+        const summaryOf = (key, unit) => {
+            const pool = selectedJobsHere.length ? selectedJobsHere : allGroupJobs.slice(0, 1);
+            const values = [ ...new Set(pool.map(key).filter(Boolean)) ];
+            return values.length > 1 ? `${values.length} ${unit}` : (values[0] || "-");
+        };
+        const customerLabel = selectedCustomers.length > 1 ? `${selectedCustomers.length} บริษัท` : (selectedCustomers[0] || allGroupJobs[0]?.customerName || "-");
+        const pickBar = allGroupJobs.length > 1 ? `
+        <div class="wizard-pick-filter">
+          <label class="wpf-field"><span>ค้นหา</span><input id="wizardPickFilter" type="search" autocomplete="off" value="${safeHtml(pickText)}" placeholder="พิมพ์ชื่อบริษัท เลข House หรือ Flight"></label>
+          <label class="wpf-field"><span>บริษัท</span><select id="wizardPickCustomer">
+            <option value="">ทุกบริษัท (${allGroupJobs.length} งาน)</option>
+            ${customerCounts.map(([name, count]) => `<option value="${safeHtml(name)}" ${name === pickCustomer ? "selected" : ""}>${safeHtml(name)} (${count})</option>`).join("")}
+          </select></label>
+          ${filtering ? `<p class="wpf-result">แสดง ${visibleJobs.length} จาก ${allGroupJobs.length} งาน <button type="button" class="wpf-clear" data-wpf-clear>ล้างตัวกรอง</button></p>` : ""}
+        </div>` : "";
+        $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-panel wizard-overview-panel">\n        <h3>1. สรุปกลุ่มงาน — เลือกงานที่จะออกใบรอบนี้</h3>\n        <div class="wizard-group-summary">\n          <article><span>บริษัท</span><strong>${safeHtml(customerLabel)}</strong></article>\n          <article><span>วันที่รับ</span><strong>${safeHtml(summaryOf(j => j.pickupDate, "วัน"))}</strong></article>\n          <article><span>Flight</span><strong>${safeHtml(summaryOf(j => j.flightNo, "Flight"))}</strong></article>\n          <article class="wos-sel"><span>เลือกแล้ว</span><strong>${selected.length} / ${allGroupJobs.length} งาน · ${selPcs} ชิ้น</strong></article>\n        </div>${pickBar}\n        <div class="wizard-overview-actions">\n          <button class="woa-btn" type="button" data-woa-select="all">${filtering ? `เลือกที่แสดง (${visibleJobs.length})` : "เลือกทั้งหมด"}</button>\n          <button class="woa-btn secondary" type="button" data-woa-select="none">${filtering ? "ยกเลิกที่แสดง" : "ยกเลิกทั้งหมด"}</button>\n          <small class="woa-hint">งานที่ไม่เลือกจะยังอยู่ใน queue รอรอบถัดไป</small>\n        </div>\n        ${(() => {
             const waitCs = allGroupJobs.filter(j => !j.csConfirmed && selected.includes(j.houseNumber));
             return waitCs.length ? `<div class="wizard-cs-warn">${waitCs.length} งานที่เลือกยังไม่ผ่าน CS ยืนยัน — ติดตามใน "คิวงาน Transport" ก่อนจึงเปิดใบงานได้</div>` : "";
-        })()}\n        <div class="wizard-overview-list">\n          <div class="wizard-overview-head">\n            <span></span><span>House</span><span>ลูกค้า / Flight</span><span>ปลายทาง</span><span>ชิ้น</span>\n          </div>\n          ${allGroupJobs.map(job => {
+        })()}\n        <div class="wizard-overview-list">\n          <div class="wizard-overview-head">\n            <span></span><span>House</span><span>ลูกค้า / Flight</span><span>ปลายทาง</span><span>ชิ้น</span>\n          </div>\n          ${visibleJobs.length ? "" : `<p class="wpf-empty">ไม่พบงานที่ตรงกับตัวกรอง</p>`}${visibleJobs.map(job => {
             const isSelected = selected.includes(job.houseNumber);
             return `<label class="wizard-overview-row ${isSelected ? "selected" : ""}">\n              <input type="checkbox" class="wizard-overview-check" value="${safeHtml(job.houseNumber)}" ${isSelected ? "checked" : ""}>\n              <span><strong>${safeHtml(job.houseNumber)}</strong>${job.csConfirmed ? "" : '<em class="cs-wait-badge">รอ CS</em>'}</span>\n              <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.pickupDate || "-")} · ${safeHtml(job.flightNo || "-")}</small></span>\n              <span>${safeHtml(job.destination || job.routeType || "WH3")}</span>\n              <span>${safeHtml(job.pieceCount || "-")}</span>\n            </label>`;
         }).join("")}\n        </div>\n      </section>${group.mode === "auto" ? groupWizardAddPanelHtml() : ""}`;
@@ -12063,15 +12100,20 @@ function bindEvents() {
             renderGroupWizard();
             return;
         }
+        if (event.target.closest("[data-wpf-clear]")) {
+            state.groupWizard.pickFilter = "";
+            state.groupWizard.pickCustomer = "";
+            renderGroupWizard();
+            return;
+        }
         const woaBtn = event.target.closest("[data-woa-select]");
         if (woaBtn) {
             const action = woaBtn.dataset.woaSelect;
-            const allJobs = state.groupWizard.jobs || [];
-            if (action === "all") {
-                state.groupWizard.selectedHouses = allJobs.map(j => j.houseNumber);
-            } else {
-                state.groupWizard.selectedHouses = [];
-            }
+            const g = state.groupWizard;
+            const shown = new Set(wizardPickVisibleJobs(g.jobs || [], g.pickFilter, g.pickCustomer).map(j => j.houseNumber));
+            const kept = (g.selectedHouses || []).filter(h => !shown.has(h));
+            // With a filter on, the buttons only touch the rows on screen; hidden picks stay.
+            g.selectedHouses = action === "all" ? [ ...kept, ...shown ] : kept;
             state.groupWizard.currentPage = 0;
             renderGroupWizard();
             return;
@@ -12092,6 +12134,21 @@ function bindEvents() {
             }
             return;
         }
+    });
+    $("#autoGroupDetails")?.addEventListener("input", event => {
+        const pick = event.target.closest("#wizardPickFilter");
+        if (!pick) return;
+        const caret = pick.selectionStart;
+        state.groupWizard.pickFilter = pick.value;
+        renderGroupWizard();
+        const again = $("#wizardPickFilter");
+        if (again) { again.focus(); try { again.setSelectionRange(caret, caret); } catch (e) {} }
+    });
+    $("#autoGroupDetails")?.addEventListener("change", event => {
+        const sel = event.target.closest("#wizardPickCustomer");
+        if (!sel) return;
+        state.groupWizard.pickCustomer = sel.value;
+        renderGroupWizard();
     });
     $("#autoGroupDetails")?.addEventListener("input", event => {
         const input = event.target.closest("#wizardHouseSearch");
