@@ -113,10 +113,11 @@ function preflight(db, path, payload, actor) {
 }
 
 // A check-in site marked testOnly is for trying the app at a place where staff do not really work:
-// only accounts flagged isTestAccount can check in there, and it never counts as a real site.
+// only test accounts and Admin can check in there, and it never counts as a real site.
 function realSite(location) { return Boolean(location) && location.active !== false && location.testOnly !== true; }
+function canUseTestSites(user) { return user?.isTestAccount === true || user?.role === 'Admin'; }
 function siteUsableBy(location, user) {
-    return Boolean(location) && location.active !== false && (location.testOnly !== true || user?.isTestAccount === true);
+    return Boolean(location) && location.active !== false && (location.testOnly !== true || canUseTestSites(user));
 }
 
 function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, options = {}) {
@@ -131,7 +132,7 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     const geofenceExempt = employee?.role === 'Driver';
     const assigned = db.hr?.employeeProfiles?.[employeeId]?.assignedLocationIds || [];
     const radians = value => value * Math.PI / 180;
-    // A test account may use test-only sites even when it has assigned sites.
+    // Test accounts and Admin may use test-only sites even when they have assigned sites.
     const locations = (db.hr?.checkInLocations || []).filter(location => siteUsableBy(location, employee) &&
         (!assigned.length || assigned.includes(location.id) || location.testOnly === true)).flatMap(location => {
         const lat = Number(location.latitude), lon = Number(location.longitude);

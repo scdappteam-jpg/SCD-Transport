@@ -9206,7 +9206,7 @@ function renderHrCoreSetup() {
           <label>Latitude<input id="hrLocationLatitude" type="number" step="any" placeholder="13.6900"></label>
           <label>Longitude<input id="hrLocationLongitude" type="number" step="any" placeholder="100.7501"></label>
           <label>รัศมี (เมตร)<input id="hrLocationRadius" type="number" min="20" max="5000" value="${safeHtml(state.hrSettings.attendance?.defaultRadiusMeters || 200)}"></label>
-          <label class="hr-check-inline"><input id="hrLocationTestOnly" type="checkbox"> เฉพาะบัญชีทดสอบ (พนักงานจริงเช็กอินที่จุดนี้ไม่ได้)</label>
+          <label class="hr-check-inline"><input id="hrLocationTestOnly" type="checkbox"> เฉพาะบัญชีทดสอบและแอดมิน (พนักงานจริงเช็กอินที่จุดนี้ไม่ได้)</label>
         </div>
         <button type="button" class="primary-button" onclick="saveHrCheckinLocation()">บันทึกจุดเช็กอิน</button>
         <div id="hrLocationList" class="hr-calendar-list">${locationRows}</div>
