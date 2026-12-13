@@ -1024,3 +1024,4 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 /* Staff page has 3 number cards (the made-up uptime card was removed) */
 @media (min-width:1101px){.metric-grid.staff-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:481px) and (max-width:1100px){.metric-grid.staff-metrics>.metric-card:last-child:nth-child(odd){grid-column:1/-1}}
+.metric-card .metric-note{display:block;margin-top:4px;line-height:1.5}
