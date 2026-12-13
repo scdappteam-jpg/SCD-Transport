@@ -4628,22 +4628,6 @@ async function handleApi(req, res, pathname) {
         if (!result.preview) writeDb(currentDb);
         return sendJson(res, 200, { ok: true, ...result });
     }
-    if (req.method === "POST" && (pathname === "/api/admin/people-cleanup" || pathname === "/api/admin/people-cleanup/undo")) {
-        const payload = await parseBody(req);
-        await refreshDbIfSharedStateChanged(true);
-        const currentDb = readDb();
-        let result;
-        try {
-            const actor = sessionUser(currentDb, req);
-            result = pathname.endsWith("/undo")
-                ? peopleViewer.undoCleanup(currentDb, { actor, auditId: String(payload.auditId || ""), now: nowIso() })
-                : peopleViewer.cleanupAndRenumber(currentDb, { actor, keepKeys: payload.keepKeys, fixedKeys: payload.fixedKeys, firstPersonName: payload.firstPersonName, preview: payload.preview !== false, now: nowIso() });
-        } catch (error) {
-            return sendJson(res, error.statusCode || 400, { error: error.message });
-        }
-        if (result.preview !== true) writeDb(currentDb);
-        return sendJson(res, 200, { ok: true, ...result });
-    }
     if (req.method === "POST" && mobileOnly.PATHS.has(pathname)) {
         try { mobileOnly.enforce({ db, req, method: req.method, pathname, actor: sessionUser(db, req), session: requestAuthSession(db, req) }); }
         catch (error) { return sendJson(res, error.statusCode || 428, { error: error.message, code: error.code }); }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {cleanupAndRenumber,undoCleanup,directory,createPerson,updatePerson}=require('../src/server/people-viewer.cjs');
+const {directory,createPerson,updatePerson}=require('../src/server/people-viewer.cjs');
 const deviceAuth=require('../src/server/attendance-device-auth.cjs');
 const admin={id:'u_admin_01',role:'Admin'};
 
@@ -28,65 +28,6 @@ function sampleDb(){
   return {users,hr:{employeeProfiles:profiles,auditLogs:[] as any[]}} as any;
 }
 
-test('preview lists people without photo and changes nothing',()=>{
-  const db=sampleDb();
-  const before=JSON.stringify(db);
-  const r=cleanupAndRenumber(db,{actor:admin,keepKeys:['SCD232'],firstPersonName:'คมสัน'});
-  assert.equal(r.preview,true);
-  assert.deepEqual(r.close.map((x:any)=>x.id).sort(),['SCD001','u_drv_01']);
-  assert.equal(r.createFirst,true);
-  assert.deepEqual(r.mapping.map((x:any)=>[x.name,x.newCode]),[['คมสัน','SCD001'],['คุณยุ้ย','SCD002'],['ก กอรูป','SCD003'],['ข ขาวรูป','SCD004']]);
-  assert.equal(r.testUntouched,1);
-  assert.equal(JSON.stringify(db),before);
-});
-
-test('apply closes, creates first person, renumbers, keeps tests, and logins resolve to the right person',()=>{
-  const db=sampleDb();
-  const r=cleanupAndRenumber(db,{actor:admin,keepKeys:['SCD232'],firstPersonName:'คมสัน',preview:false});
-  const by=(id:string)=>db.users.find((u:any)=>u.id===id)!;
-  assert.equal(by('SCD001').status,'Inactive');
-  assert.equal(by('u_drv_01').status,'Inactive');
-  assert.equal(by(r.createdId).code,'SCD001');
-  assert.equal(by('u_viewer_yui').code,'SCD002');
-  assert.equal(by('SCD005').code,'SCD004');
-  assert.equal(by('sit-role-driver').code,'SIT005');
-  assert.equal(by('u_admin_01').code,'ADMIN');
-  // ID "SCD005" belongs to someone now coded SCD004; typing SCD005 must not reach anyone else, and SCD004 is the code owner.
-  assert.equal(deviceAuth.findUser ? deviceAuth.findUser(db,'SCD004').id : 'SCD005','SCD005');
-  assert.ok(!by('u_emp_02').loginAliases.includes('SCD003'));
-  assert.ok(by('u_emp_02').loginAliases.includes('SCD150'));
-  const names=directory(db).map((p:any)=>p.employeeCode).sort();
-  assert.deepEqual(names,['SCD001','SCD002','SCD003','SCD004','SIT005']);
-  // next new person continues after the active numbers, not after closed or old codes
-  const next=createPerson(db,{actor:{id:'v',role:'People_Viewer'},changes:{firstName:'ใหม่',position:'x',department:'Transport'},preview:true});
-  assert.equal(next.id,'SCD006');
-  // undo restores
-  undoCleanup(db,{actor:admin,auditId:r.auditId});
-  assert.equal(by('SCD001').status,'Active');
-  assert.equal(by('SCD005').code,'SCD005');
-  assert.equal(by(r.createdId).status,'Inactive');
-  assert.throws(()=>undoCleanup(db,{actor:admin,auditId:r.auditId}),/ย้อนไปแล้ว/);
-});
-
-test('fixed people keep their code untouched and SIT-named records count as tests',()=>{
-  const db=sampleDb();
-  db.users.push({id:'SCD231',code:'SCD231',name:'SIT PHOTO-STORAGE-20261121',role:'Employee',status:'Active'});
-  db.hr.employeeProfiles.SCD231={profilePhotoUrl:'/p/sit.jpg'};
-  const r=cleanupAndRenumber(db,{actor:admin,fixedKeys:['SCD232'],firstPersonName:'คมสัน',preview:false});
-  const by=(id:string)=>db.users.find((u:any)=>u.id===id)!;
-  assert.equal(by('u_viewer_yui').code,'SCD232');
-  assert.equal(by('u_viewer_yui').status,'Active');
-  assert.equal(by('SCD231').code,'SCD231');
-  assert.deepEqual(r.mapping.map((x:any)=>x.newCode),['SCD001','SCD002','SCD003']);
-  assert.deepEqual(r.fixed.map((x:any)=>x.code),['SCD232']);
-  assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:admin,fixedKeys:['NOPE']}),/NOPE/);
-});
-
-test('only Admin, and unknown keep ids are rejected',()=>{
-  assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:{id:'x',role:'Executive'}}),/Admin/);
-  assert.throws(()=>cleanupAndRenumber(sampleDb(),{actor:admin,keepKeys:['NOPE']}),/NOPE/);
-});
-
 test('register editors can close and reopen staff; a reopened person whose code was reused gets a free one',()=>{
   const db:any={users:[
     {id:'SCD010',code:'SCD010',name:'เปิด อยู่',role:'WH_Staff',status:'Active'},
@@ -111,4 +52,20 @@ test('register editors can close and reopen staff; a reopened person whose code 
   // saving without the status field keeps the current status
   updatePerson(db,{actor:viewer,employeeId:'SCD010',changes:base});
   assert.equal(db.users[0].status,'Inactive');
+});
+
+test('the register cleanup tool is removed: no API route and no server function',()=>{
+  const fs=require('node:fs');
+  const api=fs.readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8');
+  const pv=require('../src/server/people-viewer.cjs');
+  assert.doesNotMatch(api,/\/api\/admin\/people-cleanup/);
+  assert.equal(pv.cleanupAndRenumber,undefined);
+  assert.equal(pv.undoCleanup,undefined);
+});
+
+test('the staff page has no made-up uptime figure',()=>{
+  const fs=require('node:fs');
+  const html=fs.readFileSync(new URL('../public/legacy/index.html',import.meta.url),'utf8');
+  assert.doesNotMatch(html,/System Uptime|99\.9%/);
+  assert.match(html,/<div class="metric-grid staff-metrics">/);
 });
