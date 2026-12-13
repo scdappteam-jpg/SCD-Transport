@@ -958,3 +958,33 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
   /* Inline fixed-column grids (e.g. 4 x 130px summary boxes) cannot fit a phone: two per row */
   .page [style*="grid-template-columns:repeat(3,minmax("],.page [style*="grid-template-columns:repeat(4,minmax("],.page [style*="grid-template-columns:repeat(5,minmax("],.page [style*="grid-template-columns:repeat(6,minmax("]{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 }
+
+/* HR page: tabs, the report scrolls inside its own box, shift settings one line per shift */
+.hr-tabs{margin:0 0 16px}
+/* mobile-layout.css forces display:grid !important on HR sections; a hidden tab must still win */
+#view-hr>.staff-pane-off{display:none!important}
+.hr-rep-tblwrap{max-height:min(70vh,640px);overflow:auto;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#fff}
+.hr-rep-tblwrap thead th{position:sticky;top:0;z-index:1;background:#fff;padding-top:10px;box-shadow:0 1px 0 var(--line,#e2e8f0)}
+#hrCoreSetup{grid-template-columns:minmax(0,1fr)!important}
+@media (min-width:721px){.hr-shift-row{grid-template-columns:minmax(100px,.9fr) minmax(140px,1.4fr) minmax(110px,1fr) minmax(110px,1fr) auto auto}}
+/* Contacts: phones read each contact as a card */
+@media (max-width:760px){
+  .contacts-table thead{display:none}
+  .contacts-table,.contacts-table tbody{display:block;width:100%!important;min-width:0!important}
+  #contactsTableWrap{border:0!important;background:transparent!important;overflow:visible}
+  .contacts-table tbody tr{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-bottom:8px;padding:10px 12px;border:1px solid var(--line,#e2e8f0);border-radius:12px;background:#fff;line-height:1.6}
+  .contacts-table tbody td{display:block;padding:0!important;border:0!important;background:transparent!important;font-size:14px;min-width:0;overflow-wrap:anywhere}
+  .contacts-table tbody td:nth-child(2){order:-1;flex-basis:100%;font-size:15px}
+  .contacts-table tbody td:nth-child(3),.contacts-table tbody td:nth-child(6){flex-basis:100%;color:#475569}
+  .contacts-table .contact-link{display:inline-flex;align-items:center;min-height:44px}
+}
+@media (min-width:721px){
+  /* Labels are shown once in the header row; each row keeps them for screen readers */
+  .hr-shift-head{display:grid;grid-template-columns:minmax(100px,.9fr) minmax(140px,1.4fr) minmax(110px,1fr) minmax(110px,1fr) 92px 56px;gap:10px;padding:0 12px;color:#475569;font-size:12px;font-weight:800}
+  #hrShiftRows{display:grid;gap:6px}
+  .hr-shift-row{grid-template-columns:minmax(100px,.9fr) minmax(140px,1.4fr) minmax(110px,1fr) minmax(110px,1fr) 92px 56px;padding:6px 12px;align-items:center}
+  .hr-shift-editor .hr-shift-row>label{margin:0!important}
+  .hr-shift-editor .hr-shift-row>label:not(.hr-shift-active){font-size:0!important;gap:0!important;line-height:0}
+  .hr-shift-editor .hr-shift-row>label:not(.hr-shift-active) input{font-size:14px!important;line-height:1.4;min-height:40px}
+}
+@media (max-width:720px){.hr-shift-head{display:none}}
