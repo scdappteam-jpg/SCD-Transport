@@ -873,3 +873,16 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .flight-risk-overdue>summary{cursor:pointer;font-weight:600;color:#334155;line-height:1.6;padding:6px 0}
 .flight-risk-overdue>.flight-risk-list{margin-top:8px}
 @media (max-width:760px){.flight-risk-row{grid-template-columns:1fr auto}}
+/* Grouping wizard: keep Back/Next on screen however long the job list is */
+.auto-group-modal{display:flex!important;flex-direction:column;overflow:hidden!important}
+.auto-group-modal>.modal-head,.auto-group-modal>.wizard-steps,.auto-group-modal>.modal-actions{flex:none}
+.auto-group-modal>.group-wizard-body{flex:1 1 auto;min-height:0;max-height:none!important;overflow:auto}
+.auto-group-modal>.modal-actions{position:sticky;bottom:0;z-index:2;background:var(--surface);border-top:1px solid var(--line);padding:12px 20px;margin:0;border-radius:0 0 16px 16px}
+.wizard-pick-filter{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:12px;align-items:end;margin:12px 0 4px}
+.wpf-field{display:grid;gap:4px;font-size:13px;color:#475569}
+.wpf-field input,.wpf-field select{width:100%;min-height:44px;padding:8px 12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:15px;background:#fff;color:#0f172a}
+.wpf-field input:focus,.wpf-field select:focus{outline:2px solid #1d4ed8;outline-offset:1px}
+.wpf-result,.wpf-empty{grid-column:1/-1;margin:0;color:#334155;font-size:14px;line-height:1.6}
+.wpf-empty{padding:16px;text-align:center}
+.wpf-clear{margin-left:8px;border:0;background:none;color:#1d4ed8;font:inherit;text-decoration:underline;cursor:pointer;padding:4px}
+@media (max-width:760px){.wizard-pick-filter{grid-template-columns:1fr}}
