@@ -8258,7 +8258,7 @@ function renderStaff() {
     const activeIds = new Set(users.map(user => user.id));
     const stats = (state.dashboard?.staffStats || []).filter(item => activeIds.has(item.userId || item.id));
     $("#staffTotal").textContent = users.length;
-    $("#staffAvgKpi").textContent = `${stats.length ? Math.round(stats.reduce((sum, item) => sum + item.kpi, 0) / stats.length) : 0}%`;
+    renderStaffCheckedIn(users);
     $("#staffLineConnected").textContent = new Set(users.map(user => user.department).filter(Boolean)).size;
     renderTeamDepartments(users);
     renderStaffDeptOptions(users);
@@ -8467,6 +8467,58 @@ function renderContacts() {
     initializeIcons();
 }
 
+// The old "average performance" card averaged a job KPI that only 4 of ~190 people had (3 were test
+// accounts), so it showed 1%. Today's check-ins are real data for every person.
+async function loadStaffCheckins(force = false) {
+    const cached = state.staffCheckins;
+    if (!force && cached && Date.now() - cached.at < 60e3) return cached;
+    if (state.staffCheckinsLoading) return cached;
+    state.staffCheckinsLoading = true;
+    try {
+        const data = await api("/api/attendance/today", null, "GET");
+        state.staffCheckins = staffCheckinSummary(data.records || []);
+    } catch (error) {
+        state.staffCheckins = cached || null;
+        state.staffCheckinsError = error.message || "โหลดการลงเวลาไม่สำเร็จ";
+    } finally { state.staffCheckinsLoading = false; }
+    return state.staffCheckins;
+}
+
+function staffCheckinSummary(records, at = Date.now()) {
+    const ids = new Set(), onDuty = new Set();
+    records.forEach(record => {
+        if (!record.userId) return;
+        ids.add(record.userId);
+        if (!record.checkOutTime) onDuty.add(record.userId);
+    });
+    return { at, ids, onDuty };
+}
+
+function renderStaffCheckedIn(users) {
+    const box = $("#staffCheckedIn"), note = $("#staffCheckedInNote");
+    if (!box) return;
+    const paint = () => {
+        const summary = state.staffCheckins;
+        if (!summary) {
+            box.textContent = "-";
+            if (note) note.textContent = state.staffCheckinsError || "";
+            return;
+        }
+        const inList = users.filter(user => summary.ids.has(user.id));
+        const working = inList.filter(user => summary.onDuty.has(user.id)).length;
+        box.textContent = `${inList.length} / ${users.length}`;
+        if (note) note.textContent = `ยังอยู่ในงาน ${working} · ออกงานแล้ว ${inList.length - working}`;
+    };
+    paint();
+    const before = state.staffCheckins?.at;
+    loadStaffCheckins().then(() => {
+        if (state.staffCheckins?.at === before) return;
+        paint();
+        renderTeamDepartments(users);
+        initializeIcons();
+    });
+}
+
 function renderTeamDepartments(users = state.personnelDirectory || []) {
     const grid = $("#teamDepartmentGrid");
     if (!grid) return;
@@ -8483,9 +8535,9 @@ function renderTeamDepartments(users = state.personnelDirectory || []) {
         const jobs = stats.reduce((sum, stat) => sum + stat.totalJobs, 0);
         const completed = stats.reduce((sum, stat) => sum + stat.completedJobs, 0);
         const pending = Math.max(0, jobs - completed);
-        const kpi = stats.length ? Math.round(stats.reduce((sum, stat) => sum + stat.kpi, 0) / stats.length) : 0;
+        const checkedIn = state.staffCheckins ? members.filter(member => state.staffCheckins.ids.has(member.id)).length : null;
         const riskClass = pending > Math.max(3, members.length * 3) ? "capacity-risk" : "";
-        return `\n      <button class="team-department-card ${state.staffRoleFilter === department.role ? "active" : ""} ${riskClass}" type="button" data-team-role="${department.role}">\n        <span class="team-department-icon"><i data-lucide="${department.icon}" aria-hidden="true"></i></span>\n        <span class="team-department-name"><strong>${localizeText(department.label)}</strong><small>${members.length} คน / ppl</small></span>\n        <span class="team-stat"><small>งานค้าง / Pending</small><strong>${pending}</strong></span>\n        <span class="team-stat"><small>เสร็จ / Done</small><strong>${completed}</strong></span>\n        <span class="team-stat"><small>KPI</small><strong>${kpi}%</strong></span>\n      </button>`;
+        return `\n      <button class="team-department-card ${state.staffRoleFilter === department.role ? "active" : ""} ${riskClass}" type="button" data-team-role="${department.role}">\n        <span class="team-department-icon"><i data-lucide="${department.icon}" aria-hidden="true"></i></span>\n        <span class="team-department-name"><strong>${localizeText(department.label)}</strong><small>${members.length} คน / ppl</small></span>\n        <span class="team-stat"><small>งานค้าง / Pending</small><strong>${pending}</strong></span>\n        <span class="team-stat"><small>เสร็จ / Done</small><strong>${completed}</strong></span>\n        <span class="team-stat"><small>ลงเวลาวันนี้</small><strong>${checkedIn === null ? "-" : checkedIn}</strong></span>\n      </button>`;
     }).join("");
 }
 
