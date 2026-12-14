@@ -163,4 +163,4 @@ function cleanup(db, { closeBefore, removeIds = [], reason = '' } = {}, { actor,
     return result;
 }
 
-module.exports = { OPEN_SHIFT_MAX_MS, bangkokDate, isOpen, isCurrent, openShift, todayRecords, shifts, activeShifts, shiftsFor, cleanShifts, schedule, shiftForCheckIn, cleanup };
+module.exports = { OPEN_SHIFT_MAX_MS, bangkokDate, isOpen, isOpenWithinWindow, isCurrent, openShift, todayRecords, shifts, activeShifts, shiftsFor, cleanShifts, schedule, shiftForCheckIn, cleanup };

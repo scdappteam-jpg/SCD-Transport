@@ -60,6 +60,8 @@ const importFileHistory = require("./import-file-history.cjs");
 const consolPlan = require("./consol-plan.cjs");
 const dockLayout = require("./dock-layout.cjs");
 const whGeofence = require("./wh-geofence.cjs");
+const workAreaGeofence = require("./work-area-geofence.cjs");
+const attendanceOvertime = require("./attendance-overtime.cjs");
 const lithiumControl = require("./lithium-control.cjs");
 const pieceScan = require("./piece-scan.cjs");
 const truckLink = require("./truck-link.cjs");
@@ -1761,6 +1763,9 @@ function jobBelongsToBusinessDate(job, date) {
     return currentFeedPolicy.jobBelongsToDate(job, date);
 }
 
+// Live location of an open shift is shared for at most 15 hours after check-in.
+const LOCATION_TRACKING_MAX_MS = 15 * 60 * 60 * 1000;
+
 function createHrNotification(db, { recipientUserId, title, body, request, kind, actor }) {
     if (!recipientUserId) return;
     db.notifications ||= [];
@@ -1778,6 +1783,16 @@ function createHrNotification(db, { recipientUserId, title, body, request, kind,
         createdAt: nowIso(),
         read: false
     });
+}
+
+// Work-area geofence alert: Admin/Executive and the person's step-1 leads are
+// told once per shift and kind; the person gets a gentle reminder.
+function notifyWorkArea(db, user, alert) {
+    if (!alert || !user) return;
+    if ((db.notifications || []).some(item => item.requestId === alert.key)) return;
+    for (const recipientUserId of workAreaGeofence.recipients(db, user, hrSecurity.approvalRecipients(db, user.id))) createHrNotification(db, { recipientUserId, title: alert.title, body: alert.body, request: { id: alert.key }, kind: "work-area" });
+    const own = workAreaGeofence.employeeMessage(alert.kind, workAreaGeofence.settings(db));
+    createHrNotification(db, { recipientUserId: user.id, title: own.title, body: own.body, request: { id: alert.key }, kind: "work-area" });
 }
 
 // A phone that is the attendance device of more than one employee: sign-in is
@@ -4479,7 +4494,7 @@ async function handleApi(req, res, pathname) {
     const peopleViewerPaths = new Set([
         "/api/people-directory", "/api/people-directory/export", "/api/people-directory/create", "/api/people-directory/update", "/api/people-directory/review", "/api/auth/change-password",
         "/api/mobile/bootstrap", "/api/attendance/today", "/api/attendance/location-status", "/api/attendance/all",
-        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout",
+        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout", "/api/attendance/overtime-suggestion",
         "/api/hr/my-profile", "/api/hr/my-profile/fill", "/api/hr/my-profile/report"
     ]);
     if (restrictedViewer?.role === peopleViewer.VIEWER_ROLE && !peopleViewerPaths.has(pathname)) {
@@ -4490,7 +4505,7 @@ async function handleApi(req, res, pathname) {
     }
     const peopleViewerAttendancePaths = new Set([
         "/api/mobile/bootstrap", "/api/attendance/today", "/api/attendance/location-status", "/api/attendance/all",
-        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout"
+        "/api/attendance/checkin", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/checkout", "/api/attendance/overtime-suggestion"
     ]);
     if (restrictedViewer?.role === peopleViewer.VIEWER_ROLE && restrictedViewer.mustChangePassword === true && pathname !== "/api/auth/change-password" && !peopleViewerAttendancePaths.has(pathname)) {
         return sendJson(res, 428, { error: "กรุณาเปลี่ยนรหัสผ่านก่อนใช้งาน", code: "PASSWORD_CHANGE_REQUIRED" });
@@ -10066,6 +10081,7 @@ async function handleApi(req, res, pathname) {
             auditLogs: hrSecurity.manages(viewer) ? (db.hr.auditLogs || []).slice(-50).reverse() : [],
             employeeProfiles: visibleProfiles,
             checkInLocations: db.hr.checkInLocations,
+            workArea: hrSecurity.manages(viewer) ? workAreaGeofence.settings(db) : null,
             attendanceCorrections: (db.hr.attendanceCorrections || []).filter(request => visibleEmployee(request.employeeId)),
             payrollProfiles: viewer && [ "Admin", "Executive" ].includes(viewer.role) ? db.hr.payrollProfiles : {},
             payrollRuns: viewer && [ "Admin", "Executive" ].includes(viewer.role) ? db.hr.payrollRuns.slice(0, 24) : [],
@@ -10304,6 +10320,19 @@ async function handleApi(req, res, pathname) {
         hrWorkflows.audit(db, sessionUser(db, req), pathname, typeof payload === 'undefined' ? {} : payload, nowIso());
         writeDb(db);
         return sendJson(res, 200, { ok: true, settings: db.hr.settings });
+    }
+    if (req.method === "POST" && pathname === "/api/hr/work-area") {
+        const payload = await parseBody(req);
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        if (!actor || ![ "Admin", "Executive" ].includes(actor.role)) return sendJson(res, 403, { error: "เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น" });
+        let workArea;
+        try { workArea = workAreaGeofence.readSettings(db, payload); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        db.hr.settings.attendance = { ...(db.hr.settings.attendance || {}), workArea: { ...workArea, updatedAt: nowIso(), updatedBy: actor.id } };
+        hrWorkflows.audit(db, actor, pathname, { action: `work-area:${workArea.enabled ? "on" : "off"}:${workArea.polygon.length}` }, nowIso());
+        writeDb(db);
+        return sendJson(res, 200, { ok: true, settings: db.hr.settings, workArea: workAreaGeofence.settings(db) });
     }
     if (req.method === "POST" && pathname === "/api/hr/attendance-shifts") {
         const payload = await parseBody(req);
@@ -10632,6 +10661,7 @@ async function handleApi(req, res, pathname) {
                 userPosition: profile.position || u?.role || r.role || "",
                 photoUrl: profile.profilePhotoUrl || profile.photoUrl || u?.profilePhotoUrl || "",
                 locationTrail: undefined,
+                workArea: workAreaGeofence.mapStatus(db, u, r),
                 liveLocation: latest ? {
                     at: latest.at,
                     latitude: latest.latitude,
@@ -10646,6 +10676,7 @@ async function handleApi(req, res, pathname) {
             records: enriched,
             date: today,
             myLast: viewer ? personHistory.lastAttendance(db, viewer.id) : null,
+            workArea: workAreaGeofence.publicSettings(db),
             shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, team, start, end, overnight }) => ({ id, name, team: team || '', start, end, overnight }))
         });
     }
@@ -10819,14 +10850,14 @@ async function handleApi(req, res, pathname) {
         if (!record) return sendJson(res, 409, { error: "ต้องเช็กอินก่อนเริ่มแชร์ตำแหน่ง", code: "ATTENDANCE_NOT_ACTIVE" });
         const receivedAt = nowIso();
         const shiftAgeMs = Date.parse(receivedAt) - Date.parse(record.checkInTime || receivedAt);
-        if (!Number.isFinite(shiftAgeMs) || shiftAgeMs < 0 || shiftAgeMs >= 12 * 60 * 60 * 1000) {
-            if (!record.locationTrackingStoppedAt || record.locationTrackingStopReason !== "max_12_hours") {
+        if (!Number.isFinite(shiftAgeMs) || shiftAgeMs < 0 || shiftAgeMs >= LOCATION_TRACKING_MAX_MS) {
+            if (!record.locationTrackingStoppedAt || record.locationTrackingStopReason !== "max_15_hours") {
                 record.locationTrackingStoppedAt = receivedAt;
-                record.locationTrackingStopReason = "max_12_hours";
-                hrWorkflows.audit(db, actor, "/api/attendance/location-tracking", { employeeId: userId, action: "stopped_max_12_hours" }, receivedAt);
+                record.locationTrackingStopReason = "max_15_hours";
+                hrWorkflows.audit(db, actor, "/api/attendance/location-tracking", { employeeId: userId, action: "stopped_max_15_hours" }, receivedAt);
                 writeDb(db);
             }
-            return sendJson(res, 409, { error: "หยุดแชร์ตำแหน่งอัตโนมัติเมื่อครบ 12 ชั่วโมง", code: "TRACKING_WINDOW_EXPIRED", stopTracking: true });
+            return sendJson(res, 409, { error: "หยุดแชร์ตำแหน่งอัตโนมัติเมื่อครบ 15 ชั่วโมง", code: "TRACKING_WINDOW_EXPIRED", stopTracking: true });
         }
         const cutoff = Date.parse(receivedAt) - 30 * 864e5;
         record.locationTrail = (record.locationTrail || []).filter(point => Number.isFinite(Date.parse(point.at)) && Date.parse(point.at) >= cutoff);
@@ -10862,6 +10893,8 @@ async function handleApi(req, res, pathname) {
             record.locationTrackingStoppedAt = null;
             record.locationTrackingStopReason = "";
             if (restarting) hrWorkflows.audit(db, actor, "/api/attendance/location-tracking", { employeeId: userId, action: "restarted" }, receivedAt);
+            const pingUser = (db.users || []).find(user => user.id === userId);
+            notifyWorkArea(db, pingUser, workAreaGeofence.onPing(db, pingUser, record, point, receivedAt));
             writeDb(db);
         }
         return sendJson(res, 200, {
@@ -10869,13 +10902,21 @@ async function handleApi(req, res, pathname) {
             accepted,
             movedMeters: Math.round(movedMeters === Infinity ? 0 : movedMeters),
             latestLocation: record.latestLocation || previous,
-            trackingUntil: new Date(Date.parse(record.checkInTime) + 12 * 60 * 60 * 1000).toISOString()
+            trackingUntil: new Date(Date.parse(record.checkInTime) + LOCATION_TRACKING_MAX_MS).toISOString()
         });
+    }
+    // Before check-out: is the person past their shift end with no OT request covering it?
+    if (req.method === "GET" && pathname === "/api/attendance/overtime-suggestion") {
+        const db = readDb();
+        const actor = sessionUser(db, req);
+        if (!actor) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบ" });
+        const record = attendanceShift.openShift(db.attendance || [], actor.id, { nowMs: Date.parse(nowIso()) });
+        return sendJson(res, 200, { suggestion: attendanceOvertime.suggestion(db, record, Date.parse(nowIso())) });
     }
     if (req.method === "POST" && pathname === "/api/attendance/location-stop") {
         const payload = await parseBody(req);
         const { userId } = payload;
-        const reason = ["logout", "manual", "max_12_hours"].includes(payload.reason) ? payload.reason : "manual";
+        const reason = ["logout", "manual", "max_15_hours"].includes(payload.reason) ? payload.reason : payload.reason === "max_12_hours" ? "max_15_hours" : "manual";
         const db = readDb();
         const actor = sessionUser(db, req);
         const record = (db.attendance || []).filter(item => item.userId === userId && attendanceShift.isOpen(item) && item.isSimulation !== true)
@@ -10960,6 +11001,8 @@ async function handleApi(req, res, pathname) {
         record.locationTrackingStoppedAt = record.checkOutTime;
         record.locationTrackingStopReason = "checkout";
         record.status = "checkout";
+        const checkoutUser = (db.users || []).find(user => user.id === userId);
+        notifyWorkArea(db, checkoutUser, workAreaGeofence.onCheckout(db, checkoutUser, record, checkOutPoint, record.checkOutTime));
         hrWorkflows.audit(db, sessionUser(db, req), "/api/attendance/location-tracking", { employeeId: userId, action: "stopped_checkout" }, record.checkOutTime);
         writeDb(db);
         return sendJson(res, 200, {
@@ -11400,6 +11443,12 @@ function absenceTick(db) {
     const created = runAbsenceScan(db);
     if (created.length || hrAbsence.settings(db).checkedThrough !== before) writeDb(db);
 }
+// Open shifts long past their end whose last point is outside the work area (or silent).
+function workAreaTick(db, nowMs = Date.now()) {
+    const alerts = workAreaGeofence.tick(db, nowMs);
+    for (const alert of alerts) notifyWorkArea(db, alert.user, alert);
+    if (alerts.length) writeDb(db);
+}
 let importRoundRunning = false;
 async function importRoundTick() {
     if (importRoundRunning) return;
@@ -11408,6 +11457,8 @@ async function importRoundTick() {
     catch (error) { console.warn("import round timer skipped", error.message); }
     try { absenceTick(readDb()); }
     catch (error) { console.warn("absence check skipped", error.message); }
+    try { workAreaTick(readDb()); }
+    catch (error) { console.warn("work-area check skipped", error.message); }
     finally { importRoundRunning = false; }
 }
 if (process.env.SCD_IMPORT_TIMER !== "off" && process.env.NODE_ENV !== "test" && !process.env.NODE_TEST_CONTEXT && !globalThis.__scdImportRoundTimer) {

@@ -407,3 +407,11 @@ body:not(.mobile-locked) h3 > [data-mi-edit] { float: none !important; }
 .att-last-line b{color:#0f172a}
 .fo-ci-last{display:block;margin:-6px 0 12px;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.85)}
 .fo-primary-btn.big.fo-btn-checkout{background:#fff7ed;color:#9a3412;border:2px solid #ea580c}
+
+/* Over-shift OT prompt at check-out */
+.att-ot-sheet .confirm-sheet-panel p{margin:6px 0 10px}
+.att-ot-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.att-ot-chip{min-height:44px;padding:8px 12px;border:1px solid #cbd8e8;border-radius:999px;background:#fff;color:#152033;font:inherit;font-size:14px;text-align:left}
+.att-ot-chip.on{border-color:#0b4ea2;background:#eaf2ff;color:#073a7a;font-weight:600}
+.att-ot-sheet textarea{width:100%;margin-bottom:10px}
+.att-ot-sheet [data-ot-send]:disabled{opacity:.5}

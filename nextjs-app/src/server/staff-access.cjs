@@ -32,7 +32,7 @@ const ALLOWED_PATHS = new Set([
     '/api/hr/absences',
     '/api/hr/absence-action',
     '/api/attendance/today', '/api/attendance/all', '/api/attendance/location-status',
-    '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop',
+    '/api/attendance/checkin', '/api/attendance/checkout', '/api/attendance/location-ping', '/api/attendance/location-stop', '/api/attendance/overtime-suggestion',
     '/api/attendance/device-events',
     '/api/notifications/poll', '/api/notifications/mark-read',
     // Zone names only, for the optional zone picker at check-in.

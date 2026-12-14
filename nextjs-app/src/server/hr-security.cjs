@@ -78,7 +78,7 @@ function approvalRecipients(db, employeeId) {
 function preflight(db, path, payload, actor) {
     if (!actor) fail('กรุณาเข้าสู่ระบบใหม่', 401);
     if (['/api/hr/profile', '/api/hr/checkin-location', '/api/hr/attendance-settings', '/api/hr/attendance-shifts', '/api/hr/attendance-cleanup',
-        '/api/hr/payroll-profile', '/api/hr/payroll-run', '/api/hr/close-month', '/api/hr/policy', '/api/hr/first-approver', '/api/hr/absence-settings'].includes(path) && !manages(actor)) {
+        '/api/hr/payroll-profile', '/api/hr/payroll-run', '/api/hr/close-month', '/api/hr/policy', '/api/hr/first-approver', '/api/hr/absence-settings', '/api/hr/work-area'].includes(path) && !manages(actor)) {
         fail('เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น');
     }
     if (['/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction'].includes(path)) {
