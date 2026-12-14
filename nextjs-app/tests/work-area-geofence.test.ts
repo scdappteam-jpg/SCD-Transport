@@ -48,8 +48,10 @@ test('the GPS margin and the point accuracy are allowed before someone counts as
     assert.equal(geo.check(db, { ...edge, accuracyMeters: 200 }).outside, false);
 });
 
-test('off by default, and never for drivers or simulation records', () => {
-    assert.equal(geo.applies({ hr: {} }, { role: 'WH_Staff' }, shift('wh')), false);
+test('on by default unless an Admin turned it off, and never for drivers or simulation records', () => {
+    assert.equal(geo.applies({ hr: {} }, { role: 'WH_Staff' }, shift('wh')), true);
+    assert.equal(geo.settings({ hr: {} }).enabled, true);
+    assert.equal(geo.applies(fixture(false), { role: 'WH_Staff' }, shift('wh')), false);
     const db = fixture();
     assert.equal(geo.applies(db, db.users[0], shift('wh')), true);
     assert.equal(geo.applies(db, db.users[1], shift('drv')), false);

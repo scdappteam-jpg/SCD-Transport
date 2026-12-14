@@ -1,4 +1,4 @@
-// Work-area geofence (Suvarnabhumi Airport). Optional and OFF by default.
+// Work-area geofence (Suvarnabhumi Airport). ON by default; an Admin can turn it off.
 // Staff who are not drivers must work inside the area. While a shift is open
 // (check-in to check-out) their own attendance GPS points are compared with the
 // area, and HR is told in-app when someone stays outside, checks out outside,
@@ -19,7 +19,7 @@ const DEFAULT_POLYGON = [
     [13.716, 100.78193], [13.71499, 100.76664], [13.71621, 100.76428], [13.71625, 100.7464], [13.71532, 100.74438],
     [13.70453, 100.73806], [13.68208, 100.73081], [13.67419, 100.72633], [13.66417, 100.72521]
 ];
-const DEFAULTS = { enabled: false, name: "สนามบินสุวรรณภูมิ", marginMeters: 150, outsideMinutes: 15, afterShiftMinutes: 60 };
+const DEFAULTS = { enabled: true, name: "สนามบินสุวรรณภูมิ", marginMeters: 150, outsideMinutes: 15, afterShiftMinutes: 60 };
 const MAX_ACCURACY_ALLOWANCE = 300;
 
 function fail(message, statusCode = 422) { throw Object.assign(new Error(message), { statusCode }); }
@@ -36,7 +36,7 @@ function settings(db) {
     const raw = db?.hr?.settings?.attendance?.workArea || {};
     const num = (value, min, max, fallback) => { const n = Number(value); return Number.isFinite(n) && n >= min && n <= max ? n : fallback; };
     return {
-        enabled: raw.enabled === true,
+        enabled: raw.enabled !== false,
         name: String(raw.name || DEFAULTS.name).slice(0, 120),
         polygon: cleanPolygon(raw.polygon) || DEFAULT_POLYGON.map(pt => pt.slice()),
         marginMeters: num(raw.marginMeters, 0, 2000, DEFAULTS.marginMeters),

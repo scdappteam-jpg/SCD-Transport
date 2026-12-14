@@ -9445,7 +9445,7 @@ async function saveHrShifts() {
 }
 
 // Work-area geofence (Suvarnabhumi): staff who are not drivers must stay inside
-// between check-in and check-out; HR is told in-app. Off until an Admin turns it on.
+// between check-in and check-out; HR is told in-app. On by default; an Admin can turn it off.
 function hrWorkAreaCard() {
     const w = state.hrWorkArea || state.hrSettings.attendance?.workArea || {};
     const num = (value, fallback) => Number.isFinite(Number(value)) && value !== "" && value != null ? Number(value) : fallback;
@@ -9454,7 +9454,7 @@ function hrWorkAreaCard() {
       <section class="card hr-request-card" id="hrWorkAreaCard">
         <div class="card-head"><div><h2>พื้นที่ทำงาน / Work Area (Geofence)</h2><p>พนักงานที่ไม่ใช่คนขับต้องอยู่ในพื้นที่นี้ระหว่างเช็คอิน–เช็คเอาต์ ถ้าออกนอกพื้นที่ ระบบแจ้ง Admin/ผู้บริหาร และหัวหน้าขั้นที่ 1 ในแอป · ไม่ตรวจนอกเวลางานและไม่ตรวจคนขับ (PDPA)</p></div></div>
         <div class="hr-form-grid">
-          <label><span>สถานะ</span><select id="hrWorkAreaEnabled"><option value="false" ${w.enabled === true ? "" : "selected"}>ปิด</option><option value="true" ${w.enabled === true ? "selected" : ""}>เปิดใช้</option></select></label>
+          <label><span>สถานะ</span><select id="hrWorkAreaEnabled"><option value="false" ${w.enabled === false ? "selected" : ""}>ปิด</option><option value="true" ${w.enabled === false ? "" : "selected"}>เปิดใช้</option></select></label>
           <label>ชื่อพื้นที่<input id="hrWorkAreaName" value="${safeHtml(w.name || "สนามบินสุวรรณภูมิ")}"></label>
           <label>ระยะเผื่อ GPS (เมตร)<input id="hrWorkAreaMargin" type="number" min="0" max="2000" value="${safeHtml(num(w.marginMeters, 150))}"></label>
           <label>อยู่นอกพื้นที่นานกี่นาทีจึงแจ้ง<input id="hrWorkAreaOutside" type="number" min="5" max="240" value="${safeHtml(num(w.outsideMinutes, 15))}"></label>
