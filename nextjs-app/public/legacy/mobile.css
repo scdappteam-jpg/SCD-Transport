@@ -1431,3 +1431,4 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .field-login-note svg{width:18px;height:18px;flex:none;margin-top:1px}
 .field-label{display:flex!important;align-items:center;gap:6px}
 .field-label svg{width:16px;height:16px;color:#0b4ea2}
+.fo-doc-hint{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;line-height:1.6}

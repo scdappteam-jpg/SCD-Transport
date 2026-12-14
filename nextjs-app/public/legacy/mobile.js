@@ -4254,7 +4254,7 @@ async function foUploadDocs() {
     }
     if (btn) {
         btn.disabled = false;
-        btn.textContent = "อัปโหลดเอกสาร";
+        btn.textContent = "ส่งรูปหรือเอกสาร";
     }
     if (result) result.innerHTML = `<span class="${ok === files.length ? "ok" : "warn"}">✓ อัปโหลดสำเร็จ ${ok}/${files.length} ไฟล์ → ${house}</span>`;
     const fileEl = $("#foDocFile");
