@@ -565,7 +565,9 @@ function dockBoard(db) {
             flightNo: job ? job.flightNo : ""
         };
     });
-    const queue = meetingPolicy.queue(db,dockPlanning.queue).filter(item=>dockPlanning.isActive(findJob(db,item.houseNumber),item)).map((item, index) => {
+    // Same order the system calls trucks in (auto-call, manual "most urgent first" check, TV display),
+    // so the board's #1 is always the truck that may be called next.
+    const queue = dockPlanning.queue(db).filter(item=>dockPlanning.isActive(findJob(db,item.houseNumber),item)).map((item, index) => {
         const job = findJob(db, item.houseNumber);
         return {
             ...item,
