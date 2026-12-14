@@ -3,6 +3,7 @@ const core=require('../../public/legacy/driver-dock-core.js');
 const {evidence}=require('./operations-control.cjs');
 const driverHistory=require('./operations-driver-history.cjs');
 const dockVehicleGroup=require('./dock-vehicle-group.cjs');
+const testEvidence=require('./test-evidence.cjs');
 const fail=(message,statusCode=409)=>{throw Object.assign(new Error(message),{statusCode});};
 const steps=['arrive','unload-start','unload-complete'];
 function prepare(db,actor,p,at=new Date().toISOString()){
@@ -18,7 +19,7 @@ function prepare(db,actor,p,at=new Date().toISOString()){
     if(!require('./dock-layout.cjs').isInboundBayId(bay.id))fail('ต้องเป็นช่องรับเข้า WH3 D6-D8');
     if(!steps.includes(p.event))fail('ขั้นตอน Dock ไม่ถูกต้อง',422);
     if(typeof p.simulation!=='boolean')fail('ระบุประเภทข้อมูลจำลองให้ชัดเจน',422);
-    const sit=/^SIT(?:UI)?[-A-Z0-9]/i.test(job.houseNumber);
+    const sit=testEvidence.allowed(db,job.houseNumber);
     if(p.simulation!==sit)fail(sit?'งาน SIT ต้องยืนยันว่าใช้ข้อมูลจำลอง':'ห้ามใช้หลักฐานจำลองกับงานจริง',403);
     if(!/^[A-Za-z0-9-]{8,100}$/.test(String(p.requestId||'')))fail('ต้องมีรหัสคำขอ Dock',422);
     const progress=core.progress(job,bay);

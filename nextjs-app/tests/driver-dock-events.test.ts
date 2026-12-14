@@ -116,7 +116,7 @@ test('request identity and server time cannot be reused to change a step or reor
 });
 test('actual mobile controls enforce ordering, label SIT and never expose Driver actions to Admin',()=>{
  const source=fs.readFileSync(new URL('../public/legacy/mobile.js',import.meta.url),'utf8');
- const ctx=vm.createContext({mobileDockBusy:false,currentUser:()=>({role:'Driver'}),escapeHtmlMobile:(v:unknown)=>String(v),formatBangkokMobile:(v:unknown)=>String(v)});
+ const ctx=vm.createContext({isTestEvidenceHouse:(h:string)=>/^SIT(?:UI)?[-A-Z0-9]/i.test(h),mobileDockBusy:false,currentUser:()=>({role:'Driver'}),escapeHtmlMobile:(v:unknown)=>String(v),formatBangkokMobile:(v:unknown)=>String(v)});
  vm.runInContext(source.slice(source.indexOf('function driverDockControls('),source.indexOf('function driverDockStep(')),ctx);
  const render=vm.runInContext('driverDockControls',ctx),html=render({bay:{id:'D9'},progress:{}},H);
  assert.match(html,/ยืนยันเข้าท่า D9/);assert.match(html,/data-driver-dock-event="unload-start" disabled/);assert.match(html,/data-driver-dock-event="unload-complete" disabled/);assert.match(html,/SIT ONLY/);

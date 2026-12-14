@@ -4,12 +4,13 @@ const policy=require('./meeting-policy.cjs');
 const pickup=require('./pickup-flow.cjs');
 const attendanceShift=require('./attendance-shift.cjs');
 const evidence=require('./operations-control.cjs').evidence;
+const testEvidence=require('./test-evidence.cjs');
 function fail(message,statusCode=422){throw Object.assign(new Error(message),{statusCode});}
 function simulation(db,actor,p) {
     if (p.simulation!==undefined && typeof p.simulation!=='boolean') fail('simulation ต้องเป็น boolean');
     if (!p.simulation) return false;
     const houses=p.houseNumbers || [p.testHouse || p.houseNumber];
-    if (!houses.length || houses.some(h=>!/^SIT(?:UI)?[-A-Z0-9]/i.test(String(h)) || !db.jobs.some(j=>j.houseNumber===h&&j.driverId===actor?.id))) fail('หลักฐานจำลองใช้ได้เฉพาะ SIT ที่มอบหมายให้ยูสนี้',403);
+    if (!houses.length || houses.some(h=>!testEvidence.allowed(db,h) || !db.jobs.some(j=>j.houseNumber===h&&j.driverId===actor?.id))) fail('หลักฐานจำลองใช้ได้เฉพาะ SIT ที่มอบหมายให้ยูสนี้',403);
     return true;
 }
 function attendance(db,actor,p,at) {
