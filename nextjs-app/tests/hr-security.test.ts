@@ -37,6 +37,7 @@ function fixture() {
     }));
 }
 
+const workAreaAlerts: { userId: string, kind: string, body: string }[] = [];
 async function request(db: ReturnType<typeof fixture>, actorId: string, path: string, payload: Record<string, unknown> = {}, method = 'POST', at = '2026-11-01T03:00:00.000Z') {
     let writes = 0;
     const context = vm.createContext({
@@ -54,6 +55,10 @@ async function request(db: ReturnType<typeof fixture>, actorId: string, path: st
         writeDb: () => { writes++; },
         sendJson: (_res: unknown, status: number, body: unknown) => ({ status, body }),
         notifyHrApprover: () => {}, notifyHrExecutive: () => {}, notifyHrEmployee: () => {},
+        workAreaGeofence: require('../src/server/work-area-geofence.cjs'),
+        attendanceOvertime: require('../src/server/attendance-overtime.cjs'),
+        LOCATION_TRACKING_MAX_MS: 15 * 60 * 60 * 1000,
+        notifyWorkArea: (_db: unknown, user: { id: string }, alert: { kind: string, body: string } | null) => { if (alert) workAreaAlerts.push({ userId: user.id, kind: alert.kind, body: alert.body }); },
         applyApprovedAttendanceCorrection: (db: ReturnType<typeof fixture>, request: Record<string, unknown>) => require('../src/server/hr-workflows.cjs').applyCorrection(db, request, '2026-11-01T03:00:00Z'),
         findJob: (_db: unknown, house: string) => db.jobs.find((job: { houseNumber: string }) => job.houseNumber === house)
     });
@@ -205,7 +210,7 @@ test('with the selfie switched on, check-in and check-out are refused without a 
     assert.ok(checkout.body.record.checkOutPhoto);
 });
 
-test('live location is limited to active attendance, 5 minutes or 50 metres, and twelve hours', async () => {
+test('live location is limited to active attendance, 5 minutes or 50 metres, and fifteen hours', async () => {
     const db = fixture();
     const payload = { userId: 'employee', gpsLat: 13.7, gpsLon: 100.5 };
     const checkin = await request(db, 'employee', '/api/attendance/checkin', payload);
@@ -226,10 +231,14 @@ test('live location is limited to active attendance, 5 minutes or 50 metres, and
     assert.equal(interval.body.accepted, true);
     assert.equal(db.attendance[0].latestLocation.source, 'web_watch');
 
-    const expired = await request(db, 'employee', '/api/attendance/location-ping', payload, 'POST', '2026-11-01T15:00:00.000Z');
+    const stillOn = await request(db, 'employee', '/api/attendance/location-ping', payload, 'POST', '2026-11-01T15:00:00.000Z');
+    assert.equal(stillOn.status, 200, 'twelve hours is no longer the limit');
+    assert.equal(stillOn.body.trackingUntil, new Date(Date.parse(db.attendance[0].checkInTime) + 15 * 3600e3).toISOString());
+
+    const expired = await request(db, 'employee', '/api/attendance/location-ping', payload, 'POST', new Date(Date.parse(db.attendance[0].checkInTime) + 15 * 3600e3).toISOString());
     assert.equal(expired.status, 409);
     assert.equal(expired.body.code, 'TRACKING_WINDOW_EXPIRED');
-    assert.equal(db.attendance[0].locationTrackingStopReason, 'max_12_hours');
+    assert.equal(db.attendance[0].locationTrackingStopReason, 'max_15_hours');
 });
 
 test('checkout and logout stop sharing, and today response exposes latest point without full trail', async () => {
@@ -382,6 +391,7 @@ test('mobile waits for fresh GPS on both actions and never submits stale GPS aft
                 api: async (_path: string, payload: Record<string, unknown>) => { calls.push(payload); return { record: {} }; },
                 updateAttendanceGeofenceStatus: async () => ({ canCheckIn: true }),
                 takeAttSelfie: async () => ({ photo: 'data:image/jpeg;base64,selfie', photoMeta: { captureSource: 'live-camera' } }),
+                askAttOvertime: async () => ({ choice: 'skip' }),
                 stopAttendanceLocationTracking: async () => {},
                 renderAttendanceStatus: () => {}, loadMyAttTasks: () => {},
                 showAttResult: () => {}, toast: () => {}, formatBangkokMobile: () => '', reportAttFailure: () => {}
@@ -491,4 +501,57 @@ test('payroll API creates only a draft even when caller requests paid status', a
     const response = await request(db, 'admin', '/api/hr/payroll-run', payload);
     assert.equal(response.status, 201); assert.equal(response.body.run.status, 'draft');
     assert.equal(response.body.run.mode, 'draft_only'); assert.equal(response.body.run.rows[0].netPay, null);
+});
+
+test('work-area geofence: non-drivers outside during the shift are reported; drivers and off-hours never', async () => {
+    workAreaAlerts.length = 0;
+    const db = fixture() as ReturnType<typeof fixture> & { hr: { settings: { attendance: Record<string, unknown> } } };
+    db.hr.settings.attendance.workArea = { enabled: true };
+    const office = { gpsLat: 13.7, gpsLon: 100.5 };  // fixture office: Bangkok, outside the airport
+    // No open shift: the server refuses the point, so nothing is checked.
+    assert.equal((await request(db, 'employee', '/api/attendance/location-ping', { userId: 'employee', ...office })).status, 409);
+    for (const userId of ['employee', 'driver']) {
+        assert.equal((await request(db, userId, '/api/attendance/checkin', { userId, ...office })).status, 200);
+        const t0 = Date.parse(db.attendance.find((r: { userId: string }) => r.userId === userId).checkInTime);
+        for (const minutes of [6, 12, 22]) {
+            const ping = await request(db, userId, '/api/attendance/location-ping', { userId, ...office, accuracy: 10 }, 'POST', new Date(t0 + minutes * 60000).toISOString());
+            assert.equal(ping.body.accepted, true);
+        }
+    }
+    assert.deepEqual(workAreaAlerts.map(a => [a.userId, a.kind]), [['employee', 'outside']]);
+    const today = await request(db, 'admin', '/api/attendance/today', {}, 'GET');
+    assert.ok(today.body.workArea.polygon.length >= 3);
+    const flags = Object.fromEntries(today.body.records.map((r: { userId: string, workArea: unknown }) => [r.userId, r.workArea]));
+    assert.equal(flags.employee.outside, true);
+    assert.equal(flags.driver, null);
+    const t0 = Date.parse(db.attendance[0].checkInTime);
+    assert.equal((await request(db, 'employee', '/api/attendance/checkout', { userId: 'employee', ...office }, 'POST', new Date(t0 + 30 * 60000).toISOString())).status, 200);
+    assert.deepEqual(workAreaAlerts.map(a => a.kind), ['outside', 'checkout']);
+    // After check-out the point is refused again.
+    assert.equal((await request(db, 'employee', '/api/attendance/location-ping', { userId: 'employee', ...office }, 'POST', new Date(t0 + 40 * 60000).toISOString())).status, 409);
+    assert.equal(workAreaAlerts.length, 2);
+});
+
+test('work-area settings are Admin/Executive only and validated', async () => {
+    const db = fixture();
+    assert.equal((await request(db, 'employee', '/api/hr/work-area', { enabled: true })).status, 403);
+    assert.equal((await request(db, 'admin', '/api/hr/work-area', { polygon: [[1, 2]] })).status, 422);
+    const saved = await request(db, 'admin', '/api/hr/work-area', { enabled: true, outsideMinutes: 20 });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.body.settings.attendance.workArea.enabled, true);
+    assert.equal(saved.body.settings.attendance.workArea.outsideMinutes, 20);
+    assert.equal(saved.body.settings.attendance.workArea.updatedBy, 'admin');
+    assert.ok(saved.body.workArea.polygon.length >= 3);
+});
+
+test('overtime suggestion before check-out is for the signed-in person only', async () => {
+    const db = fixture();
+    db.attendance.push({ id: 'A1', userId: 'employee', date: '2026-11-01', checkInTime: '2026-11-01T01:00:00.000Z', shiftEndAt: '2026-11-01T10:00:00.000Z' });
+    const early = await request(db, 'employee', '/api/attendance/overtime-suggestion', {}, 'GET', '2026-11-01T10:10:00.000Z');
+    assert.equal(early.body.suggestion, null);
+    const late = await request(db, 'employee', '/api/attendance/overtime-suggestion', {}, 'GET', '2026-11-01T11:40:00.000Z');
+    assert.equal(late.body.suggestion.startTime, '17:00');
+    assert.equal(late.body.suggestion.endTime, '18:40');
+    const other = await request(db, 'lead', '/api/attendance/overtime-suggestion', { userId: 'employee' }, 'GET', '2026-11-01T11:40:00.000Z');
+    assert.equal(other.body.suggestion, null);
 });

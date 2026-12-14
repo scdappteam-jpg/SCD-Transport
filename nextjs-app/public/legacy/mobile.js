@@ -3114,7 +3114,7 @@ async function sendAttendanceLocation(position) {
             gpsLon: longitude,
             accuracy: position.coords.accuracy
         });
-        if (result.stopTracking) return stopAttendanceLocationTracking("max_12_hours", false);
+        if (result.stopTracking) return stopAttendanceLocationTracking("max_15_hours", false);
         if (result.accepted) {
             attState.lastLocationSentAt = Date.parse(result.latestLocation?.at || new Date().toISOString());
             attState.lastLocationSentLat = latitude;
@@ -3123,8 +3123,8 @@ async function sendAttendanceLocation(position) {
         const updated = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date);
         renderAttendanceTracking(true, `ตำแหน่งล่าสุด ${updated} · ความแม่นยำ ±${Math.round(position.coords.accuracy || 0)} ม.`);
     } catch (error) {
-        if (error.code === "TRACKING_WINDOW_EXPIRED" || /12 ชั่วโมง/.test(error.message || "")) {
-            await stopAttendanceLocationTracking("max_12_hours", false);
+        if (error.code === "TRACKING_WINDOW_EXPIRED" || /1[25] ชั่วโมง/.test(error.message || "")) {
+            await stopAttendanceLocationTracking("max_15_hours", false);
             renderAttendanceTracking(false);
             return;
         }
@@ -3146,7 +3146,7 @@ function startAttendanceLocationTracking(record, force = false) {
     if (attState.locationWatchId !== null && !force) return;
     if (force) stopAttendanceLocationTracking("restart", false);
     const startedAt = Date.parse(record.checkInTime || "");
-    const remaining = startedAt + 12 * 60 * 60 * 1000 - Date.now();
+    const remaining = startedAt + 15 * 60 * 60 * 1000 - Date.now();
     if (!Number.isFinite(remaining) || remaining <= 0) {
         renderAttendanceTracking(false);
         return;
@@ -3165,7 +3165,7 @@ function startAttendanceLocationTracking(record, force = false) {
     }, { enableHighAccuracy: true, maximumAge: 6e4, timeout: 2e4 });
     captureAttendanceTrackingPosition();
     attState.locationHeartbeatTimer = setInterval(captureAttendanceTrackingPosition, 5 * 60 * 1000);
-    attState.locationCutoffTimer = setTimeout(() => stopAttendanceLocationTracking("max_12_hours", true), remaining);
+    attState.locationCutoffTimer = setTimeout(() => stopAttendanceLocationTracking("max_15_hours", true), remaining);
 }
 
 async function stopAttendanceLocationTracking(reason = "manual", notifyServer = false) {
@@ -3371,6 +3371,67 @@ function reportAttFailure(kind, stage, err) {
     } catch (e) { /* reporting must never block the person */ }
 }
 
+// Past the shift end with no OT request covering it: offer a one-tap OT
+// request (shift end → now) before checking out. Resolves "ot" (with a
+// reason), "skip" or "cancel". Any error means: just check out as before.
+async function askAttOvertime() {
+    let suggestion = null;
+    try { suggestion = (await api("/api/attendance/overtime-suggestion", undefined, "GET"))?.suggestion || null; } catch (_) { return { choice: "skip" }; }
+    if (!suggestion) return { choice: "skip" };
+    const hours = Math.floor(suggestion.minutes / 60), mins = suggestion.minutes % 60;
+    const over = (hours ? hours + " ชม. " : "") + (mins ? mins + " นาที" : "");
+    let sheet = document.getElementById("attOtSheet");
+    if (!sheet) {
+        sheet = document.createElement("div");
+        sheet.id = "attOtSheet";
+        sheet.className = "confirm-sheet att-ot-sheet";
+        document.body.appendChild(sheet);
+    }
+    const chips = (suggestion.reasons || []).map((text, i) => `<button type="button" class="att-ot-chip" data-ot-reason="${i}">${escapeHtmlMobile(text)}</button>`).join("");
+    sheet.innerHTML = `<div class="confirm-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="attOtTitle">
+        <strong id="attOtTitle">เลยเวลาเลิกกะ ${escapeHtmlMobile(over.trim())}</strong>
+        <p>กะเลิก ${escapeHtmlMobile(suggestion.shiftEnd)} · ขอโอที <b>${escapeHtmlMobile(suggestion.startTime)}–${escapeHtmlMobile(suggestion.endTime)}</b> ก่อนเช็คเอาต์ไหม? เลือกสาเหตุ 1 ข้อ</p>
+        <div class="att-ot-chips">${chips}<button type="button" class="att-ot-chip" data-ot-reason="other">อื่น ๆ (พิมพ์เอง)</button></div>
+        <textarea id="attOtOther" class="fo-select" rows="2" maxlength="300" placeholder="พิมพ์สาเหตุสั้น ๆ" hidden></textarea>
+        <div class="confirm-sheet-actions">
+          <button type="button" data-ot-skip>ไม่ขอ · เช็คเอาต์เลย</button>
+          <button type="button" data-ot-send disabled>ขอโอที + เช็คเอาต์</button>
+        </div>
+      </div>`;
+    sheet.hidden = false;
+    return new Promise(resolve => {
+        let picked = null;
+        const other = sheet.querySelector("#attOtOther"), send = sheet.querySelector("[data-ot-send]");
+        const reasonText = () => picked === "other" ? other.value.trim() : (suggestion.reasons || [])[picked] || "";
+        const refresh = () => { send.disabled = !reasonText(); };
+        const done = result => { sheet.hidden = true; sheet.onclick = null; resolve(result); };
+        sheet.querySelectorAll("[data-ot-reason]").forEach(chip => chip.addEventListener("click", () => {
+            picked = chip.dataset.otReason === "other" ? "other" : Number(chip.dataset.otReason);
+            sheet.querySelectorAll("[data-ot-reason]").forEach(item => item.classList.toggle("on", item === chip));
+            other.hidden = picked !== "other";
+            if (picked === "other") other.focus();
+            refresh();
+        }));
+        other.addEventListener("input", refresh);
+        sheet.querySelector("[data-ot-skip]").addEventListener("click", () => done({ choice: "skip" }));
+        send.addEventListener("click", () => { if (reasonText()) done({ choice: "ot", suggestion, reason: reasonText() }); });
+        sheet.onclick = event => { if (event.target === sheet) done({ choice: "cancel" }); };
+    });
+}
+
+async function sendAttOvertime(user, picked) {
+    try {
+        await api("/api/hr/ot", {
+            employeeId: user.id, requesterId: user.id, date: picked.suggestion.date,
+            startTime: picked.suggestion.startTime, endTime: picked.suggestion.endTime,
+            workRef: "ทำงานต่อหลังเลิกกะ (ขอตอนเช็คเอาต์)", reason: picked.reason
+        });
+        toast("ส่งใบขอโอทีแล้ว รอหัวหน้าอนุมัติ");
+    } catch (error) {
+        toast((error.message || "ส่งใบขอโอทีไม่สำเร็จ") + " · กำลังเช็คเอาต์ต่อ");
+    }
+}
+
 async function submitAttCheckout() {
     const user = currentUser();
     if (!user) return toast("กรุณาเข้าสู่ระบบก่อน");
@@ -3381,7 +3442,13 @@ async function submitAttCheckout() {
     }
     let stage = "gps";
     try {
-        const gps = await refreshGpsForAtt();
+        // GPS warms up while the person answers the OT question (if any).
+        const gpsPending = refreshGpsForAtt();
+        gpsPending.catch(() => {});
+        const overtime = await askAttOvertime();
+        if (overtime.choice === "cancel") return;
+        if (overtime.choice === "ot") await sendAttOvertime(user, overtime);
+        const gps = await gpsPending;
         stage = "camera";
         const selfie = await takeAttSelfie("checkout");
         if (!selfie) throw Object.assign(new Error("ยกเลิกการถ่ายรูป ยังไม่ได้เช็คเอาท์"), { attCode: "CANCELLED" });

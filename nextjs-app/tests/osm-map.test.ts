@@ -38,7 +38,7 @@ test('all four maps draw on OpenStreetMap with a fallback',()=>{
     assert.match(app,/osm\.show\(map, \{ points: points\.map/); // attendance operations map
     assert.match(mobile,/window\.OsmMap\?\.show\(map,/);
     // empty states keep the street map and put the message on top
-    assert.equal((app.match(/window\.OsmMap\?\.show\(map, \{ overlayHtml: emptyHtml, overlayCenter: true \}\)\) map\.innerHTML = emptyHtml;/g)||[]).length,3);
+    assert.equal((app.match(/window\.OsmMap\?\.show\(map, \{ (?:areas, )?overlayHtml: emptyHtml, overlayCenter: true \}\)\) map\.innerHTML = emptyHtml;/g)||[]).length,3); // the attendance map also draws the work area
     assert.match(mobile,/window\.OsmMap\?\.show\(map, \{ overlayHtml: emptyHtml, overlayCenter: true \}\)\) map\.innerHTML = emptyHtml;/);
     assert.ok(!/OsmMap\?\.clear\(map\)/.test(app+mobile));
 });

@@ -1050,3 +1050,14 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 /* Tracking page: next-trip links (a waiting next trip and the round 1 truck it follows). */
 .job-flag.job-next-trip{background:#e8f1ff;color:#0b4ea2;border:1px solid #b9d3f5}
 .next-trip-banner{grid-column:1/-1;margin:0;padding:8px 12px;border-radius:8px;background:#e8f1ff;color:#0b3d80;border:1px solid #b9d3f5;font-size:14px;font-weight:600;line-height:1.55}
+
+/* Work-area geofence: outside marker, timeline badge, legend, HR settings map */
+.att-map-marker.outside-area{outline:3px solid #dc2626;outline-offset:2px}
+.att-map-marker.live.outside-area{background:#dc2626;animation:none}
+.att-se-badge.outside-area{background:#fee2e2;color:#b91c1c;border:1px solid #fecaca}
+.att-outside-text{color:#b91c1c}
+.att-map-area-legend{display:block;margin-top:2px;color:#1d4ed8;font-size:12px}
+.hr-work-area-points{display:grid;gap:6px;margin:10px 0}
+.hr-work-area-points textarea{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+.hr-work-area-map{height:260px;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:10px;position:relative}
+.hr-work-area-actions{display:flex;gap:8px;flex-wrap:wrap}

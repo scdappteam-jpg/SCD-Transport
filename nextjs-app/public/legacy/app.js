@@ -8733,6 +8733,7 @@ function applyHrData(data) {
     if (data?.settings) state.hrSettings = data.settings;
     if (data?.employeeProfiles) { state.hrEmployeeProfiles = data.employeeProfiles; syncFaceReviewButton(); }
     if (Array.isArray(data?.checkInLocations)) state.hrCheckInLocations = data.checkInLocations;
+    if (data && "workArea" in data) state.hrWorkArea = data.workArea;
     if (Array.isArray(data?.attendanceCorrections)) state.hrAttendanceCorrections = data.attendanceCorrections;
     if (Array.isArray(data?.notifications)) state.hrNotifications = data.notifications;
     if (data?.payrollProfiles) state.hrPayrollProfiles = data.payrollProfiles;
@@ -9301,7 +9302,9 @@ function renderHrCoreSetup() {
         </div>
         <button type="button" class="ghost-button" onclick="saveHrAttendanceSettings()">บันทึกนโยบายเช็กอิน</button>
         ${hrShiftEditor()}
-      </section>`;
+      </section>
+      ${hrWorkAreaCard()}`;
+    setTimeout(renderHrWorkAreaPreview, 0);
 }
 
 async function saveHrProfile() {
@@ -9439,6 +9442,62 @@ async function saveHrShifts() {
         await renderHR();
         toast(shifts.length ? `บันทึกกะทำงาน ${shifts.length} กะแล้ว` : "ลบกะทั้งหมดแล้ว เช็คอินได้โดยไม่ต้องเลือกกะ");
     } catch (error) { toast(error.message || "บันทึกกะทำงานไม่สำเร็จ"); }
+}
+
+// Work-area geofence (Suvarnabhumi): staff who are not drivers must stay inside
+// between check-in and check-out; HR is told in-app. Off until an Admin turns it on.
+function hrWorkAreaCard() {
+    const w = state.hrWorkArea || state.hrSettings.attendance?.workArea || {};
+    const num = (value, fallback) => Number.isFinite(Number(value)) && value !== "" && value != null ? Number(value) : fallback;
+    const polygon = Array.isArray(w.polygon) ? w.polygon.map(pt => `${pt[0]}, ${pt[1]}`).join("\n") : "";
+    return `
+      <section class="card hr-request-card" id="hrWorkAreaCard">
+        <div class="card-head"><div><h2>พื้นที่ทำงาน / Work Area (Geofence)</h2><p>พนักงานที่ไม่ใช่คนขับต้องอยู่ในพื้นที่นี้ระหว่างเช็คอิน–เช็คเอาต์ ถ้าออกนอกพื้นที่ ระบบแจ้ง Admin/ผู้บริหาร และหัวหน้าขั้นที่ 1 ในแอป · ไม่ตรวจนอกเวลางานและไม่ตรวจคนขับ (PDPA)</p></div></div>
+        <div class="hr-form-grid">
+          <label><span>สถานะ</span><select id="hrWorkAreaEnabled"><option value="false" ${w.enabled === true ? "" : "selected"}>ปิด</option><option value="true" ${w.enabled === true ? "selected" : ""}>เปิดใช้</option></select></label>
+          <label>ชื่อพื้นที่<input id="hrWorkAreaName" value="${safeHtml(w.name || "สนามบินสุวรรณภูมิ")}"></label>
+          <label>ระยะเผื่อ GPS (เมตร)<input id="hrWorkAreaMargin" type="number" min="0" max="2000" value="${safeHtml(num(w.marginMeters, 150))}"></label>
+          <label>อยู่นอกพื้นที่นานกี่นาทีจึงแจ้ง<input id="hrWorkAreaOutside" type="number" min="5" max="240" value="${safeHtml(num(w.outsideMinutes, 15))}"></label>
+          <label>เลยเวลาเลิกงานกี่นาทีจึงแจ้ง "อาจลืมเช็คเอาต์"<input id="hrWorkAreaAfterShift" type="number" min="15" max="600" value="${safeHtml(num(w.afterShiftMinutes, 60))}"></label>
+        </div>
+        <label class="hr-work-area-points">ขอบเขต (ละติจูด, ลองจิจูด บรรทัดละจุด · ว่างไว้ = ขอบเขตสนามบินสุวรรณภูมิจาก OpenStreetMap)<textarea id="hrWorkAreaPolygon" rows="5" placeholder="13.65432, 100.7221">${safeHtml(polygon)}</textarea></label>
+        <div id="hrWorkAreaMap" class="hr-work-area-map" aria-label="แผนที่ขอบเขตพื้นที่ทำงาน"></div>
+        <div class="hr-work-area-actions">
+          <button type="button" class="primary-button" onclick="saveHrWorkArea()">บันทึกพื้นที่ทำงาน</button>
+          <button type="button" class="ghost-button" onclick="saveHrWorkArea(true)">คืนค่าขอบเขตสนามบิน</button>
+        </div>
+      </section>`;
+}
+
+function hrWorkAreaPolygonInput() {
+    const text = String($("#hrWorkAreaPolygon")?.value || "").trim();
+    if (!text) return "default";
+    return text.split(/\n+/).map(line => line.trim()).filter(Boolean).map(line => line.split(/[\s,]+/).filter(Boolean).slice(0, 2).map(Number));
+}
+
+function renderHrWorkAreaPreview() {
+    const box = $("#hrWorkAreaMap");
+    if (!box || !window.OsmMap?.available()) { if (box) box.hidden = true; return; }
+    const polygon = hrWorkAreaPolygonInput();
+    const ring = Array.isArray(polygon) && polygon.length >= 3 ? polygon : state.hrWorkArea?.polygon || [];
+    window.OsmMap.show(box, { areas: ring.length >= 3 ? [ { polygon: ring, color: "#2563eb" } ] : [] });
+}
+
+async function saveHrWorkArea(resetPolygon = false) {
+    try {
+        const data = await api("/api/hr/work-area", {
+            enabled: $("#hrWorkAreaEnabled")?.value === "true",
+            name: $("#hrWorkAreaName")?.value || "",
+            marginMeters: $("#hrWorkAreaMargin")?.value,
+            outsideMinutes: $("#hrWorkAreaOutside")?.value,
+            afterShiftMinutes: $("#hrWorkAreaAfterShift")?.value,
+            polygon: resetPolygon ? "default" : hrWorkAreaPolygonInput()
+        });
+        state.hrSettings = data.settings || state.hrSettings;
+        state.hrWorkArea = data.workArea || state.hrWorkArea;
+        await renderHR();
+        toast("บันทึกพื้นที่ทำงานแล้ว");
+    } catch (error) { toast(error.message || "บันทึกพื้นที่ทำงานไม่สำเร็จ"); }
 }
 
 async function saveHrAttendanceSettings() {
@@ -15630,6 +15689,7 @@ async function loadAttDashData() {
         const user = currentWebUser();
         const [attRes, tgRes, dashRes] = await Promise.all([ api("/api/attendance/today", null, "GET"), api("/api/taskgroups/today", null, "GET"), api("/api/bootstrap", null, "GET") ]);
         attDash.staff = attRes.records || [];
+        attDash.workArea = attRes.workArea || null;
         attDash.taskGroups = tgRes.groups || [];
         // Staff expected to check in: open accounts, not Admin/Executive, customers, terminals or SIT test accounts.
         attDash.allUsers = (dashRes.users || []).filter(u => ![ "Inactive", "Resigned" ].includes(u.status) && ![ "Admin", "Executive", "EI_Customer", "Terminal" ].includes(u.role) && !/^SIT/i.test(String(u.code || "")));
@@ -15826,10 +15886,20 @@ function showAttMapPerson(userId, pointType = "live") {
       <div class="att-map-person-copy">
         <strong>${escHtml(record.userName || "-")}</strong>
         <span>${escHtml(record.userNickname ? `ชื่อเล่น ${record.userNickname} · ` : "")}${escHtml(record.userCode || record.userId || "")} · ${escHtml(record.userPosition || record.role || "")}</span>
-        <small>${escHtml(point.label)} ${attTimeShort(point.time)} · ${attLocationAgeLabel(point.time)}${escHtml(accuracy)}</small>
+        <small>${escHtml(point.label)} ${attTimeShort(point.time)} · ${attLocationAgeLabel(point.time)}${escHtml(accuracy)}${type === "live" && attOutsideWorkArea(record) ? ` · <b class="att-outside-text">นอกพื้นที่ ~${attAreaDistance(record)}</b>` : ""}</small>
       </div>
       <a href="${mapLinkUrl(point.lat, point.lon)}" target="_blank" rel="noopener">เปิดแผนที่</a>
       <button type="button" aria-label="ปิดรายละเอียด" onclick="this.parentElement.hidden=true">×</button>`;
+}
+
+// Work-area geofence (server decides; drivers and checked-out shifts are never flagged).
+function attOutsideWorkArea(record) {
+    return Boolean(record && !record.checkOutTime && record.workArea?.outside);
+}
+
+function attAreaDistance(record) {
+    const m = Number(record?.workArea?.distanceMeters) || 0;
+    return m >= 1000 ? `${(m / 1000).toFixed(1)} กม.` : `${m} ม.`;
 }
 
 function renderAttOperations() {
@@ -15850,11 +15920,13 @@ function renderAttOperations() {
     const timelineSummary = $("#attTimelineSummary");
     const untaggedCount = records.filter(r => !attAssignedGroupForRecord(r)).length;
     const liveCount = records.filter(r => !r.checkOutTime && hasAttPoint(r, "live")).length;
-    if (mapSummary) mapSummary.textContent = `${liveCount} กำลังแชร์ · ${records.length} คน`;
+    const outsideCount = records.filter(attOutsideWorkArea).length;
+    const areas = attDash.workArea?.polygon ? [ { polygon: attDash.workArea.polygon, color: "#2563eb" } ] : [];
+    if (mapSummary) mapSummary.textContent = `${liveCount} กำลังแชร์ · ${records.length} คน${outsideCount ? ` · ${outsideCount} นอกพื้นที่` : ""}`;
     if (timelineSummary) timelineSummary.textContent = `${untaggedCount} ยังไม่ผูกงาน`;
     if (!points.length) {
         const emptyHtml = attDash.mapSearch ? `\n      <div class="att-map-empty">\n        <strong>ไม่พบพนักงานที่ค้นหาบนแผนที่</strong>\n        <span>ลองค้นหาด้วยชื่อ ชื่อเล่น หรือรหัสพนักงาน</span>\n      </div>` : `\n      <div class="att-map-empty">\n        <strong>ยังไม่มีพิกัดเช็คอินวันนี้</strong>\n        <span>เมื่อพนักงานเช็คอิน/เช็คเอาต์จาก Mobile ระบบจะแสดงจุดเริ่มต้นและสิ้นสุดที่นี่</span>\n      </div>`;
-        if (!window.OsmMap?.show(map, { overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
+        if (!window.OsmMap?.show(map, { areas, overlayHtml: emptyHtml, overlayCenter: true })) map.innerHTML = emptyHtml;
     } else {
         const minLat = Math.min(...points.map(p => p.lat));
         const maxLat = Math.max(...points.map(p => p.lat));
@@ -15877,21 +15949,22 @@ function renderAttOperations() {
             const group = attAssignedGroupForRecord(p.record);
             const stale = p.type === "live" && Date.now() - Date.parse(p.time || "") > 10 * 60 * 1000;
             const selected = p.record.userId === attDash.mapSelectedUserId;
-            const cls = `${p.type === "out" ? "end" : p.type === "live" ? "live" : "start"} ${stale ? "stale" : ""} ${selected ? "selected" : ""} ${group ? "" : "untagged"}`;
+            const outside = p.type === "live" && attOutsideWorkArea(p.record);
+            const cls = `${p.type === "out" ? "end" : p.type === "live" ? "live" : "start"} ${stale ? "stale" : ""} ${selected ? "selected" : ""} ${group ? "" : "untagged"} ${outside ? "outside-area" : ""}`;
             const initials = (p.record.userName || "?").split(/\s+/).map(part => part[0]).join("").slice(0, 2).toUpperCase();
             const accuracy = p.accuracyMeters === null ? "" : ` · ±${Math.round(p.accuracyMeters)} ม.`;
             const face = p.record.photoUrl ? `<img src="${escHtml(p.record.photoUrl)}" alt="" loading="lazy" onerror="this.remove();this.parentElement.textContent='${escHtml(p.type === "out" ? "OUT" : initials)}'">` : escHtml(p.type === "out" ? "OUT" : initials);
-            return `<button class="att-map-marker ${cls}" data-att-user-id="${escHtml(p.record.userId)}" data-att-point-type="${p.type}" style="left:${pos.x.toFixed(2)}%;top:${pos.y.toFixed(2)}%" title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}${accuracy} — คลิกดูรายละเอียด">\n        <span>${face}</span>\n      </button>`;
+            return `<button class="att-map-marker ${cls}" data-att-user-id="${escHtml(p.record.userId)}" data-att-point-type="${p.type}" style="left:${pos.x.toFixed(2)}%;top:${pos.y.toFixed(2)}%" title="${escHtml(p.record.userName || "")} · ${p.label} ${attTimeShort(p.time)}${accuracy}${outside ? ` · นอกพื้นที่ ~${attAreaDistance(p.record)}` : ""} — คลิกดูรายละเอียด">\n        <span>${face}</span>\n      </button>`;
         });
         const markers = markerList.join("");
-        const badge = `<div class="att-map-location-badge">\n        <strong>SCD Operations</strong>\n        <span>Live attendance points · start/end</span>\n      </div>`;
+        const badge = `<div class="att-map-location-badge">\n        <strong>SCD Operations</strong>\n        <span>Live attendance points · start/end</span>${areas.length ? `\n        <span class="att-map-area-legend">┅ พื้นที่ทำงาน ${escHtml(attDash.workArea.name || "")} (ไม่รวมคนขับ)</span>` : ""}\n      </div>`;
         if (osm) {
             const lines = records.filter(r => hasAttPoint(r, "in") && (hasAttPoint(r, "out") || hasAttPoint(r, "live"))).map(r => {
                 const a = attPoint(r, "in");
                 const b = attPoint(r, hasAttPoint(r, "out") ? "out" : "live");
                 return { points: [ [ a.lat, a.lon ], [ b.lat, b.lon ] ], color: hasAttPoint(r, "out") ? "#1d4ed8" : "#10b981", dash: hasAttPoint(r, "out") ? null : "6 6" };
             });
-            osm.show(map, { points: points.map((p, i) => ({ lat: p.lat, lon: p.lon, key: `${p.record.userId}:${p.type}`, html: markerList[i], z: p.type === "live" ? 500 : p.record.userId === attDash.mapSelectedUserId ? 800 : 0 })), lines, overlayHtml: badge });
+            osm.show(map, { points: points.map((p, i) => ({ lat: p.lat, lon: p.lon, key: `${p.record.userId}:${p.type}`, html: markerList[i], z: p.type === "live" ? attOutsideWorkArea(p.record) ? 900 : 500 : p.record.userId === attDash.mapSelectedUserId ? 800 : 0 })), lines, areas, overlayHtml: badge });
         } else map.innerHTML = `\n      <div class="att-map-grid-bg"></div>\n      <svg class="att-map-routes" aria-hidden="true">${routes}</svg>\n      ${markers}\n      ${badge}`;
         map.querySelectorAll(".att-map-marker[data-att-user-id]").forEach(marker => marker.addEventListener("click", () => showAttMapPerson(marker.dataset.attUserId, marker.dataset.attPointType)));
     }
@@ -15905,6 +15978,7 @@ function renderAttOperations() {
         const live = records[index] && !records[index].checkOutTime && hasAttPoint(records[index], "live") ? attPoint(records[index], "live") : null;
         if (!live) return;
         const stale = Date.now() - Date.parse(live.time || "") > 10 * 60 * 1000;
+        if (attOutsideWorkArea(records[index])) item.querySelector(".att-se-head")?.insertAdjacentHTML("beforeend", `<span class="att-se-badge outside-area">นอกพื้นที่ ~${attAreaDistance(records[index])}</span>`);
         item.querySelector(".att-se-meta")?.insertAdjacentHTML("beforeend", `<span class="att-live-meta ${stale ? "stale" : ""}">● ตำแหน่งล่าสุด ${attLocationAgeLabel(live.time)}${live.accuracyMeters === null ? "" : ` · ±${Math.round(live.accuracyMeters)} ม.`} · <a class="att-gps-link" href="${mapLinkUrl(live.lat, live.lon)}" target="_blank" rel="noopener">เปิดแผนที่</a></span>`);
     });
 }

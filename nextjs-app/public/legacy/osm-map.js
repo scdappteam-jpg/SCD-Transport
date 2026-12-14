@@ -8,6 +8,8 @@
  *   points: [{ lat, lon, html, key?, z? }]  html is the existing pin markup,
  *           centred on the point (pins use position:absolute + translate(-50%,-50%)).
  *   lines:  [{ points: [[lat, lon], ...], color?, dash? }]
+ *   areas:  [{ polygon: [[lat, lon], ...], color? }]  a work-area outline,
+ *           drawn under the lines and pins (not clickable).
  * The view fits the points the first time and whenever the set of points
  * changes; a refresh with the same people keeps the user's zoom and pan.
  * With no points the map shows the streets around WH3; pass overlayCenter:true
@@ -84,7 +86,7 @@
         return s;
     }
 
-    function show(el, { points = [], lines = [], overlayHtml = "", overlayCenter = false } = {}) {
+    function show(el, { points = [], lines = [], areas = [], overlayHtml = "", overlayCenter = false } = {}) {
         if (!el || !available()) return false;
         const L = root.L;
         let s = maps.get(el);
@@ -97,6 +99,11 @@
         const key = valid.map(p => p.key || `${p.lat},${p.lon}`).sort().join("|");
         if (key !== s.key) { s.key = key; s.fitPoints = valid; fit(s); }
         s.layer.clearLayers();
+        for (const area of areas) {
+            const ring = (area.polygon || []).filter(pt => Array.isArray(pt) && finite({ lat: pt[0], lon: pt[1] }));
+            if (ring.length < 3) continue;
+            L.polygon(ring, { color: area.color || "#2563eb", weight: 2, opacity: 0.85, dashArray: "8 6", fillColor: area.color || "#2563eb", fillOpacity: 0.06, interactive: false }).addTo(s.layer);
+        }
         for (const line of lines) {
             const pts = (line.points || []).filter(pt => Array.isArray(pt) && finite({ lat: pt[0], lon: pt[1] }));
             if (pts.length > 1) L.polyline(pts, { color: line.color || "#2563eb", weight: 3, opacity: 0.75, dashArray: line.dash || null, interactive: false }).addTo(s.layer);
