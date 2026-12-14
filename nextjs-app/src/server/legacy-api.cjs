@@ -6160,7 +6160,7 @@ async function handleApi(req, res, pathname) {
                 houseNumber: job.houseNumber,
                 dest: job.destAirport || job.destination,
                 invoiceNo: job.invoiceNo,
-                carton: job.pieceCount,
+                carton: Object.entries(job.packageCounts || {}).filter(([, n]) => Number(n) > 0).map(([u, n]) => `${n} ${u}`).join(" / ") || job.pieceCount,
                 booking: job.booking
             } ];
         }
@@ -7332,7 +7332,8 @@ async function handleApi(req, res, pathname) {
             job.warehouseReservationStatus = "";
         }
         job.locationId = finalLocId;
-        job.warehouseLocation = wmLocation ? `${finalLocId}-L${Number(payload.level)||1}` : finalLocId;
+        // A zone-level or flexible area has no shelf levels: it reads "C-ZONE" on inbound and outbound alike.
+        job.warehouseLocation = (() => { const zone = (db.warehouseMap?.zones || []).find(z => z.id === wmLocation?.zoneId); return !wmLocation || wmLocation.zoneLevel === true || zone?.storageMode === "Flexible" ? finalLocId : `${finalLocId}-L${Number(payload.level) || 1}`; })();
         job.dimensionText = payload.dimensionText || job.dimensionText || "";
         job.trackType = payload.trackType || job.trackType || "Single";
         job.wdChecklist = Array.isArray(payload.wdChecklist) && payload.wdChecklist.length ? payload.wdChecklist : job.wdChecklist?.length ? job.wdChecklist : job.inboundInspection?.wdChecklist || [];
@@ -7385,7 +7386,7 @@ async function handleApi(req, res, pathname) {
         }
         job.previousLocationId = previousLocationId;
         job.locationId = finalMoveId;
-        job.warehouseLocation = newWmLocation ? `${finalMoveId}-L${Number(payload.level)||1}` : finalMoveId;
+        job.warehouseLocation = (() => { const zone = (db.warehouseMap?.zones || []).find(z => z.id === newWmLocation?.zoneId); return !newWmLocation || newWmLocation.zoneLevel === true || zone?.storageMode === "Flexible" ? finalMoveId : `${finalMoveId}-L${Number(payload.level) || 1}`; })();
         // Zone capacity (wh-status) counts jobs by warehouseZoneId: follow the goods to the new zone.
         if (newWmLocation?.zoneId) job.warehouseZoneId = newWmLocation.zoneId;
         if (newWmLocation) {

@@ -88,7 +88,7 @@ test('driver phone: a waiting next trip stays on the list, locked, below current
     assert.match(src, /dw-card wait" disabled/);
     assert.match(src, /dw-tag next">เที่ยวถัดไป</);
     assert.match(src, /ขนของรอบแรกลงที่ WH3 ให้เสร็จก่อน แล้วงานนี้จะเริ่มได้/);
-    assert.match(src, /a\.fin - b\.fin \|\| a\.wait - b\.wait \|\| b\.fresh - a\.fresh/);
+    assert.match(src, /a\.fin - b\.fin \|\| a\.picked - b\.picked \|\| a\.wait - b\.wait \|\| b\.fresh - a\.fresh/);
     assert.match(src, /หมายเหตุจาก CS: /);
     assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexttrip=1[^"]*unload=1[^"]*"/);
 });

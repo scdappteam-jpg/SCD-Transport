@@ -86,6 +86,8 @@ test('zones are sized in pallets: used, reserved by others and the zone-level co
 test('storing by zone shares the zone, needs pallets, and stops at the zone pallet limit',()=>{
   const d=capDb();const job=d.jobs[0];
   assert.throws(()=>inbound.validateLocation(d,job,{locationId:'STORAGE-ZONE'}),/ต้องใส่จำนวนพาเลท/);
+  // A cartons-only House is stored by its carton count, with no pallet estimate.
+  assert.equal(inbound.validateLocation(capDb(),capDb().jobs[0],{locationId:'STORAGE-ZONE',boxes:14}).code,'STORAGE-ZONE');
   const loc=inbound.validateLocation(d,job,{locationId:'storage-zone',pallets:8});
   assert.equal(loc.zoneLevel,true);assert.equal(loc.code,'STORAGE-ZONE');
   assert.equal(d.warehouseMap.locations.filter((l:any)=>l.zoneLevel).length,1,'created once');

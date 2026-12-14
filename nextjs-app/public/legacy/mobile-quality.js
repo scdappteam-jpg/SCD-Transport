@@ -266,7 +266,7 @@
         }
         // QC passed a House still being received: offer to close it right here.
         closeHouse = kind !== "tag" && openInbound(qualityJob) && CLOSERS.includes(role()) ? house : "";
-        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QC` : `QC ผ่าน House ${house} แล้ว · ระบบอ่านบาร์โค้ดตรงกับแท็ก` + (closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
+        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QC` : `QC ผ่าน House ${house} แล้ว · บันทึกรูปแท็กเป็นหลักฐานแล้ว` + (closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
     }
 
     // ---------- Inbound: inspection and per-piece scan ----------
