@@ -1398,3 +1398,36 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 
 .field-login-back{display:inline-flex;align-items:center;min-height:44px;margin:-6px 0 8px;color:#0b4ea2;font-weight:700;text-decoration:none}.field-login-note{display:block;margin:-4px 0 12px;color:#475569;font-size:13px;line-height:1.5}
 .employee-mobile-hub:has(+ .mobile-field-login[hidden]){border-bottom:0;padding-bottom:0;margin-bottom:0}
+.att-my-tasks-block:has(> #attMyTasks:empty){display:none}
+
+/* Employee portal and field sign-in (Dec 2026): two clear full-width choices with icons */
+.employee-mobile-hub{gap:4px}
+.employee-mobile-hub>h1{font-size:22px;line-height:1.35}
+.hub-lead{color:#475569;font-size:14px;line-height:1.5}
+.employee-mobile-hub-grid{grid-template-columns:1fr!important;gap:12px;margin-top:12px}
+.employee-hub-card{grid-template-columns:52px minmax(0,1fr) 20px!important;gap:14px!important;min-height:96px!important;padding:16px!important;border-radius:18px;border-width:1.5px;transition:transform .12s,box-shadow .12s}
+.employee-hub-card:active{transform:scale(.98)}
+.employee-hub-card:focus-visible{outline:3px solid #2563eb;outline-offset:2px}
+.employee-hub-icon{grid-row:auto!important;width:52px!important;height:52px!important;border-radius:16px!important}
+.employee-hub-icon svg{width:28px;height:28px;stroke-width:2.2}
+.employee-hub-card.attendance{border-color:#4ade80;background:#f0fdf4;box-shadow:0 6px 18px rgba(5,150,105,.12)}
+.employee-hub-card.operations{border-color:#bfd3ee;background:#f8fbff}
+.hub-text{display:grid;gap:3px;min-width:0}
+.employee-hub-card b{font-size:17px!important;line-height:1.35!important}
+.employee-hub-card small{font-size:13px!important;line-height:1.45!important;color:#475569!important}
+.hub-tag{display:inline-flex;align-items:center;gap:5px;justify-self:start;margin-top:4px;padding:3px 9px;border-radius:999px;font-style:normal;font-size:12px;line-height:1.45;font-weight:700}
+.hub-tag svg{width:14px;height:14px;flex:none}
+.attendance .hub-tag{background:#dcfce7;color:#166534}
+.operations .hub-tag{background:#e0ecff;color:#0b4ea2}
+.hub-go{width:20px;height:20px;color:#64748b}
+.field-login-back{gap:6px}
+.field-login-back svg{width:18px;height:18px}
+.field-login-head{display:flex;align-items:center;gap:12px;margin:4px 0 12px}
+.field-login-head p{margin:0;color:#0b4ea2;font-size:12px;font-weight:800}
+.field-login-head h1{margin:2px 0 0;font-size:21px;line-height:1.35}
+.field-login-badge{display:grid;flex:none;width:52px;height:52px;place-items:center;border-radius:16px;background:#0b4ea2;color:#fff}
+.field-login-badge svg{width:28px;height:28px}
+.field-login-note{display:flex!important;align-items:flex-start;gap:8px;margin:0 0 14px!important;padding:10px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a!important;font-size:13px!important;line-height:1.55!important}
+.field-login-note svg{width:18px;height:18px;flex:none;margin-top:1px}
+.field-label{display:flex!important;align-items:center;gap:6px}
+.field-label svg{width:16px;height:16px;color:#0b4ea2}

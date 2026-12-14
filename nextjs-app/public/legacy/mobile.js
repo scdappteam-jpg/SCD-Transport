@@ -545,9 +545,16 @@ async function refresh() {
         toast("Demo mode: แสดงข้อมูลงานตัวอย่าง 10 งาน");
     }
     state.meetingSafety = data.meetingSafety || {enabled:false};
+    const wasLimited = state.hrOnly === true;
     state.hrOnly = data.hrOnly === true;
     state.dashboard = data.dashboard;
     state.users = data.users || [];
+    // An account without field-work access (attendance-only) gets only check-in, leave/OT and profile,
+    // even when it signed in through the field-work screen and the data arrived after the first screen.
+    if (state.hrOnly && !document.body.classList.contains("attendance-entry")) {
+        openRequestedMobileView();
+        if (!wasLimited) toast("บัญชีนี้ยังไม่ได้เปิดสิทธิ์งานภาคสนาม ใช้ได้เฉพาะลงเวลา ลา/โอที และข้อมูลของฉัน");
+    }
     const signedInUser = state.users.find(user => user.id === state.currentUserId);
     if (signedInUser) localStorage.setItem("smartLogisticsMobileUserProfile", JSON.stringify(signedInUser));
     renderMobileHeaderUser();
