@@ -136,9 +136,22 @@ function openRequestedMobileView() {
     const brandSubtitle = document.querySelector(".mh-name span");
     if (brandTitle) brandTitle.textContent = "S.C.D.TRANSPORT";
     if (brandSubtitle) brandSubtitle.textContent = attendance ? "ลงเวลาพนักงาน · Attendance" : "Field Operation · งานภาคสนาม";
-    if (!attendance) return driverCheckinFirst();
+    if (!attendance) return driverCheckinFirst() || qualityFirst();
     if (typeof showMnav === "function") showMnav("work");
     if (typeof showTab === "function") showTab("attendance");
+    return true;
+}
+
+// Tag and QC accounts only do tagging/QC, so they open straight on the Tag/QC screen with their
+// waiting list (Home only shows a queue summary, and staff could not find the QC work from it).
+function qualityFirst() {
+    if (![ "QA_Inspector", "Tagging_Staff" ].includes(currentUser()?.role)) return false;
+    if (!qualityFirst.shown) {
+        qualityFirst.shown = true;
+        if (typeof showMnav === "function") showMnav("work");
+        if (typeof showTab === "function") showTab("quality");
+        setTimeout(() => document.getElementById("tab-quality")?.scrollIntoView({ block: "start" }), 300);
+    }
     return true;
 }
 

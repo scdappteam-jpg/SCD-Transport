@@ -94,7 +94,7 @@ test('switching from attendance-only employee to EI restores the operation shell
     document: { body: {classList: {toggle: (_name: string, value: boolean) => attendance = value}}, querySelector: () => subtitle },
     showMnav: () => {}, showTab: () => {},
   });
-  vm.runInContext(fn(mobile, 'allowedMobileTabs') + '\n' + fn(mobile, 'driverCheckinFirst') + '\n' + fn(mobile, 'openRequestedMobileView'), ctx);
+  vm.runInContext(fn(mobile, 'allowedMobileTabs') + '\n' + fn(mobile, 'driverCheckinFirst') + '\n' + fn(mobile, 'qualityFirst') + '\n' + fn(mobile, 'openRequestedMobileView'), ctx);
   assert.equal(vm.runInContext('openRequestedMobileView()', ctx), true);
   assert.equal(attendance, true);
   role = 'EI_Customer';
