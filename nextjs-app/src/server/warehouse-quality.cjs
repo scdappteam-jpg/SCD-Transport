@@ -7,14 +7,14 @@ const inboundPutawayPaths=new Set(['/api/inbound/twin-scan','/api/inbound/move-l
 const clean = value => String(value || '').replace(/[^A-Za-z0-9]/g,'').toUpperCase();
 const identity = job => crypto.createHash('sha256').update(JSON.stringify([job.houseNumber,job.hawbNumber||'',job.onhandNumber||'',job.trackType||'Single',job.stickerColor||'',job.inboundStickerColor||''])).digest('hex');
 function fail(message, statusCode=409) { throw Object.assign(new Error(message),{statusCode}); }
-function roles(actor, allowed) { if (!actor || !allowed.includes(actor.role)) fail('ไม่มีสิทธิ์ดำเนินการ QA/ติดแท็ก',403); }
+function roles(actor, allowed) { if (!actor || !allowed.includes(actor.role)) fail('ไม่มีสิทธิ์ดำเนินการ QC/ติดแท็ก',403); }
 function matchingCodes(db, job) {
     const refs = references.grouped(job,references.createIndex(db.jobs || []));
     return new Set([job.houseNumber,...refs.house,...refs.onhand].map(clean).filter(Boolean));
 }
 // Carton labels encode House + "+" + carton number (4840815431+0004); the scanner drops the "+",
 // so 48408154310004 counts as House 4840815431 when the tail is a 3-4 digit carton number
-// within the House's piece count. The tag records the House, so QA may scan another carton.
+// within the House's piece count. The tag records the House, so QC may scan another carton.
 function labelCode(code, expected, job) {
     const value = clean(code);
     if (expected.has(value)) return value;
@@ -93,16 +93,16 @@ function tagPlan(db, job, actor, p, scans, at) {
     return {revision:revision+1,mode,tags,taggedBy:actor.id,taggedAt:at};
 }
 function approvalPlan(db, job, actor, p, scans, at) {
-    // WH staff rotate duties, so they may QA too; never a House they tagged themselves (below).
+    // WH staff rotate duties, so they may QC too; never a House they tagged themselves (below).
     roles(actor,['QA_Inspector','Check_House','WH_Staff','WH3_TeamLeader']);
     const tagging = job.tagInspection;
     if (!tagging) fail('ยังไม่มีบันทึกติดแท็ก');
-    if (tagging.taggedBy===actor.id) fail('ผู้ติดแท็กและผู้ตรวจ QA ต้องเป็นคนละคน',403);
-    if (p.expectedRevision!==tagging.revision) fail('แท็กเปลี่ยนแล้ว ต้องสแกน QA ใหม่');
+    if (tagging.taggedBy===actor.id) fail('ผู้ติดแท็กและผู้ตรวจ QC ต้องเป็นคนละคน',403);
+    if (p.expectedRevision!==tagging.revision) fail('แท็กเปลี่ยนแล้ว ต้องสแกน QC ใหม่');
     if (job.csRejected || job.status==='Cancelled') fail('งานถูกพักหรือยกเลิก');
     const tags = scanSet(db,job,tagging.mode,scans);
     if (tags.some((tag,i)=>tag.barcode!==tagging.tags[i].barcode)) fail('ผลสแกนไม่ตรงกับแท็กที่ลงทะเบียน');
-    if (tags.some(tag=>tagging.tags.some(original=>original.imageHash===tag.imageHash))) fail('QA ต้องถ่ายรูปใหม่เอง ไม่ใช้รูปเดิมของผู้ติดแท็ก');
+    if (tags.some(tag=>tagging.tags.some(original=>original.imageHash===tag.imageHash))) fail('QC ต้องถ่ายรูปใหม่เอง ไม่ใช้รูปเดิมของผู้ติดแท็ก');
     // Master/Flight at approval time: a later change needs a House + Master pair scan.
     return {id:crypto.randomUUID(),revision:tagging.revision,approvedBy:actor.id,approvedAt:at,tags,reference:require('./pair-scan.cjs').reference(job)};
 }
@@ -118,8 +118,8 @@ function approved(job) {
     const tag=job.tagInspection,qa=job.qaApproval;
     return Boolean(tag && qa && tag.identity===identity(job) && qa.revision===tag.revision && qa.approvedBy && qa.approvedBy!==tag.taggedBy && qa.tags?.length===tag.tags?.length && qa.tags.every((t,i)=>t.barcode===tag.tags[i].barcode));
 }
-function assertApproved(job) { inbound.assertNotHeld(job); if (!approved(job)) fail('ไม่อนุญาตให้ย้ายของจนกว่า QA จะอนุมัติ'); }
-// The current tag (not changed since tagging). Put-away comes before QA, so QA can check the goods at the Location.
+function assertApproved(job) { inbound.assertNotHeld(job); if (!approved(job)) fail('ไม่อนุญาตให้ย้ายของจนกว่า QC จะอนุมัติ'); }
+// The current tag (not changed since tagging). Put-away comes before QC, so QC can check the goods at the Location.
 function tagged(job) { return Boolean(job.tagInspection && job.tagInspection.identity===identity(job)); }
 function assertTagged(job) { inbound.assertNotHeld(job); if (!tagged(job)) fail('ต้องติดแท็กก่อนเก็บเข้า Location'); }
 function assertStoredLocation(db,job){
@@ -151,8 +151,8 @@ function enforceMovement(db,path,p) {
     for (const job of movementJobs(db,path,p)) {
         inbound.assertNotHeld(job);
         // Core cargo gates must not depend on a rollout flag or a client flag.
-        // Receiving put-away (until the receipt is closed) needs the tag; QA is then done at the Location.
-        // Every other move, and any move after closing, still needs QA approval.
+        // Receiving put-away (until the receipt is closed) needs the tag; QC is then done at the Location.
+        // Every other move, and any move after closing, still needs QC approval.
         if (inboundPutawayPaths.has(path) && !job.inboundClosedAt && !approved(job)) assertTagged(job);
         else assertApproved(job);
         // Lithium: document + Console Office scan before goods leave storage.
@@ -163,7 +163,7 @@ function enforceMovement(db,path,p) {
         if (!inboundPutawayPaths.has(path) && path !== '/api/warehouse/location/release') require('./inbound-receipts.cjs').assertReceiptComplete(job);
         if(inboundPutawayPaths.has(path))inbound.assertPutaway(db,job,p);
         if (relocates(db,job,path,p)) p.moveScan = moveScan(db,job,p);
-        if (p.trackType && p.trackType!==(job.trackType||'Single')) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QA ใหม่ก่อนย้าย');
+        if (p.trackType && p.trackType!==(job.trackType||'Single')) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QC ใหม่ก่อนย้าย');
     }
 }
 module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,tagged,assertTagged,assertApproved,assertStoredLocation,enforceMovement,movementPaths};

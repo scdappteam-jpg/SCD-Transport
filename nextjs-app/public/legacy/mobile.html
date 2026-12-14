@@ -100,9 +100,9 @@
               <h1>ตั้งรหัส PIN ใหม่</h1>
               <div class="step-note">รหัสนี้ใช้ชุดเดียวกันทั้งระบบงาน ทะเบียนบุคลากร และการลงเวลา</div>
               <label for="mobileNewCredential">PIN ใหม่ 6 หลัก</label>
-              <input id="mobileNewCredential" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]{6}" placeholder="กรอกตัวเลข 6 หลัก">
+              <input id="mobileNewCredential" data-required type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]{6}" placeholder="กรอกตัวเลข 6 หลัก">
               <label for="mobileConfirmCredential">ยืนยัน PIN ใหม่</label>
-              <input id="mobileConfirmCredential" type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]{6}" placeholder="กรอก PIN ซ้ำอีกครั้ง">
+              <input id="mobileConfirmCredential" data-required type="password" inputmode="numeric" autocomplete="new-password" maxlength="6" pattern="[0-9]{6}" placeholder="กรอก PIN ซ้ำอีกครั้ง">
               <button id="mobileSaveCredentialBtn" type="button">บันทึก PIN และเข้าสู่ระบบ</button>
               <div id="mobileCredentialStatus" class="login-status" role="status"></div>
             </div>
@@ -152,8 +152,8 @@
         </button>
         <button class="action-card" type="button" data-mobile-tab="quality">
           <span class="action-icon"><i data-lucide="scan-barcode" aria-hidden="true"></i></span>
-          <b>แท็ก/QA</b>
-          <small>ติดแท็ก · QA ตรวจ</small>
+          <b>แท็ก/QC</b>
+          <small>ติดแท็ก · QC ตรวจ</small>
         </button>
         <button class="action-card" type="button" data-mobile-tab="move">
           <span class="action-icon"><i data-lucide="move" aria-hidden="true"></i></span>
@@ -265,17 +265,17 @@
           <span>เลือก WH3/TG/TGINT/BFS ในแต่ละแถว House ด้านบน ไม่ใช้ปลายทางรวมทั้งงาน</span>
         </div>
         <label>ผู้ตรวจสอบ / Inspector</label>
-        <input id="driverInspectorName" autocomplete="off" placeholder="ชื่อผู้ตรวจสอบ">
+        <input id="driverInspectorName" data-required autocomplete="off" placeholder="ชื่อผู้ตรวจสอบ">
         <label>เจ้าหน้าที่รับของ / Receiver</label>
-        <input id="driverReceiverName" autocomplete="off" placeholder="ชื่อผู้รับของ">
+        <input id="driverReceiverName" data-required autocomplete="off" placeholder="ชื่อผู้รับของ">
         <label>สถานที่สิ้นสุด / End Place</label>
         <input id="driverEndPlace" readonly="readonly" value="คำนวณจากปลายทางของแต่ละ House">
         <label>รูปสินค้า / Product Photos (ถ่ายสดในแอป ได้หลายรูป)</label>
-        <input id="productImages" type="file" accept="image/*" capture="environment" multiple="multiple">
+        <input id="productImages" data-required type="file" accept="image/*" capture="environment" multiple="multiple">
         <label>รูปใบ Cargo / Cargo Form Photos (ถ่ายสดในแอป ได้หลายรูป)</label>
-        <input id="cargoImages" type="file" accept="image/*" capture="environment" multiple="multiple">
+        <input id="cargoImages" data-required type="file" accept="image/*" capture="environment" multiple="multiple">
         <label>รูปปิดประตูตู้/ท้ายรถ / Closed Door Audit Photo</label>
-        <input id="doorClosedImages" type="file" accept="image/*" capture="environment" multiple="multiple">
+        <input id="doorClosedImages" data-required type="file" accept="image/*" capture="environment" multiple="multiple">
         <button id="simulatePickupEvidenceBtn" type="button" class="soft" hidden>สร้างหลักฐานจำลองสำหรับ SIT</button>
         <small id="simulatePickupEvidenceHint" hidden>สร้างเฉพาะรูปหลักฐานจำลองสำหรับทดสอบ Full Loop ของ House SIT — ใช้กับงานจริงไม่ได้</small>
         </div>
@@ -304,7 +304,7 @@
         <div class="guided-module-head"><h2>ขั้นตอนรับเข้า WH3</h2><div id="inboundFlowSummary" class="guided-mini-flow"><span>1 สแกน House</span><span>2 ตรวจเอกสาร</span><span>3 Routing</span><span>4 จัดเก็บ</span><span>5 ปิดงาน</span></div></div>
         <label>House Number</label>
         <div class="scan-input-row">
-          <input id="scanHouse" inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด House เช่น 4840778797">
+          <input id="scanHouse" data-required inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด House เช่น 4840778797">
           <button id="cameraScanBtn" type="button" class="soft">สแกนด้วยกล้อง / Camera</button>
         </div>
         <input id="scanHouseFile" type="file" accept="image/*" capture="environment" hidden>
@@ -415,7 +415,7 @@
           <label>Dimension</label>
           <input id="dimensionText" autocomplete="off" placeholder="เช่น 120 x 120 x 80 cm">
         <label>Location ID</label>
-        <input id="scanLocation" inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด Location หรือกด เลือกโซน">
+        <input id="scanLocation" data-required inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด Location หรือกด เลือกโซน">
         <button data-no-i18n id="putawayFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
           <label style="font-size:12px;font-weight:600">จำนวนพาเลท
@@ -468,7 +468,7 @@
           <div><h2>เริ่มด้วยการสแกน House</h2><p>ใช้กล้องหรือเครื่องยิงบาร์โค้ด เมื่อพบงานแล้วระบบจึงเปิดรายละเอียด</p></div>
           <label>House Number</label>
           <div class="scan-input-row">
-            <input id="terminalHouse" autocomplete="off" placeholder="สแกนเลข House เช่น 4840778797">
+            <input id="terminalHouse" data-required autocomplete="off" placeholder="สแกนเลข House เช่น 4840778797">
             <button id="outboundCameraScanBtn" type="button" class="primary-command">สแกนด้วยกล้อง / Camera</button>
           </div>
           <button id="confirmOutboundHouseBtn" type="button">ตรวจสอบและเริ่มงาน</button>
@@ -482,7 +482,7 @@
           <div class="step-tracker" data-step-key="outbound_locate" data-step-name="Location & Find Goods"></div>
           <div id="outboundLocationInfo" class="soft-note"></div>
           <label for="outboundFoundScan">สแกนป้าย House ที่ตัวสินค้า / Scan House label</label>
-          <input id="outboundFoundScan" autocomplete="off" placeholder="ยิงบาร์โค้ด House ที่ตัวสินค้า">
+          <input id="outboundFoundScan" data-required autocomplete="off" placeholder="ยิงบาร์โค้ด House ที่ตัวสินค้า">
           <button id="locateGoodsBtn" type="button">เจอสินค้าแล้ว / Confirm found</button>
         </section>
 
@@ -498,7 +498,7 @@
             <button id="eiApproveBtn" type="button" class="soft">EI อนุมัติ / EI Approve</button>
           </div>
           <label for="eiProofImage">รูปเอกสารที่ EI เซ็น / EI signed proof</label>
-          <input id="eiProofImage" type="file" accept="image/*,application/pdf" capture="environment">
+          <input id="eiProofImage" data-required type="file" accept="image/*,application/pdf" capture="environment">
         </section>
 
         <section class="inbound-step outbound-workflow-detail" hidden>
@@ -625,7 +625,7 @@
         <section class="billing-step">
           <h3>1. Review</h3>
           <label>House Number</label>
-          <input id="billingHouse" autocomplete="off" placeholder="สแกนหรือพิมพ์เลข House">
+          <input id="billingHouse" data-required autocomplete="off" placeholder="สแกนหรือพิมพ์เลข House">
           <label>ตรวจเอกสาร / Document review</label>
           <textarea id="billingReviewNote" rows="3" placeholder="ใบชั่งน้ำหนัก / Cargo Transfer / Loading Detail / เอกสารหน้างาน"></textarea>
           <div class="button-row two">
@@ -667,17 +667,17 @@
       </section>
       <section class="mobile-panel" id="tab-move" data-no-i18n>
         <h2>ย้าย Location</h2>
-        <p class="mv-hint">ยิง House → ยิง Location ใหม่ → ยิงกล่องที่ย้าย แล้วกดยืนยัน · ย้ายแล้ว QA ยังผ่านเหมือนเดิม</p>
+        <p class="mv-hint">ยิง House → ยิง Location ใหม่ → ยิงกล่องที่ย้าย แล้วกดยืนยัน · ย้ายแล้ว QC ยังผ่านเหมือนเดิม</p>
         <p id="mvOk" class="mv-ok" role="status" hidden></p>
         <label class="mv-l" for="mvHouse"><span class="mv-n">1</span>เลข House</label>
         <div class="mv-row">
-          <input id="mvHouse" inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด House แล้วกด Enter">
+          <input id="mvHouse" data-required inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด House แล้วกด Enter">
           <button id="mvHouseCam" type="button" class="soft">สแกนกล้อง</button>
         </div>
         <div id="mvInfo"></div>
         <div id="mvRest" hidden>
           <label class="mv-l" for="mvLoc"><span class="mv-n">2</span>Location ใหม่</label>
-          <input id="mvLoc" inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด Location เช่น B-02">
+          <input id="mvLoc" data-required inputmode="text" autocomplete="off" placeholder="ยิงบาร์โค้ด Location เช่น B-02">
           <button data-no-i18n id="mvLocPick" type="button" class="soft">เลือกโซน / ดูความจุ</button>
           <label class="mv-l" for="mvCarton"><span class="mv-n">3</span>ยิงบาร์โค้ดกล่องที่ย้าย (อย่างน้อย 1 กล่อง)</label>
           <div class="mv-row">
@@ -741,21 +741,21 @@
             <p id="mqPhotoCount" class="mq-photo-count" role="status"></p>
             <button id="mqPhotoClear" type="button" class="soft" hidden>ถ่ายใหม่ทั้งหมด</button>
             <button id="mqTagBtn" type="button" class="primary-command">ยืนยัน ลงทะเบียนแท็ก</button>
-            <button id="mqQaBtn" type="button" class="primary-command">ยืนยัน QA ผ่าน</button>
+            <button id="mqQaBtn" type="button" class="primary-command">ยืนยัน QC ผ่าน</button>
           </div>
           <p id="mqMsg" class="m-msg" role="status"></p>
         </section>
         <section class="inbound-step" id="mqPairSection" hidden>
-          <p class="step-note">Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนให้ตรงก่อนปล่อยสินค้า</p>
+          <p class="step-note">Master หรือ Flight เปลี่ยนหลังผ่าน QC ต้องสแกนให้ตรงก่อนปล่อยสินค้า</p>
           <div id="mqPairInfo" class="soft-note" role="status"></div>
           <label for="mqPairHouse">บาร์โค้ดบน (House)</label>
           <div class="button-row two">
-            <input id="mqPairHouse" autocomplete="off" placeholder="ยิงหรือพิมพ์เลข House">
+            <input id="mqPairHouse" data-required autocomplete="off" placeholder="ยิงหรือพิมพ์เลข House">
             <button id="mqPairHouseCam" type="button" class="soft">สแกนด้วยกล้อง</button>
           </div>
           <label for="mqPairMaster">บาร์โค้ดล่าง (Master)</label>
           <div class="button-row two">
-            <input id="mqPairMaster" autocomplete="off" placeholder="ยิงหรือพิมพ์เลข Master">
+            <input id="mqPairMaster" data-required autocomplete="off" placeholder="ยิงหรือพิมพ์เลข Master">
             <button id="mqPairMasterCam" type="button" class="soft">สแกนด้วยกล้อง</button>
           </div>
           <button id="mqPairBtn" type="button" class="primary-command">ตรวจคู่บาร์โค้ด</button>
@@ -899,7 +899,7 @@
             <option value="CargoForm">ใบ Cargo</option>
             <option value="Other">อื่นๆ</option>
           </select>
-          <input id="foDocFile" type="file" accept="image/*" capture="environment" multiple="multiple" class="fo-file">
+          <input id="foDocFile" data-required type="file" accept="image/*" capture="environment" multiple="multiple" class="fo-file">
           <button type="button" id="foDocUploadBtn" class="fo-primary-btn">อัปโหลดเอกสาร</button>
           <div id="foDocResult" class="fo-doc-result"></div>
         </div>
@@ -1032,15 +1032,15 @@
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
     <script src="lucide.min.js"></script>
-    <script src="busy-indicator.js?v=20261204&amp;popup=3"></script><script src="required-fields.js?v=20261214"></script>
+    <script src="busy-indicator.js?v=20261204&amp;popup=3"></script><script src="required-fields.js?v=20261214&amp;qc=20261214"></script>
     <script src="browser-guide.js?v=20261210"></script>
     <script src="config.js"></script>
     <script src="live-scan.js?v=20261029-close-camera&amp;walk=1"></script>
     <script src="move-cartons.js?v=20261203b"></script>
     <script src="transport-round-core.js?v=20261124-cargo-gates&amp;f13f4=1&amp;qaphoto=1&amp;qacoming=1"></script>
     <script src="receipt-core/index.js?cargo=20261124&amp;v=3-zero-receipt"></script>
-    <script src="receipt-correction-ui.js?v=20261208&amp;stampgps=2"></script>
-    <script src="inbound-receipt-ui.js?v=3-preview-labels&amp;cargo=20261124"></script>
+    <script src="receipt-correction-ui.js?v=20261208&amp;stampgps=2&amp;qc=20261214"></script>
+    <script src="inbound-receipt-ui.js?v=3-preview-labels&amp;cargo=20261124&amp;qc=20261214"></script>
     <script src="inbound-flight-ui.js?v=4-risk-preview"></script>
   <script src="driver-dock-core.js?v=20261031-one-vehicle-one-dock-confirmed-reconcile"></script>
   <script src="offline-sync.js?v=20261129"></script>
@@ -1052,13 +1052,13 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1&amp;qc=20261214"></script>
   <script src="driver-wizard.js?v=20261208-units&amp;postqa=1&amp;newjobs=1"></script>
-  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9&amp;postqa=1&amp;qaphoto=1&amp;qawaitmsg=1&amp;putfirst=1&amp;qacoming=1&amp;qaclose=1"></script>
-  <script src="wh-receive-wizard.js?v=20261208b&amp;qcret=1&amp;walk=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;waitpop=1&amp;qaclose=1&amp;tools=1&amp;closeask=1&amp;nofull=1"></script>
-  <script src="move-tab.js?v=20261210"></script>
+  <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9&amp;postqa=1&amp;qaphoto=1&amp;qawaitmsg=1&amp;putfirst=1&amp;qacoming=1&amp;qaclose=1&amp;qc=20261214"></script>
+  <script src="wh-receive-wizard.js?v=20261208b&amp;qcret=1&amp;walk=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;waitpop=1&amp;qaclose=1&amp;tools=1&amp;closeask=1&amp;nofull=1&amp;qc=20261214"></script>
+  <script src="move-tab.js?v=20261210&amp;qc=20261214"></script>
   <script src="job-photos.js?v=20261210c"></script>
-  <script src="outbound-wizard.js?v=20261209&amp;wh3approve=1&amp;qcwait=9&amp;pair=1&amp;walk=1"></script>
+  <script src="outbound-wizard.js?v=20261209&amp;wh3approve=1&amp;qcwait=9&amp;pair=1&amp;walk=1&amp;qc=20261214"></script>
   </body>
 </html>
 

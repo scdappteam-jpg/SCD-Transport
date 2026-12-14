@@ -49,7 +49,7 @@ test('all provisioned roles have explicit mobile access; unknown roles get no op
   for (const role of ['People_Viewer', 'Employee']) assert.deepEqual(tabs(role), ['attendance'], role);
   // CS and the console office follow jobs on the phone: job photos plus attendance.
   for (const role of ['CS', 'Console_Office']) assert.deepEqual(tabs(role), ['photos', 'attendance'], role);
-  // Taggers and QA work on the phone: tag/QA scan, job photos and attendance.
+  // Taggers and QC work on the phone: tag/QC scan, job photos and attendance.
   for (const role of ['Tagging_Staff', 'QA_Inspector']) assert.deepEqual(tabs(role), ['quality', 'photos', 'attendance'], role);
   for (const role of ['Admin', 'Executive']) assert.deepEqual(tabs(role), ['pickup', 'inbound', 'quality', 'move', 'photos', 'outbound', 'billing', 'attendance'], role);
   assert.deepEqual(tabs('Driver'), ['attendance', 'pickup']);

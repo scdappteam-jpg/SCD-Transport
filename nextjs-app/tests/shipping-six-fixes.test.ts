@@ -21,14 +21,14 @@ test('CS confirmed-history API keeps Master Onhand House and units for the histo
  const ctx=vm.createContext({req:{method:'GET'},pathname:'/api/jobs/cs-history',res:{},readDb:()=>({jobs:[job]}),shippingPresentation:view,formatBangkok:(s:string)=>s,sendJson:(_r:unknown,status:number,body:unknown)=>({status,body})});
  const r=await vm.runInContext(`(async()=>{${api.slice(start,end)}})()`,ctx);assert.equal(r.status,200);assert.equal(r.body.jobs[0].mawbNumber,job.mawbNumber);assert.equal(r.body.jobs[0].onhandNumber,job.onhandNumber);assert.deepEqual({...r.body.jobs[0].packageCounts},job.packageCounts);
 });
-test('PDF derives QA from the approved matching revision and never trusts a stale raw qaVerified flag',()=>{
- const job={houseNumber:'SIT-QA',cargoTransferIssuedAt:'2026-11-24T05:00:00Z'};
+test('PDF derives QC from the approved matching revision and never trusts a stale raw qaVerified flag',()=>{
+ const job={houseNumber:'SIT-QC',cargoTransferIssuedAt:'2026-11-24T05:00:00Z'};
  quality.applyTag(job,{mode:'Single',stickerColor:'Blue',revision:1,taggedBy:'tagger',tags:[{barcode:'SITQA',imageHash:'tag-image'}]});
  Object.assign(job,{qaApproval:{revision:1,approvedBy:'qa',tags:[{barcode:'SITQA',imageHash:'new-image'}]}});
  assert.equal(quality.approved(job),true);const db={jobs:[job]};const find=()=>job;
- assert.equal(pdf.select(db,['SIT-QA'],find)[0].rows[0].inspected,true);
+ assert.equal(pdf.select(db,['SIT-QC'],find)[0].rows[0].inspected,true);
  Object.assign(job,{qaVerified:true,qaApproval:{revision:0,approvedBy:'qa',tags:[{barcode:'SITQA'}]}});
- assert.equal(pdf.select(db,['SIT-QA'],find)[0].rows[0].inspected,false);
+ assert.equal(pdf.select(db,['SIT-QC'],find)[0].rows[0].inspected,false);
 });
 test('single and batch invoice documents retain both CTN and PLT rather than a primary pieceCount',()=>{
  const job={houseNumber:'SIT-1',packageCounts:{PLT:26,CTN:32},pieceCount:26};
@@ -56,12 +56,12 @@ test('SIT invoice UI explicitly marks test documents while actual billing accoun
  }
 });
 
-test('QA distinguishes scanner rate limits and scanner contract failures without exposing arbitrary gateway errors',()=>{
+test('QC distinguishes scanner rate limits and scanner contract failures without exposing arbitrary gateway errors',()=>{
  const app=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8');
  const fn=app.match(/^function apiErrorMessage\([\s\S]*?^}/m)![0];const ctx=vm.createContext({});vm.runInContext(fn,ctx);
- const limited='บริการอ่านบาร์โค้ดจำกัดจำนวนคำขอชั่วคราว กรุณารอแล้วลองใหม่ ยังไม่อนุมัติ QA';
+ const limited='บริการอ่านบาร์โค้ดจำกัดจำนวนคำขอชั่วคราว กรุณารอแล้วลองใหม่ ยังไม่อนุมัติ QC';
  ctx.message=limited;assert.equal(vm.runInContext('apiErrorMessage("/api/warehouse/quality/tag",503,{error:message},"")',ctx),limited);
- const contract='บริการสแกนยังไม่รองรับโหมด Barcode-only สำหรับ QA';ctx.message=contract;
+ const contract='บริการสแกนยังไม่รองรับโหมด Barcode-only สำหรับ QC';ctx.message=contract;
  assert.equal(vm.runInContext('apiErrorMessage("/api/warehouse/quality/scan",503,{error:message},"")',ctx),contract);
  assert.doesNotMatch(vm.runInContext('apiErrorMessage("/api/warehouse/quality/tag",502,{error:"private stack"},"")',ctx),/private stack/);
 });

@@ -44,14 +44,14 @@ test('driver GPS refreshes the ETA only on Houses that driver is bringing back t
     assert.equal(db.jobs[2].etaWh3At, undefined);
 });
 
-test('a Master or Flight change after QA needs a House + Master pair scan; a mismatch never releases', () => {
+test('a Master or Flight change after QC needs a House + Master pair scan; a mismatch never releases', () => {
     const job: Row = { houseNumber: 'H1', hawbNumber: '4840001', mawbNumber: '205-1111', flightNo: 'TG640', qaApproval: { approvedAt: '2026-11-27T00:00:00Z', reference: pair.reference({ mawbNumber: '205-1111', flightNo: 'TG640' }) } };
     const db = { jobs: [job] };
     assert.equal(pair.required(job), false);
     job.flightNo = 'TG642';
     assert.equal(pair.required(job), true);
     assert.throws(() => pair.assertCurrent(job), /สแกนคู่บาร์โค้ด/);
-    assert.throws(() => pair.scan(db, { id: 'D', role: 'Driver' }, { houseNumber: 'H1', houseCode: 'H1', masterCode: '2051111' }, 't'), /QA/);
+    assert.throws(() => pair.scan(db, { id: 'D', role: 'Driver' }, { houseNumber: 'H1', houseCode: 'H1', masterCode: '2051111' }, 't'), /QC/);
     const bad = pair.scan(db, { id: 'Q', role: 'QA_Inspector' }, { houseNumber: 'H1', houseCode: '4840001', masterCode: '205-9999' }, 't1');
     assert.equal(bad.ok, false);
     assert.match(bad.error, /ไม่ตรง Master ล่าสุด/);

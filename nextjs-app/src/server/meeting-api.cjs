@@ -35,7 +35,7 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         allowed(actor,['Admin']);
         if(method!=='POST')fail('Method not allowed',405);
         if(typeof p.enabled!=='boolean'||typeof p.geofencingEnabled!=='boolean'||!Number.isSafeInteger(p.queueMinutes)||p.queueMinutes<1||p.queueMinutes>120)fail('ระบุ enabled, Geofencing และนาทีต่อคิวให้ถูกต้อง');
-        if(p.enabled&&p.acknowledgeExistingJobs!==true)fail('ต้องยืนยันว่ากติกา QA จะครอบคลุมงานเดิมที่ยังไม่ผ่าน QA ด้วย');
+        if(p.enabled&&p.acknowledgeExistingJobs!==true)fail('ต้องยืนยันว่ากติกา QC จะครอบคลุมงานเดิมที่ยังไม่ผ่าน QC ด้วย');
         if(p.geofencingEnabled&&(!(db.hr?.checkInLocations||[]).some(l=>l.active!==false&&l.testOnly!==true&&!(Array.isArray(l.onlyEmployeeIds)&&l.onlyEmployeeIds.length))||!db.hr?.settings?.attendance?.enforceAssignedLocations))fail('ตั้งค่าพิกัดจริงและเปิดบังคับจุดเช็คอินใน HR ก่อนเปิด Geofencing');
         const sitHouseNumbers=p.sitHouseNumbers===undefined?(db.meetingSafety?.sitHouseNumbers||[]):p.sitHouseNumbers;
         if(!Array.isArray(sitHouseNumbers)||sitHouseNumbers.length>100||sitHouseNumbers.some(h=>typeof h!=='string'||!/^SIT[-A-Z0-9]/i.test(h)||!db.jobs.some(j=>j.houseNumber===h)))fail('เปิดทดสอบได้เฉพาะเลข SIT ที่มีอยู่ในระบบ ห้ามระบุงานจริง');
@@ -52,10 +52,10 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
     if(path==='/api/warehouse/quality'&&method==='GET'){
         const pairScan=require('./pair-scan.cjs'),userName=id=>id?((db.users||[]).find(u=>u.id===id)?.name||id):'';
         const term=String(query.query||'').trim().toLowerCase();
-        // waiting=tag: goods received, no tag yet; waiting=qa: tagged but not yet QA-approved;
-        // waiting=pair: passed QA before, then Master/Flight changed, so needs a House + Master pair scan.
-        // waiting=putaway: tagged, not yet in a Location, so QA cannot check it yet (shown to QA as "coming").
-        // waiting=close: QA passed, still open: QA closes the receipt (the receiver does not come back).
+        // waiting=tag: goods received, no tag yet; waiting=qa: tagged but not yet QC-approved;
+        // waiting=pair: passed QC before, then Master/Flight changed, so needs a House + Master pair scan.
+        // waiting=putaway: tagged, not yet in a Location, so QC cannot check it yet (shown to QC as "coming").
+        // waiting=close: QC passed, still open: QC closes the receipt (the receiver does not come back).
         const waiting=query.waiting==='tag'?j=>Boolean(j.inboundReceipt)&&!j.tagInspection&&!j.csRejected&&!j.outboundPickedAt:query.waiting==='qa'?j=>Boolean(j.tagInspection)&&Boolean(j.warehouseLocation||j.locationId)&&!qa.approved(j)&&!j.csRejected:query.waiting==='pair'?j=>Boolean(j.qaApproval||j.pairScanRef||j.pairScanAt)&&pairScan.required(j):query.waiting==='putaway'?j=>Boolean(j.tagInspection)&&!(j.warehouseLocation||j.locationId)&&!qa.approved(j)&&!j.csRejected&&!j.inboundClosedAt:query.waiting==='close'?j=>qa.approved(j)&&Boolean(j.inboundOpenedAt)&&!j.inboundClosedAt&&Boolean(j.warehouseLocation||j.locationId)&&!j.csRejected:()=>true;
         return {policy,actor:{id:actor.id,role:actor.role},jobs:(db.jobs||[]).filter(j=>!['Billed','InvoiceSent','Cancelled'].includes(j.status)&&waiting(j)&&(!term||[j.houseNumber,j.hawbNumber,j.onhandNumber,j.mawbNumber,j.customerName,j.invoiceNo].some(v=>String(v||'').toLowerCase().includes(term)))).slice(0,100).map(j=>({houseNumber:j.houseNumber,hawbNumber:j.hawbNumber||'',onhandNumber:j.onhandNumber||'',master:j.mawbNumber||'',customerName:j.customerName||'',invoiceNo:j.invoiceNo||'',shipmentSource:j.shipmentSource||'SCD',status:j.status,updatedAt:j.updatedAt,trackType:j.trackType||'Single',stickerColor:j.inboundStickerColor||j.stickerColor||'',flightNo:j.flightNo||'',location:j.warehouseLocation||j.locationId||'',pairScanRequired:pairScan.required(j),lastPairScan:(j.pairScanHistory||[]).slice(-1)[0]||null,taggedByName:userName(j.tagInspection?.taggedBy),approvedByName:userName(j.qaApproval?.approvedBy),tagInspection:j.tagInspection||null,qaApproval:j.qaApproval||null,qaApproved:qa.approved(j),qaRequired:true,inboundOpenedAt:j.inboundOpenedAt||'',inboundClosedAt:j.inboundClosedAt||''}))};
     }
@@ -89,14 +89,14 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         const record=qa.tagPlan(db,job,actor,p,scans,at);
         const files=saveFiles(job.houseNumber,'TaggingBarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);
         qa.applyTag(job,record);job.updatedAt=at;
-        await alert(`แท็ก House ${job.houseNumber} เปลี่ยน revision ${record.revision} ต้องสแกน QA ใหม่ — ตรวจระบบป้ายเดิม ไม่สั่งพิมพ์ป้ายซ้ำ`);
+        await alert(`แท็ก House ${job.houseNumber} เปลี่ยน revision ${record.revision} ต้องสแกน QC ใหม่ — ตรวจระบบป้ายเดิม ไม่สั่งพิมพ์ป้ายซ้ำ`);
         return {ok:true,tagInspection:record,qaApproved:false,mutated:true};
     }
     if(path==='/api/warehouse/quality/scan'){
         const record=qa.approvalPlan(db,job,actor,p,scans,at);
         const files=saveFiles(job.houseNumber,'QABarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);
         job.qaApproval=record;job.qaHistory=[...job.qaHistory||[],record];job.updatedAt=at;
-        // Put-away comes before QA now: a stored Pair House with a complete count is ready for the Terminal once QA passes.
+        // Put-away comes before QC now: a stored Pair House with a complete count is ready for the Terminal once QC passes.
         if(job.status==='Stored'&&(job.locationId||job.warehouseLocation)&&job.trackType==='Pair'&&require('./inbound-receipts.cjs').house(job).complete)job.status='ReadyForTerminal';
         return {ok:true,qaApproval:record,qaApproved:true,mutated:true};
     }

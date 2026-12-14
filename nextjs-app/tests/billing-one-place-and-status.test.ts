@@ -47,13 +47,13 @@ test('F4: recent jobs list shows the furthest WH3 step done, not the lagging sta
     const base = { status: 'InboundOpened', arrivedWh3At: 'T' };
     assert.equal(ctx.jobProgressTh(base), 'เปิดรับเข้า');
     assert.equal(ctx.jobProgressTh({ ...base, tagInspection: {} }), 'ติดแท็กแล้ว รอเก็บเข้า Location');
-    assert.equal(ctx.jobProgressTh({ ...base, tagInspection: {}, locationId: 'A-01' }), 'เก็บเข้า Location แล้ว รอ QA');
-    assert.equal(ctx.jobProgressTh({ ...base, qaVerified: true, locationId: 'A-01' }), 'QA ผ่านแล้ว รอปิดรับเข้า');
+    assert.equal(ctx.jobProgressTh({ ...base, tagInspection: {}, locationId: 'A-01' }), 'เก็บเข้า Location แล้ว รอ QC');
+    assert.equal(ctx.jobProgressTh({ ...base, qaVerified: true, locationId: 'A-01' }), 'QC ผ่านแล้ว รอปิดรับเข้า');
     assert.equal(ctx.jobProgressTh({ ...base, inboundClosedAt: 'T', locationId: 'A-01' }), 'เปิดรับเข้า');
     assert.match(src, /jobProgressTh\(job\) \]/);
 });
 
-test('F4: wizard order is tag → put away → QA at the Location → close', () => {
+test('F4: wizard order is tag → put away → QC at the Location → close', () => {
     const wiz = require('../public/legacy/wh-receive-wizard.js');
     const job = { inboundDocStatus: 'Found', inboundOpenedAt: '2026-12-09T01:00:00Z', inboundInspection: { checkedAt: 'T' } };
     assert.equal(wiz.stepFor({ job, receiptComplete: true }), 'tag');

@@ -1,7 +1,7 @@
 // Special cargo release control (SRS 4.3.2): Lithium and DG.
 // A Lithium or DG House may not be picked, loaded, transferred or closed out
 // of WH3 until (1) its document is attached and (2) Console Office has scanned
-// the House barcode to confirm. The QA scan required for every move stays.
+// the House barcode to confirm. The QC scan required for every move stays.
 //   Lithium: MSDS / UN38.3 / battery declaration (fileType LithiumDocument)
 //   DG:      Shipper's Declaration for Dangerous Goods (DGD) or MSDS (fileType DGDocument)
 // Lithium keeps its original fields (lithium*); DG uses dg* fields.

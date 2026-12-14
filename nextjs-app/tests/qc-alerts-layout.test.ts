@@ -6,7 +6,7 @@ const app=readFileSync(new URL('../public/legacy/app.js',import.meta.url),'utf8'
 const mw=readFileSync(new URL('../public/legacy/meeting-workflows-ui.js',import.meta.url),'utf8');
 const css=readFileSync(new URL('../public/legacy/styles.css',import.meta.url),'utf8');
 
-test('QC WH3 jobs are filtered by QA state and shown 15 per page',()=>{
+test('QC WH3 jobs are filtered by QC state and shown 15 per page',()=>{
  assert.match(mw,/const QA_PAGE_SIZE=15;/);
  assert.match(mw,/data-qa-filter="\$\{k\}"/);
  assert.match(mw,/<tr data-qa-ok="\$\{j\.qaApproved\?1:0\}">/);

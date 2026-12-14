@@ -22,7 +22,7 @@ test('in-app reader reads Code128 and QR offline, same answer shape as the Pytho
     }
 });
 
-test('QA/tag evidence scan uses the in-app reader when the Python service is down', async () => {
+test('QC/tag evidence scan uses the in-app reader when the Python service is down', async () => {
     const bytes = await barcodePng('4840815581', 'Code128');
     const file = { fileName: 'tag.png', mimeType: 'image/png', base64: 'data:image/png;base64,' + bytes.toString('base64') };
     const result = await scanImage(file, 'http://127.0.0.1:59999/scan', async () => { throw new TypeError('fetch failed'); });

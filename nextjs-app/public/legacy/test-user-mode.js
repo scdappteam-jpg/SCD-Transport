@@ -51,7 +51,7 @@
         } else {
             const select = document.createElement('select'); select.setAttribute('aria-label','ยูสทดสอบ');select.style.cssText='display:block;max-width:300px;padding:8px;margin-top:7px';
             const prompt=document.createElement('option');prompt.value='';prompt.textContent='เลือกยูสเพื่อเข้าใช้งาน';select.appendChild(prompt);
-            for (const user of config.users || []) { if(user.status==='Inactive')continue;const o=document.createElement('option');o.value=user.id;o.textContent=user.name+' · '+user.role;select.appendChild(o); }
+            for (const user of config.users || []) { if(user.status==='Inactive')continue;const o=document.createElement('option');o.value=user.id;o.textContent=user.name+' · '+String(user.role||'').replace(/^QA_Inspector$/, "QC_Inspector");select.appendChild(o); }
             select.value=config.authenticated?config.userId:'';
             select.onchange=async()=>{if(!select.value)return;select.disabled=true;try{const data=await switchUser(select.value);await config.onSwitch(select.value,data.token);}catch(e){message.textContent=e.message;}finally{select.disabled=false;}};
             box.appendChild(select);

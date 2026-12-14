@@ -9,7 +9,7 @@ const STAGES = [
     { key: 'pickup', th: 'รับสินค้าจากลูกค้า' },
     { key: 'wh3', th: 'ถึง WH3 · ลงของ' },
     { key: 'inbound', th: 'รับเข้าคลัง · เอกสาร' },
-    { key: 'quality', th: 'ติดแท็ก · QA' },
+    { key: 'quality', th: 'ติดแท็ก · QC' },
     { key: 'outbound', th: 'เตรียมส่งออก' },
     { key: 'terminal', th: 'Terminal · สนามบิน' },
     { key: 'billing', th: 'วางบิล' },
@@ -35,7 +35,7 @@ const TYPES = {
     InboundHoldEvidence: ['inbound', 'หลักฐานพักงาน'],
     InboundHoldDecision: ['inbound', 'ผลตรวจงานที่พัก'],
     TaggingBarcodeEvidence: ['quality', 'รูปติดแท็ก'],
-    QABarcodeEvidence: ['quality', 'รูป QA ตรวจแท็ก'],
+    QABarcodeEvidence: ['quality', 'รูป QC ตรวจแท็ก'],
     ReturnEvidence: ['outbound', 'หลักฐานคืนของ'],
     LithiumDocument: ['outbound', 'เอกสาร Lithium'],
     DGDocument: ['outbound', 'เอกสาร DG'],
@@ -82,7 +82,7 @@ const STATUS_STAGE = {
     InvoiceDrafted: 'billing', InvoiceSent: 'billing', Billed: 'billing', Completed: 'billing'
 };
 
-// Who saved a file, where the job keeps it: tag and QA records list their file ids.
+// Who saved a file, where the job keeps it: tag and QC records list their file ids.
 function knownUploaders(job) {
     const by = new Map();
     const add = (ids, user) => { if (user) for (const id of ids || []) if (!by.has(id)) by.set(id, user); };

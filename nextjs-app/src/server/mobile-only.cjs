@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- compatibility boundary */
-// Warehouse field writes (receiving, piece counts, tagging, QA) must come from
+// Warehouse field writes (receiving, piece counts, tagging, QC) must come from
 // the mobile app. Admin may still save from a desktop for emergencies (lost or
 // broken phone). When attendance device binding is enforced, the request must
 // also come from the phone bound to that account (PIN + device session).
@@ -15,7 +15,7 @@ const PATHS = new Set([
     '/api/qa/pair-scan'
 ]);
 const EXEMPT_ROLES = new Set(['Admin']);
-const MESSAGE = 'งานรับเข้าคลัง นับชิ้น ติดแท็ก และ QA ต้องบันทึกผ่านแอปมือถือ (mobile) เท่านั้น';
+const MESSAGE = 'งานรับเข้าคลัง นับชิ้น ติดแท็ก และ QC ต้องบันทึกผ่านแอปมือถือ (mobile) เท่านั้น';
 
 const fail = (message, statusCode, code) => { throw Object.assign(new Error(message), { statusCode, code }); };
 const header = (req, name) => String(req?.headers?.[name] || '').trim();

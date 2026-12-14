@@ -578,7 +578,7 @@ body.sidebar-collapsed .app-shell{background:var(--r-navy)!important}
 .db-sync-bar button.ghost{background:rgba(255,255,255,.18)!important;color:#fff!important}
 @media (max-width:720px){.db-sync-bar{flex-wrap:wrap;bottom:12px}}
 
-/* ════════ QA ROUND 1 — ความปลอดภัยและการเข้าถึง ════════ */
+/* ════════ QC ROUND 1 — ความปลอดภัยและการเข้าถึง ════════ */
 /* เดิมเมนูข้างถูกลบ focus ring ทิ้ง ทำให้ผู้ใช้คีย์บอร์ดมองไม่เห็นว่าอยู่ตรงไหน */
 .sidebar .nav-item:focus-visible{
   outline:2px solid #7FB0FF!important;outline-offset:-2px!important;
@@ -595,7 +595,7 @@ body.sidebar-collapsed .app-shell{background:var(--r-navy)!important}
 .zct-used{font-size:11.5px;color:#5C6B82}
 @media (max-width:720px){.zct-row{grid-template-columns:1fr 1fr}}
 
-/* ════════ QA ROUND 3 — การเข้าถึง ════════ */
+/* ════════ QC ROUND 3 — การเข้าถึง ════════ */
 /* ลิงก์ข้ามเมนู: ซ่อนไว้จนกว่าจะกด Tab */
 .skip-link{position:absolute;left:12px;top:-60px;z-index:4000;padding:10px 16px;border-radius:0 0 10px 10px;
   background:#1B4DB1;color:#fff;font-size:13px;text-decoration:none;transition:top .15s ease}
@@ -612,7 +612,7 @@ button:disabled,[aria-disabled="true"]{cursor:not-allowed!important}
 /* แถว/การ์ดที่กดได้ ต้องดูออกว่ากดได้ */
 [role="button"][tabindex="0"]{cursor:pointer}
 
-/* ════════ QA ROUND 4 — ประสบการณ์ใช้งาน ════════ */
+/* ════════ QC ROUND 4 — ประสบการณ์ใช้งาน ════════ */
 /* empty state แบบมีทางออก */
 .empty-state{display:grid;gap:6px;justify-items:center;text-align:center;padding:22px 16px;color:#5C6B82;font-size:13px}
 .empty-state b{font-size:14px;font-weight:500;color:var(--r-ink)}

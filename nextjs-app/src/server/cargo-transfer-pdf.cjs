@@ -98,7 +98,7 @@ async function render(models) {
                 const maxPadding=Math.min(14-pages[i].length,Math.floor((BOTTOM-y-footerHeight)/22));
                 for(let n=0;n<maxPadding;n++)y=cells(Array(9).fill(''),widths,y,22);
                 footer.forEach(row=>{y=cells(row.v,row.w,y,row.h);});
-                text(`S.C.D. Transport · ${model.id||'Legacy CTF'} · ${i+1}/${pages.length}\nP = มี Permit แนบ · S = X-Ray ผ่าน · I = QA ผ่าน · ชื่อที่แสดงไม่ใช่ลายเซ็น\n${model.details.updatedAt?'บันทึกท้ายใบ: '+format(model.details.updatedAt)+' โดย '+model.details.updatedBy:''}`,X,y+2,W,6.5);
+                text(`S.C.D. Transport · ${model.id||'Legacy CTF'} · ${i+1}/${pages.length}\nP = มี Permit แนบ · S = X-Ray ผ่าน · I = QC ผ่าน · ชื่อที่แสดงไม่ใช่ลายเซ็น\n${model.details.updatedAt?'บันทึกท้ายใบ: '+format(model.details.updatedAt)+' โดย '+model.details.updatedBy:''}`,X,y+2,W,6.5);
                 any=true;
             }
         }

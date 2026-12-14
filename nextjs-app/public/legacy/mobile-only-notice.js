@@ -1,11 +1,11 @@
-/* Desktop: warehouse field saves (receiving, piece counts, tag, QA) are done in
+/* Desktop: warehouse field saves (receiving, piece counts, tag, QC) are done in
  * the mobile app. The server rejects them from a desktop (except Admin); this
  * only explains it on the pages where people would try. */
 (function () {
     const TARGETS = [ "#view-wh-inbound", "#view-wh-quality", "#inboundReceiptPanel" ];
     const role = () => (typeof currentWebUser === "function" ? currentWebUser()?.role : "") || "";
     const html = '<div class="mobile-only-notice" role="note"><strong>บันทึกผ่านมือถือเท่านั้น</strong>'
-        + '<span>รับเข้าคลัง นับชิ้น ติดแท็ก และ QA ต้องบันทึกในแอปมือถือ หน้านี้ใช้ดูข้อมูล</span>'
+        + '<span>รับเข้าคลัง นับชิ้น ติดแท็ก และ QC ต้องบันทึกในแอปมือถือ หน้านี้ใช้ดูข้อมูล</span>'
         + '<a href="mobile.html" target="_blank" rel="noopener">เปิดแอปมือถือ</a></div>';
     function place() {
         const admin = role() === "Admin";

@@ -339,7 +339,7 @@
         press(j, key, 'aotBookingBtn');
       }];
       case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
-      // Master or Flight changed after QA: the server refuses to release goods until the pair is scanned.
+      // Master or Flight changed after QC: the server refuses to release goods until the pair is scanned.
       case 'load': if (j && j.pairScanRequired) return ['สแกนคู่ House + Master ก่อนโหลด', function () {
         try { showTab('quality'); } catch (e) {}
         if (window.MobileQuality && window.MobileQuality.openFromOutbound) window.MobileQuality.openFromOutbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });

@@ -46,7 +46,7 @@ test('the WH3 screen is wired into the phone page for warehouse roles and presse
     assert.deepEqual(ROLES, ['WH_Staff', 'WH3_TeamLeader']);
     for (const id of ['confirmInboundHouseBtn', 'docCheckBtn', 'openInboundBtn', 'mInspectBtn', 'inboundReceiptPanel', 'mqFindBtn', 'twinScanBtn', 'closeInboundBtn'])
         assert.match(src, new RegExp(`'${id}'`), id);
-    assert.match(src, /\/api\/warehouse\/quality\?query=/, 'reads tag / QA state');
+    assert.match(src, /\/api\/warehouse\/quality\?query=/, 'reads tag / QC state');
     // The "open the full (old) menu" link was removed: it confused the staff.
     assert.doesNotMatch(src, /scdWhWizardOff|wwFull|เปิดเมนูเต็ม/, 'no way into the old full menu');
     assert.match(src, /\$\('trackType'\)\.value = j\.trackType/, 'put-away keeps the House Track type');

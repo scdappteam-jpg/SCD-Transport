@@ -18,7 +18,7 @@ function fixture() {
 }
 function approve(db:any,job:any){
  quality.applyTag(job,quality.tagPlan(db,job,{id:'SIT-TAGGER',role:'Tagging_Staff'},{expectedRevision:job.tagInspection?.revision||0},[{barcodes:[H],imageHash:'SIT-TAG-'+Date.now()}],at));
- job.qaApproval=quality.approvalPlan(db,job,{id:'SIT-QA',role:'QA_Inspector'},{expectedRevision:job.tagInspection.revision},[{barcodes:[H],imageHash:'SIT-QA-NEW'}],at);
+ job.qaApproval=quality.approvalPlan(db,job,{id:'SIT-QC',role:'QA_Inspector'},{expectedRevision:job.tagInspection.revision},[{barcodes:[H],imageHash:'SIT-QC-NEW'}],at);
 }
 function count(job:any,qty=3){receipts.receiveCounts(job,{counts:{CTN:qty},expectedRevision:job.inboundReceipt?.revision||0,requestId:'SIT-COUNT-'+qty},'SIT-WH');}
 
@@ -31,7 +31,7 @@ test('G01 SIT: desktop/mobile receipt forms stay blocked until unloading and cur
  job.inboundDocumentCheckedAt='2026-11-24T04:00:00Z';assert.equal(receipts.receivingReady(job),false);
 });
 
-test('G02 SIT: Stored with partial counts cannot Pick or load, despite valid QA',()=>{
+test('G02 SIT: Stored with partial counts cannot Pick or load, despite valid QC',()=>{
  const {db,job}=fixture();job.status='Stored';count(job,2);approve(db,job);
  const before=structuredClone(db);for(const path of ['/api/outbound/picking','/api/outbound/load-bay','/api/outbound/transfer-form'])assert.throws(()=>quality.enforceMovement(db,path,{houseNumber:H}),/ยอดรับจริงครบ/);
  assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(before)));count(job,3);approve(db,job);assert.doesNotThrow(()=>quality.enforceMovement(db,'/api/outbound/picking',{houseNumber:H}));
@@ -63,9 +63,9 @@ test('G04 SIT: pause, missing documents, mixed plate or mixed driver prevent bot
  }
 });
 
-test('G05 SIT: disabled rollout flags cannot bypass QA or pickup evidence; protected state is unchanged',()=>{
+test('G05 SIT: disabled rollout flags cannot bypass QC or pickup evidence; protected state is unchanged',()=>{
  const {db,job}=fixture();delete job.qaRequired;const protectedBefore=JSON.stringify({users:db.users,hr:db.hr,other:db.jobs[1]});const before=structuredClone(db);
- for(const path of quality.movementPaths)assert.throws(()=>quality.enforceMovement(db,path,{houseNumber:H}),/QA|ติดแท็ก/);
+ for(const path of quality.movementPaths)assert.throws(()=>quality.enforceMovement(db,path,{houseNumber:H}),/QC|ติดแท็ก/);
  assert.throws(()=>driver.preflight(db,'/api/pickup/load',{houseNumber:H},{id:'SIT-DRIVER',role:'Driver'},at),/แนบ/);
  assert.deepEqual(JSON.parse(JSON.stringify(db)),JSON.parse(JSON.stringify(before)));assert.equal(JSON.stringify({users:db.users,hr:db.hr,other:db.jobs[1]}),protectedBefore);
 });

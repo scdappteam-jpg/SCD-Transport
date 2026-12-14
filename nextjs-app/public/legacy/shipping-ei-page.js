@@ -110,7 +110,7 @@
             runAction(permit, async () => {
                 let reason = "";
                 if (permit.dataset.permit === "Rejected") {
-                    reason = (await scdPrompt({ title: "ตีกลับใบตรวจปล่อย " + permit.dataset.house, note: "ระบบจะแจ้งหัวหน้าคลังให้พิจารณาพักสินค้า", label: "เหตุผล", okText: "ตีกลับ" }) || "").trim();
+                    reason = (await scdPrompt({ required: true, title: "ตีกลับใบตรวจปล่อย " + permit.dataset.house, note: "ระบบจะแจ้งหัวหน้าคลังให้พิจารณาพักสินค้า", label: "เหตุผล", okText: "ตีกลับ" }) || "").trim();
                     if (!reason) return;
                 }
                 await api("/api/shipping/permit-review", { houseNumber: permit.dataset.house, decision: permit.dataset.permit, reason });

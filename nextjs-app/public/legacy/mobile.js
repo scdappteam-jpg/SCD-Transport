@@ -62,16 +62,16 @@ function jobStatusTh(status) {
     return JOB_STATUS_TH[status] || status || "-";
 }
 
-// The job status stays "opened for receiving" through tag, QA and put-away (those steps do not change it),
+// The job status stays "opened for receiving" through tag, QC and put-away (those steps do not change it),
 // so a list label built from status alone lags behind the warehouse. Show the furthest WH3 step done.
 function jobProgressTh(job) {
     if (!job) return "-";
     const inWh3 = job.arrivedWh3At && !job.inboundClosedAt && !job.outboundPickedAt && !["Cancelled", "Billed", "InvoiceSent"].includes(job.status);
     if (inWh3) {
-        // Order: tag → put away → QA at the Location → close.
+        // Order: tag → put away → QC at the Location → close.
         const located = Boolean(job.warehouseLocation || job.locationId);
-        if (located && job.qaVerified === true) return "QA ผ่านแล้ว รอปิดรับเข้า";
-        if (located) return "เก็บเข้า Location แล้ว รอ QA";
+        if (located && job.qaVerified === true) return "QC ผ่านแล้ว รอปิดรับเข้า";
+        if (located) return "เก็บเข้า Location แล้ว รอ QC";
         if (job.tagInspection || job.qaVerified === true) return "ติดแท็กแล้ว รอเก็บเข้า Location";
     }
     return jobStatusTh(job.status);
@@ -173,7 +173,7 @@ function renderMobileHeaderUser() {
     name.textContent = localizeText(String(user.name || user.code || user.id));
     const role = document.createElement("small");
     role.className = "mh-user-role";
-    role.textContent = String(user.role || "").replace(/_/g, " ");
+    role.textContent = String(user.role || "").replace(/^QA_Inspector$/, "QC_Inspector").replace(/_/g, " ");
     headerUser.append(name, role);
     headerUser.title = `${user.name || user.id} · ${role.textContent}`;
 }
@@ -459,7 +459,7 @@ async function sendQueuedMobile(item) {
     try { data = await res.json(); } catch (_) {}
     return { ok: res.ok, status: res.status, error: data.error || "" };
 }
-var MOBILE_QUEUE_LABELS = { "/api/pickup/checkin": "ถึงจุดรับสินค้า", "/api/pickup/load": "โหลดสินค้าขึ้นรถ", "/api/pickup/complete": "ยืนยันรับสินค้า", "/api/pickup/arrive-airport": "ถึงสนามบิน", "/api/pickup/arrive-wh3": "ถึง WH3", "/api/pickup/release-document": "ใบตรวจปล่อย", "/api/attendance/checkin": "เช็คอินเข้างาน", "/api/attendance/checkout": "เช็คเอาท์", "/api/pickup/route-start": "เริ่มรอบรับสินค้า", "/api/pickup/pause": "หยุด/เริ่มเวลา KPI", "/api/inbound/piece-scan": "สแกนนับชิ้น", "/api/inbound/receive-counts": "ยืนยันยอดรับ", "/api/warehouse/inbound-control": "รับเข้าคลัง/ตรวจสภาพ", "/api/inbound/document-check": "ตรวจเอกสารขาเข้า", "/api/warehouse/quality/tag": "ติดแท็ก", "/api/warehouse/quality/scan": "QA สแกนตรวจ", "/api/qa/pair-scan": "สแกนคู่บาร์โค้ด", "/api/outbound/load": "โหลดขาออก/ส่งถึง Terminal", "/api/dock/queue": "เข้าคิวช่องเทียบท่า" };
+var MOBILE_QUEUE_LABELS = { "/api/pickup/checkin": "ถึงจุดรับสินค้า", "/api/pickup/load": "โหลดสินค้าขึ้นรถ", "/api/pickup/complete": "ยืนยันรับสินค้า", "/api/pickup/arrive-airport": "ถึงสนามบิน", "/api/pickup/arrive-wh3": "ถึง WH3", "/api/pickup/release-document": "ใบตรวจปล่อย", "/api/attendance/checkin": "เช็คอินเข้างาน", "/api/attendance/checkout": "เช็คเอาท์", "/api/pickup/route-start": "เริ่มรอบรับสินค้า", "/api/pickup/pause": "หยุด/เริ่มเวลา KPI", "/api/inbound/piece-scan": "สแกนนับชิ้น", "/api/inbound/receive-counts": "ยืนยันยอดรับ", "/api/warehouse/inbound-control": "รับเข้าคลัง/ตรวจสภาพ", "/api/inbound/document-check": "ตรวจเอกสารขาเข้า", "/api/warehouse/quality/tag": "ติดแท็ก", "/api/warehouse/quality/scan": "QC สแกนตรวจ", "/api/qa/pair-scan": "สแกนคู่บาร์โค้ด", "/api/outbound/load": "โหลดขาออก/ส่งถึง Terminal", "/api/dock/queue": "เข้าคิวช่องเทียบท่า" };
 var mobileOfflineQueue = window.OfflineSync ? window.OfflineSync.create({
     storageKey: "scdMobileOfflineQueue",
     currentUserId: () => state.currentUserId || "",
@@ -1390,7 +1390,7 @@ function openReleaseDocumentSheet() {
           <label>เลขที่ใบตรวจปล่อย (ถ้ามี)</label>
           <input class="release-document-number" autocomplete="off" placeholder="เลขอ้างอิงของ House นี้">
           <label>ภาพหรือไฟล์ใบตรวจปล่อย</label>
-          <input class="release-document-file" type="file" accept="image/*,application/pdf" capture="environment" multiple>
+          <input class="release-document-file" data-required type="file" accept="image/*,application/pdf" capture="environment" multiple>
         `;
         card.querySelector(".release-document-file").addEventListener("change", updateReleaseDocumentProgress);
         list.appendChild(card);
@@ -3652,7 +3652,7 @@ function foDriverJobCard(job, index = 0) {
     const directionArrow = directionTone === "out" ? "↗" : directionTone === "in" ? "↘" : "•";
     const directionBadge = `<span class="ez-direction ${directionTone}" title="${direction}" aria-label="${direction}"><i aria-hidden="true">${directionArrow}</i><b>${directionWord}</b><small>${directionPlace}</small></span>`;
     const receipt = InboundReceipts.house(job);
-    const qaLabel = job.qaVerified === true ? "QA อนุมัติแล้ว" : "QA ยังไม่อนุมัติ";
+    const qaLabel = job.qaVerified === true ? "QC อนุมัติแล้ว" : "QC ยังไม่อนุมัติ";
     const receiptLabel = receipt.complete ? "รับคลังครบแล้ว" : receipt.confirmed ? "รับคลังยังไม่ครบ" : "ยังไม่ยืนยันรับคลัง";
     const pieces = mobilePackingSummary([job]);
     const weight = job.weight || job.grossWeight || "-";
@@ -3767,7 +3767,7 @@ async function renderMDock() {
     const house = driverDockSelection()?.houseNumber || "";
     const selectedJob = house ? findAnyJob(house) : null;
     const plate = user?.vehiclePlate || "";
-    // Dock booking is the driver's step; other roles (QA, warehouse) never book a bay.
+    // Dock booking is the driver's step; other roles (QC, warehouse) never book a bay.
     if (![ "Driver", "Team_Transport" ].includes(user?.role)) { box.hidden = true; return; }
     if (!house && !plate) { box.hidden = true; return; }
     let data = null;
@@ -4291,7 +4291,7 @@ function renderMHrLeaveForm(box) {
       '<button type="button" data-part="am">ครึ่งเช้า</button><button type="button" data-part="pm">ครึ่งบ่าย</button><button type="button" data-part="time">ระบุเวลา</button></div>' +
       '<div class="mhr-row" id="mhrLeaveTimes" hidden><div><label class="fo-label">ตั้งแต่</label><input id="mhrLeaveFrom" type="time" class="fo-select" value="13:00"></div>' +
       '<div><label class="fo-label">ถึง</label><input id="mhrLeaveTo" type="time" class="fo-select" value="17:00"></div></div>' +
-      '<label class="fo-label">เหตุผล</label><textarea id="mhrLeaveReason" class="fo-select" rows="3" placeholder="เช่น เป็นไข้ พบแพทย์แล้ว"></textarea>' +
+      '<label class="fo-label">เหตุผล</label><textarea id="mhrLeaveReason" data-required class="fo-select" rows="3" placeholder="เช่น เป็นไข้ พบแพทย์แล้ว"></textarea>' +
       '<div id="mhrCertBox" class="mhr-cert" hidden>' +
         '<b>ต้องแนบใบรับรองแพทย์ แม้ลาเพียง 1 วัน</b>' +
         '<span>แนบตอนนี้หรือแนบภายหลังก็ได้ · ถ้ายังไม่แนบ ใบลาป่วยจะยังไม่สิ้นสุด</span>' +
@@ -4323,7 +4323,7 @@ function renderMHrOtForm(box) {
       '<div class="mhr-row"><div><label class="fo-label">เวลาเริ่ม</label><input id="mhrOtStart" type="time" class="fo-select" value="18:00"></div>' +
       '<div><label class="fo-label">เวลาสิ้นสุด</label><input id="mhrOtEnd" type="time" class="fo-select" value="21:00"></div></div>' +
       '<label class="fo-label">งาน / กลุ่มงาน</label><input id="mhrOtRef" class="fo-select" placeholder="เช่น โหลดสินค้า CX706">' +
-      '<label class="fo-label">เหตุผล</label><textarea id="mhrOtReason" class="fo-select" rows="2" placeholder="เช่น ของเข้าคลังเย็น ต้องเคลียร์ให้ทันไฟลท์"></textarea>' +
+      '<label class="fo-label">เหตุผล</label><textarea id="mhrOtReason" data-required class="fo-select" rows="2" placeholder="เช่น ของเข้าคลังเย็น ต้องเคลียร์ให้ทันไฟลท์"></textarea>' +
       '<button type="button" class="fo-primary-btn" onclick="submitMHrOt()">ส่งใบขอโอที</button>' +
       '<div class="mhr-note">ต้องได้รับอนุมัติก่อนทำโอที · ชั่วโมงจริงคิดจากเวลาเช็คอิน–เช็คเอาต์</div></div>';
 }
@@ -4497,7 +4497,7 @@ function renderMHrFixForm(box) {
       '<div class="mhr-chips" id="mhrFixChips">' + [ "ลืมกดลงเวลา", "มือถือแบตหมด", "GPS หรือกล้องใช้ไม่ได้", "ออกไปทำงานนอกสถานที่" ].map(function (t) {
           return '<button type="button">' + t + '</button>';
       }).join("") + '</div>' +
-      '<textarea id="mhrFixReason" class="fo-select" rows="2" placeholder="เล่าสั้น ๆ เช่น ลืมกดตอนเข้างาน หัวหน้าเห็นว่ามาถึง 07:55"></textarea>' +
+      '<textarea id="mhrFixReason" data-required class="fo-select" rows="2" placeholder="เล่าสั้น ๆ เช่น ลืมกดตอนเข้างาน หัวหน้าเห็นว่ามาถึง 07:55"></textarea>' +
       '<button type="button" class="fo-primary-btn" onclick="submitMHrFix()">ส่งขออนุมัติ</button>' +
       '<div class="mhr-note">หัวหน้าอนุมัติก่อน แล้ว HR หรือผู้บริหารอนุมัติขั้นสุดท้าย · อนุมัติแล้วระบบแก้เวลาให้เอง · ขอย้อนหลังได้ไม่เกิน ' + MHR_FIX_DAYS_BACK + ' วัน</div></div>';
     var segBox = document.getElementById("mhrFixMissed");
@@ -4844,7 +4844,7 @@ function renderMyInfoCard(box, me) {
       <div class="mi-section"><h3>เงินเดือน <small>🔒 ดูได้อย่างเดียว เห็นเฉพาะของตัวเอง</small></h3>${salary}</div>
       <div class="mi-section"><h3>เงินเดือนไม่ถูกต้อง?</h3>
         <div class="mi-actions"><button type="button" data-mi-report="salary">แจ้งเงินเดือนไม่ถูกต้อง</button></div>
-        <form id="miReportForm" hidden><label class="fo-label" id="miReportLabel"></label><textarea name="message" rows="3" maxlength="500" placeholder="เช่น ฐานเงินเดือนที่ถูกคือ 16,000 บาท"></textarea><button class="fo-primary-btn" type="submit">ส่งให้ HR</button></form>
+        <form id="miReportForm" hidden><label class="fo-label" id="miReportLabel"></label><textarea name="message" data-required minlength="5" rows="3" maxlength="500" placeholder="เช่น ฐานเงินเดือนที่ถูกคือ 16,000 บาท"></textarea><button class="fo-primary-btn" type="submit">ส่งให้ HR</button></form>
         ${reports}
       </div>`;
 }
@@ -4926,7 +4926,7 @@ async function renderMProfile() {
     const card = $("#foProfileCard");
     if (card && user) {
         const initials = nameInitials(user.name);
-        card.innerHTML = `\n      <div class="fo-avatar">${initials}</div>\n      <div class="fo-profile-info">\n        <strong>${user.name || "-"}</strong>\n        <span>${user.role || "-"}${user.vehiclePlate ? ` · ทะเบียน ${user.vehiclePlate}` : ""}</span>\n        <small>ID: ${user.id}</small>\n      </div>`;
+        card.innerHTML = `\n      <div class="fo-avatar">${initials}</div>\n      <div class="fo-profile-info">\n        <strong>${user.name || "-"}</strong>\n        <span>${String(user.role || "-").replace(/^QA_Inspector$/, "QC_Inspector")}${user.vehiclePlate ? ` · ทะเบียน ${user.vehiclePlate}` : ""}</span>\n        <small>ID: ${user.id}</small>\n      </div>`;
     }
     const hist = $("#foAttHistory");
     if (hist && user) {
