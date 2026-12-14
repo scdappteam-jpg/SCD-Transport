@@ -4156,7 +4156,8 @@ function mapLinkUrl(lat, lon) {
 //   WH (staff and leader): where goods are, Location by Location.
 //   HR: where staff checked in, one person at a time (the server still decides whose records come back).
 //   Admin / Executive: both. Everyone else does not get the tab.
-const MAP_WH_ROLES = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ];
+// QC and tagging staff look up where goods sit too (read-only).
+const MAP_WH_ROLES = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector", "Tagging_Staff" ];
 const MAP_STAFF_ROLES = [ "Admin", "Executive", "HR_Manager" ];
 function mapViewsFor(role) {
     return [ ...(MAP_WH_ROLES.includes(role) ? [ "wh" ] : []), ...(MAP_STAFF_ROLES.includes(role) ? [ "staff" ] : []) ];
