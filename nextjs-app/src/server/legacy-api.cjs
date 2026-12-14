@@ -6632,7 +6632,11 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/pickup/route-start") {
         const payload = await parseBody(req);
         const requestedJobs = pickupTargets(db, req, payload);
-        const jobs = findPickupArrivalRoundJobs(db, requestedJobs);
+        let jobs = findPickupArrivalRoundJobs(db, requestedJobs);
+        // A House added to a round already past the start (CS "add to running round") starts on its own;
+        // the Houses that already left keep their progress instead of blocking the new one.
+        const notStarted = item => !item.routeStartedAt && !item.checkInAt && !item.loadedAt && !item.completedAt && !item.arrivedWh3At && [ "Pending", "Assigned" ].includes(item.status);
+        if (requestedJobs.length && requestedJobs.every(notStarted) && jobs.some(item => !notStarted(item) && item.driverRouteStatus !== "EnRouteToPickup")) jobs = jobs.filter(notStarted);
         const actor = requirePickupActor(db, req, jobs);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์เริ่มรอบรับสินค้านี้" });
         payload.userId = actor.id;
