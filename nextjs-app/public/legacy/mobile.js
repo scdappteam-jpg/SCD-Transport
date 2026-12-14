@@ -217,6 +217,34 @@ function quickMobileLogin(userId) {
 
 let pendingMobileCredential = null;
 
+// The sign-in form stays folded under the "งานภาคสนาม" card. Most staff only check in (the green card),
+// so the form below confused them; admin and WH testers tap the card first, then type their ID.
+function openMobileFieldLogin(focus) {
+    const form = $("#mobileFieldLogin"), toggle = $("#mobileFieldLoginToggle");
+    if (!form || $("#mobileFirstCredential:not([hidden])")) return;
+    form.removeAttribute("hidden");
+    toggle?.setAttribute("aria-expanded", "true");
+    toggle?.classList.add("is-open");
+    if (focus) {
+        form.scrollIntoView({ block: "start", behavior: "smooth" });
+        setTimeout(() => $("#mobileUserSelect")?.focus(), 250);
+    }
+}
+
+function setupMobileFieldLoginToggle() {
+    const toggle = $("#mobileFieldLoginToggle");
+    if (!toggle || toggle.dataset.ready) return;
+    toggle.dataset.ready = "1";
+    toggle.addEventListener("click", event => {
+        event.preventDefault();
+        openMobileFieldLogin(true);
+    });
+    // Links that already point at the form (or a demo build with quick sign-in) open it straight away.
+    if (location.hash === "#mobileFieldLogin") openMobileFieldLogin(false);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupMobileFieldLoginToggle);
+else setupMobileFieldLoginToggle();
+
 function requestMobileCredentialChange(data, fallbackUserId) {
     pendingMobileCredential = { token: data.token, userId: data.user?.id || fallbackUserId };
     localStorage.setItem(MOBILE_SESSION_TOKEN_KEY, data.token);
@@ -5203,6 +5231,7 @@ function initQuickStartVisibilityMobile() {
     var demo = params.get("demo") === "1";
     localStorage.removeItem("scdDemoLogin");
     wrap.hidden = !demo;
+    if (demo && typeof openMobileFieldLogin === "function") openMobileFieldLogin(false);
 }
 document.addEventListener("DOMContentLoaded", initQuickStartVisibilityMobile);
 setTimeout(initQuickStartVisibilityMobile, 300);
