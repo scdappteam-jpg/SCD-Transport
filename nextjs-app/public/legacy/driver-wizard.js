@@ -310,7 +310,7 @@
         '<b>' + title + '</b><span class="dw-tag next">เที่ยวถัดไป</span>' +
         '<small>' + esc(r.j.customerName || '') + '</small>' +
         '<small>' + esc(r.j.pickupLocation || r.j.pickupAddress || '') + (r.j.flightNo ? ' · เที่ยวบิน ' + esc(r.j.flightNo) : '') + '</small>' +
-        noteLine(r.j) + '<small class="dw-wait">ส่งของรอบแรกถึง WH3 ก่อน แล้วงานนี้จะเริ่มได้</small></button>';
+        noteLine(r.j) + '<small class="dw-wait">ขนของรอบแรกลงที่ WH3 ให้เสร็จก่อน แล้วงานนี้จะเริ่มได้</small></button>';
       var tag = r.fresh ? '<span class="dw-tag new">งานใหม่</span>' : paused ? '<span class="dw-tag hold">พักไว้</span>' : !r.fin ? '<span class="dw-tag go">กำลังทำ</span>' : '';
       return '<button type="button" class="dw-card' + (r.o.value === select.value ? ' sel' : '') + (r.fin ? ' fin' : '') + (r.fresh ? ' new' : '') + '" data-dw-job="' + esc(r.o.value) + '">' +
         '<b>' + title + '</b>' + tag + '<small>' + esc(r.j.customerName || '') + '</small>' +

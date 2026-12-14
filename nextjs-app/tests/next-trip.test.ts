@@ -21,7 +21,7 @@ const firstRound = (d: Db) => { issue.apply(d, { requestId: 'sit-trip-one-0001',
 const evidence = (h: string) => ({ ...valid(), houseNumber: h, houseNumbers: [h], pieceCount: '3', pickupItems: [{ houseNumber: h, carton: '3', pickupDestination: 'WH3' }] });
 const at = (h: string) => ({ houseNumber: h, houseNumbers: [h] });
 
-test('next trip: its own round, a note, and it waits until the first round reaches WH3', async () => {
+test('next trip: its own round, a note, and it waits until the first round is unloaded at WH3', async () => {
     const d = db();
     const round1 = firstRound(d);
     issue.apply(d, { requestId: 'sit-trip-two-0002', pages: [page(d, A, ['SIT-T2'], { afterBatchId: round1, driverNote: '  ส่ง WH3 แล้วไปรับต่อ  ' })] }, 'sit-cs');
@@ -43,6 +43,9 @@ test('next trip: its own round, a note, and it waits until the first round reach
     for (const step of ['load', 'complete']) assert.equal((await route(d, step, evidence('SIT-T1'), A)).status, 200, step);
     assert.equal(issue.nextTripWaiting(d, t2), true, 'picked up but not at WH3 yet');
     assert.equal((await route(d, 'arrive-wh3', at('SIT-T1'), A)).status, 200);
+    assert.equal(issue.nextTripWaiting(d, t2), true, 'at WH3 but the goods are still on the truck');
+    assert.equal((await route(d, 'route-start', at('SIT-T2'), A)).status, 409);
+    job(d, 'SIT-T1').wh3UnloadCompletedAt = '2026-12-14T06:00:00Z'; // WH finished unloading (set by the dock flow)
     assert.equal(issue.nextTripWaiting(d, t2), false);
     assert.equal((await route(d, 'route-start', at('SIT-T2'), A)).status, 200);
     assert.equal(job(d, 'SIT-T1').status, 'AwaitingReleaseDocument', 'round 1 untouched by trip 2');
@@ -72,8 +75,8 @@ test('next trip is refused for another driver, another plate, a closed round, sp
         { ...page(d, A, [], { afterBatchId: round1 }), jobs: [{ houseNumber: 'SIT-T2', updatedAt: 'plan', splitPieces: 1 }] },
         { ...page(d, B, []), jobs: [{ houseNumber: 'SIT-T2', updatedAt: 'plan', splitPieces: 2 }] }
     ], 'sit-bad-0005'), /เที่ยวถัดไปไม่ได้/);
-    job(d, 'SIT-T1').arrivedWh3At = '2026-12-14T05:00:00Z';
-    assert.throws(tryIssue([page(d, A, ['SIT-T2'], { afterBatchId: round1 })], 'sit-bad-0006'), /ถึง WH3 แล้ว/);
+    job(d, 'SIT-T1').wh3UnloadCompletedAt = '2026-12-14T05:00:00Z';
+    assert.throws(tryIssue([page(d, A, ['SIT-T2'], { afterBatchId: round1 })], 'sit-bad-0006'), /ขนลง WH3 เสร็จแล้ว/);
     assert.equal(job(d, 'SIT-T2').cargoIssuedAt, undefined, 'nothing issued by a refused plan');
 });
 
@@ -84,10 +87,10 @@ test('driver phone: a waiting next trip stays on the list, locked, below current
     const src = read('../public/legacy/driver-wizard.js');
     assert.match(src, /dw-card wait" disabled/);
     assert.match(src, /dw-tag next">เที่ยวถัดไป</);
-    assert.match(src, /ส่งของรอบแรกถึง WH3 ก่อน แล้วงานนี้จะเริ่มได้/);
+    assert.match(src, /ขนของรอบแรกลงที่ WH3 ให้เสร็จก่อน แล้วงานนี้จะเริ่มได้/);
     assert.match(src, /a\.fin - b\.fin \|\| a\.wait - b\.wait \|\| b\.fresh - a\.fresh/);
     assert.match(src, /หมายเหตุจาก CS: /);
-    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexttrip=1"/);
+    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexttrip=1[^"]*unload=1"/);
 });
 
 test('server marks waiting next trips only in the driver feed', () => {
@@ -109,4 +112,54 @@ test('CS page: three round choices, a note box, and a flight warning on a next t
     const now = Date.parse('2026-12-14T00:00:00Z');
     const jobs = [{ houseNumber: 'SOON', wh3DueAt: '2026-12-14T03:00:00Z' }, { houseNumber: 'LATER', wh3DueAt: '2026-12-14T09:00:00Z' }, { houseNumber: 'NO-ETD' }];
     assert.deepEqual(fn(jobs, now).map((j: { houseNumber: string }) => j.houseNumber), ['SOON']);
+});
+
+test('a truck at WH3 but not unloaded can still get a next trip, but no joining House', () => {
+    const d = db();
+    const round1 = firstRound(d);
+    Object.assign(job(d, 'SIT-T1'), { arrivedWh3At: '2026-12-14T05:00:00Z', status: 'WaitingForDock' });
+    assert.deepEqual(issue.openRoundsFor(d, A.id), []);
+    assert.deepEqual(issue.unfinishedRoundsFor(d, A.id).map((r: { batchId: string; onRoad: boolean }) => [r.batchId, r.onRoad]), [[round1, false]]);
+    assert.throws(() => issue.apply(d, { requestId: 'sit-join-late-01', pages: [page(d, A, ['SIT-T2'], { joinBatchId: round1 })] }, 'sit-cs'), /ถึง WH3 แล้ว/);
+    issue.apply(d, { requestId: 'sit-after-late-01', pages: [page(d, A, ['SIT-T2'], { afterBatchId: round1 })] }, 'sit-cs');
+    assert.equal(issue.nextTripWaiting(d, job(d, 'SIT-T2')), true);
+    // A House approved to stay on the truck does not hold the next trip.
+    Object.assign(job(d, 'SIT-T1'), { heldOnTruck: true });
+    assert.equal(issue.nextTripWaiting(d, job(d, 'SIT-T2')), false);
+});
+
+test('dock queue: a truck with a next trip moves up by the next trip due time minus 3 hours', () => {
+    const planning = require('../src/server/dock-planning.cjs');
+    const now = Date.now(), iso = (h: number) => new Date(now + h * 3600000).toISOString();
+    // Truck X carries a House with a late flight but must go on to a next trip due at WH3 in 4 h.
+    // Truck Y carries a House due at WH3 in 2 h. X must unload by 4 - 3 = 1 h, so X goes first.
+    const base = { csConfirmed: true, cargoIssuedAt: iso(-5), status: 'WaitingForDock' };
+    const d = { jobs: [
+        { ...base, houseNumber: 'SIT-X1', batchId: 'BX', driverId: 'DX', vehiclePlate: 'X-1', flightTime: iso(40) },
+        { ...base, houseNumber: 'SIT-Y1', batchId: 'BY', driverId: 'DY', vehiclePlate: 'Y-1', flightTime: iso(16) },
+        { ...base, houseNumber: 'SIT-X2', batchId: 'BX2', driverId: 'DX', vehiclePlate: 'X-1', status: 'Pending', flightTime: iso(18), flightNo: 'TG900', nextTripAfter: { batchId: 'BX' } }
+    ], dock: { queue: [
+        { id: 'qy', houseNumber: 'SIT-Y1', houseNumbers: ['SIT-Y1'], queueType: 'Inbound', arrivedAt: iso(-2) },
+        { id: 'qx', houseNumber: 'SIT-X1', houseNumbers: ['SIT-X1'], queueType: 'Inbound', arrivedAt: iso(-1) }
+    ] } };
+    assert.deepEqual(planning.queue(d).map((e: { houseNumber: string }) => e.houseNumber), ['SIT-X1', 'SIT-Y1']);
+    const trip = planning.nextTrip(d, [d.jobs[0]]);
+    assert.deepEqual(trip.houses, ['SIT-X2']);
+    assert.equal(trip.flightNo, 'TG900');
+    assert.equal(Date.parse(trip.dueAt) - Date.parse(trip.unloadByAt), 3 * 3600000);
+    // Once the next trip has started, X no longer jumps the queue.
+    (d.jobs[2] as Record<string, unknown>).routeStartedAt = iso(0);
+    assert.deepEqual(planning.queue(d).map((e: { houseNumber: string }) => e.houseNumber), ['SIT-Y1', 'SIT-X1']);
+    assert.equal(planning.nextTrip(d, [d.jobs[0]]), null);
+});
+
+test('dock board tags a truck with a next trip; CS offers join only while the truck is on the road', () => {
+    const api = read('../src/server/legacy-api.cjs'), app = read('../public/legacy/app.js');
+    assert.match(api, /nextTrip: item\.queueType === "Outbound" \? null : dockPlanning\.nextTrip\(db,/);
+    assert.match(api, /rounds: driverId \? cargoIssuePlan\.unfinishedRoundsFor\(db, driverId\) : \[\]/);
+    assert.match(app, /dockNextTripHtml\(q\.nextTrip\)/);
+    assert.match(app, /<span class="dock-next-tag">มีเที่ยวต่อ<\/span>/);
+    assert.match(app, /ควรขนลงเสร็จก่อน/);
+    assert.match(app, /round\.onRoad === false \? "" : `<option value="join:/);
+    assert.match(app, /เที่ยวถัดไป หลังรอบนี้ขนลง WH3 เสร็จ/);
 });

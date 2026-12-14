@@ -575,7 +575,9 @@ function dockBoard(db) {
             packageCounts: shippingPresentation.packageCounts(dockVehicleGroup.forHouses(db,dockVehicleGroup.houses(item))),
             suggestedBayId: (dockSuggestBay(db, job) || {}).id || "",
             // Why this entry cannot be called to a bay yet (empty = ready).
-            notReadyReasons: item.queueType === "Outbound" ? [] : dockReadiness.blockers(db, item)
+            notReadyReasons: item.queueType === "Outbound" ? [] : dockReadiness.blockers(db, item),
+            // Same truck has a next trip waiting: it moves up so it can unload and go.
+            nextTrip: item.queueType === "Outbound" ? null : dockPlanning.nextTrip(db, dockVehicleGroup.forHouses(db, dockVehicleGroup.houses(item)))
         };
     });
     const waitMinutes = queue.map(item => {
@@ -6202,7 +6204,8 @@ async function handleApi(req, res, pathname) {
         const actor = requireSessionRole(db, req, ["Admin", "Executive", "Team_Transport"]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรอบรถ" });
         const driverId = String(new URL(req.url, "http://localhost").searchParams.get("driverId") || "");
-        return sendJson(res, 200, { ok: true, rounds: driverId ? cargoIssuePlan.openRoundsFor(db, driverId) : [] });
+        // Unfinished rounds: onRoad ones can take a joining House; all of them can have a next trip.
+        return sendJson(res, 200, { ok: true, rounds: driverId ? cargoIssuePlan.unfinishedRoundsFor(db, driverId) : [] });
     }
     if (req.method === "POST" && ["/api/admin/cargo-issue-plan", "/api/admin/cargo-issue-plan/preview"].includes(pathname)) {
         const actor = requireSessionRole(db, req, ["Admin", "Executive", "Team_Transport"]);
@@ -6628,7 +6631,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
-        if (jobs.some(item => cargoIssuePlan.nextTripWaiting(db, item))) return sendJson(res, 409, { error: "งานนี้เป็นเที่ยวถัดไป ต้องส่งของรอบแรกถึง WH3 ก่อนจึงเริ่มได้" });
+        if (jobs.some(item => cargoIssuePlan.nextTripWaiting(db, item))) return sendJson(res, 409, { error: "งานนี้เป็นเที่ยวถัดไป ต้องขนของรอบแรกลงที่ WH3 ให้เสร็จก่อนจึงเริ่มได้" });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, { error: "งานยังไม่พร้อมเริ่มรอบ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน" });
         let flow;
         try { flow = pickupFlow.prepare("route-start", jobs, payload, normalizePickupItems); }

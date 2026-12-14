@@ -11,23 +11,52 @@ function roundIsOpen(jobs) {
     return !live.some(job => job.arrivedWh3At || job.wh3UnloadCompletedAt || ROUND_CLOSED_STATUSES.has(job.status) || ["ArrivedWH3", "ReleasedForDock"].includes(job.driverRouteStatus));
 }
 
-function openRoundsFor(db, driverId) {
+// The truck is free again once every House of the round is off it: unloaded at WH3,
+// or approved to stay on the truck (partial unload). A fully cancelled round is free too.
+const UNLOADED_STATUSES = new Set(["ReceivedAtWH3", "Stored", "Completed", "Billed"]);
+function roundUnloaded(jobs) {
+    const live = jobs.filter(job => job.status !== "Cancelled");
+    return !live.length || live.every(job => job.wh3UnloadCompletedAt || job.heldOnTruck || UNLOADED_STATUSES.has(job.status));
+}
+
+function roundsOf(db, driverId) {
     const byBatch = new Map();
     for (const job of db.jobs || []) {
         if (!job.batchId || job.driverId !== driverId || splitLegs.isSplit(job)) continue;
         if (!byBatch.has(job.batchId)) byBatch.set(job.batchId, []);
         byBatch.get(job.batchId).push(job);
     }
-    return [...byBatch].filter(([, jobs]) => roundIsOpen(jobs)).map(([batchId, jobs]) => ({ batchId, driverId, vehiclePlate: jobs[0].vehiclePlate || "", houses: jobs.filter(job => job.status !== "Cancelled").map(job => job.houseNumber) }));
+    return [...byBatch];
+}
+const roundRow = (batchId, driverId, jobs) => ({ batchId, driverId, vehiclePlate: jobs[0].vehiclePlate || "", houses: jobs.filter(job => job.status !== "Cancelled").map(job => job.houseNumber) });
+
+// Rounds still on the road (nothing at WH3 yet): Houses can join them.
+function openRoundsFor(db, driverId) {
+    return roundsOf(db, driverId).filter(([, jobs]) => roundIsOpen(jobs)).map(([batchId, jobs]) => roundRow(batchId, driverId, jobs));
 }
 
-// A "next trip": the same truck goes on to these Houses only after the round it waits for reaches WH3.
-// It stops waiting once that round is no longer open (arrived, unloaded or cancelled).
+// Rounds the truck has not finished unloading: a next trip can follow them.
+// onRoad tells the CS page which of them can still take a joining House.
+function unfinishedRoundsFor(db, driverId) {
+    return roundsOf(db, driverId)
+        .filter(([, jobs]) => jobs.some(job => job.cargoIssuedAt && job.status !== "Cancelled") && !roundUnloaded(jobs))
+        .map(([batchId, jobs]) => ({ ...roundRow(batchId, driverId, jobs), onRoad: roundIsOpen(jobs) }));
+}
+
+// A "next trip": the same truck goes on to these Houses only after the round it follows
+// is unloaded at WH3 (or cancelled). Arriving at WH3 is not enough: the goods are still on the truck.
 function nextTripWaiting(db, job) {
     const after = job && job.nextTripAfter;
     if (!after || !after.batchId || job.routeStartedAt) return false;
     const round = (db.jobs || []).filter(item => item.batchId === after.batchId && item.driverId === job.driverId && !splitLegs.isSplit(item));
-    return roundIsOpen(round);
+    return !roundUnloaded(round);
+}
+
+// Houses waiting as the next trip of any of these rounds (not started, not cancelled).
+function nextTripJobsFor(db, batchIds) {
+    const ids = new Set([...batchIds].filter(Boolean));
+    if (!ids.size) return [];
+    return (db.jobs || []).filter(job => job.nextTripAfter && ids.has(job.nextTripAfter.batchId) && !job.routeStartedAt && job.status !== "Cancelled");
 }
 
 function apply(db, payload, actorId, { preview = false, now = new Date().toISOString() } = {}) {
@@ -75,8 +104,8 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
         if (page.afterBatchId !== undefined && page.afterBatchId !== "") {
             if (page.joinBatchId) fail("เลือกได้อย่างเดียว: เพิ่มเข้ารอบที่วิ่งอยู่ หรือ เที่ยวถัดไป");
             if (typeof page.afterBatchId !== "string" || page.afterBatchId.length > 200) fail("รอบรถที่เลือกไม่ถูกต้อง");
-            const round = openRoundsFor(db, driver.id).find(item => item.batchId === page.afterBatchId);
-            if (!round) fail("รอบรถที่เลือกถึง WH3 แล้วหรือไม่ใช่ของคนขับคนนี้ กรุณาโหลดข้อมูลใหม่");
+            const round = unfinishedRoundsFor(db, driver.id).find(item => item.batchId === page.afterBatchId);
+            if (!round) fail("รอบรถที่เลือกขนลง WH3 เสร็จแล้วหรือไม่ใช่ของคนขับคนนี้ กรุณาโหลดข้อมูลใหม่");
             if (round.vehiclePlate !== plate) fail(`รอบรถที่เลือกใช้ทะเบียน ${round.vehiclePlate || "-"} ไม่ตรงกับใบนี้`);
             after = round.batchId;
         }
@@ -161,4 +190,4 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
     return { jobs, pageCount: pages.length, replayed: false, preview, persisted: !preview };
 }
 
-module.exports = { apply, openRoundsFor, roundIsOpen, nextTripWaiting };
+module.exports = { apply, openRoundsFor, unfinishedRoundsFor, roundIsOpen, roundUnloaded, nextTripWaiting, nextTripJobsFor };

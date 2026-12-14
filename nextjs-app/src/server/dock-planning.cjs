@@ -4,6 +4,21 @@ const groups = require('./dock-vehicle-group.cjs');
 const flightRisk = require('./flight-risk.cjs');
 const {ready} = require('./dock-readiness.cjs');
 const layout = require('./dock-layout.cjs');
+const cargoIssuePlan = require('./cargo-issue-plan.cjs');
+// Hours a truck needs after unloading to drive out, pick up its next trip and be back at WH3.
+const NEXT_TRIP_BUFFER_HOURS = 3;
+function nextTripBufferMs(db) {
+    const hours = Number(db.dock?.nextTripBufferHours);
+    return (Number.isFinite(hours) && hours >= 0 && hours <= 12 ? hours : NEXT_TRIP_BUFFER_HOURS) * 3600000;
+}
+// The next trip waiting on this truck: Houses issued to follow any round now on it.
+function nextTrip(db, truckJobs) {
+    const jobs = cargoIssuePlan.nextTripJobsFor(db, truckJobs.map(job => job.batchId));
+    if (!jobs.length) return null;
+    const dues = jobs.map(job => timestamp(flightRisk.derive(job).effectiveAirportDueAt)).filter(Number.isFinite);
+    const due = dues.length ? Math.min(...dues) : Infinity;
+    return { houses: jobs.map(job => job.houseNumber), flightNo: jobs.find(job => job.flightNo)?.flightNo || '', dueAt: Number.isFinite(due) ? new Date(due).toISOString() : '', unloadByAt: Number.isFinite(due) ? new Date(due - nextTripBufferMs(db)).toISOString() : '' };
+}
 const fail = message => {throw Object.assign(new Error(message),{statusCode:409});};
 function kind(job,entry={}) {return entry.queueType==='Outbound'?'Outbound':job?.shipmentSource==='CustomerDirect'?'External':'Inbound';}
 const bayKind = layout.bayKind;
@@ -25,9 +40,10 @@ function queue(db) {
         if (a.queueType===b.queueType && a.queueType!=='External') {
             // Inbound priority uses the exact same WH3 deadline as flight SLA.
             // Outbound retains its terminal cutoff; WH3 receipt is already done.
+            // A truck with a next trip must also be unloaded in time to go and fetch it.
             const deadline=e=>Math.min(...entryJobs(e).map(job=>timestamp(e.queueType==='Inbound'
                 ? flightRisk.derive(job).effectiveAirportDueAt
-                : job.cargoCutoffAt||job.flightTime)),Infinity);
+                : job.cargoCutoffAt||job.flightTime)),e.queueType==='Inbound'?timestamp(nextTrip(db,entryJobs(e))?.unloadByAt):Infinity,Infinity);
             const delta=deadline(a)-deadline(b);
             if (!Number.isNaN(delta)&&delta!==0) return delta;
         }
@@ -47,4 +63,4 @@ function assignment(db,job,entry,bay) {
     const eligible=queue(db).filter(e=>e.queueType===type&&(type==='Outbound'||ready(db,e)));
     if (eligible.length && !groups.contains(eligible[0],job?.houseNumber)) fail('ต้องเรียกคิวที่มี Flight ด่วนที่สุดในประเภทนี้ก่อน');
 }
-module.exports={kind,bayKind,queue,suggest,assignment,isActive};
+module.exports={kind,bayKind,queue,suggest,assignment,isActive,nextTrip,NEXT_TRIP_BUFFER_HOURS};
