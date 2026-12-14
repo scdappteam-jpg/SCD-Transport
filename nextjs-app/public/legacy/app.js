@@ -4874,7 +4874,11 @@ async function groupWizardNextOrIssue() {
         driverId: page.driver.id,
         driverName: page.driver.name || "", vehiclePlate: page.driver.vehiclePlate || "",
         jobs: page.jobs.map(job => ({ houseNumber: job.houseNumber, updatedAt: job.updatedAt || "", ...(job.splitPieces ? { splitPieces: job.splitPieces } : {}) })),
-        ...(state.groupWizard.joinRounds?.[page.driver.id] && !page.jobs.some(job => job.splitPieces) ? { joinBatchId: state.groupWizard.joinRounds[page.driver.id] } : {})
+        ...(() => {
+            const choice = page.jobs.some(job => job.splitPieces) ? null : wizardRoundChoice(page.driver.id);
+            return choice ? { [choice.kind === "join" ? "joinBatchId" : "afterBatchId"]: choice.batchId } : {};
+        })(),
+        ...(String(state.groupWizard.driverNotes?.[page.driver.id] || "").trim() ? { driverNote: String(state.groupWizard.driverNotes[page.driver.id]).trim().slice(0, 300) } : {})
     }));
     const cargoHeader = { ...meta };
     if (JSON.stringify(state.groupWizard.issuePlan?.pages) !== JSON.stringify(planPages) || JSON.stringify(state.groupWizard.issuePlan?.cargoHeader) !== JSON.stringify(cargoHeader)) {
@@ -4895,7 +4899,8 @@ async function groupWizardNextOrIssue() {
     setView("cargo-history");
     renderCargoHistory();
     const joinedCount = planPages.filter(page => page.joinBatchId).length;
-    toast(`ออกใบ Cargo แล้ว ${createdJobs.length || jobs.length} งาน (${pages.length} ใบ)${joinedCount ? ` · เพิ่มเข้ารอบรถเดิม ${joinedCount} ใบ` : ""} และย้ายไปประวัติใบ Cargo`);
+    const nextTripCount = planPages.filter(page => page.afterBatchId).length;
+    toast(`ออกใบ Cargo แล้ว ${createdJobs.length || jobs.length} งาน (${pages.length} ใบ)${joinedCount ? ` · เพิ่มเข้ารอบรถเดิม ${joinedCount} ใบ` : ""}${nextTripCount ? ` · เที่ยวถัดไป ${nextTripCount} ใบ` : ""} และย้ายไปประวัติใบ Cargo`);
 }
 
 function outboundPreparationJobs() {
@@ -7379,29 +7384,60 @@ function loadWizardOpenRounds(driverId) {
         .finally(() => { if (state.groupWizard.open && state.groupWizard.step === 3) renderGroupWizard(); });
 }
 
+// The round choice for a driver is stored as "join:<batchId>" (add to the running round) or
+// "after:<batchId>" (next trip once that round reaches WH3); empty means a new round now.
+function wizardRoundChoice(driverId) {
+    const value = String(state.groupWizard.joinRounds?.[driverId] || "");
+    const match = value.match(/^(join|after):(.+)$/);
+    return match ? { kind: match[1], batchId: match[2] } : null;
+}
+
+// Houses on a next trip whose WH3 due time is near: the first round may not finish in time.
+function wizardNextTripRisk(pageJobs, now = Date.now()) {
+    return pageJobs.filter(job => {
+        const due = Date.parse(job.wh3DueAt || job.effectiveAirportDueAt || "");
+        return Number.isFinite(due) && due - now < 4 * 3600000;
+    });
+}
+
 function wizardJoinRoundHtml(driver, pageJobs) {
     if (!driver?.id || state.groupWizard.mode === "outbound") return "";
+    const noteBox = wizardDriverNoteHtml(driver);
     loadWizardOpenRounds(driver.id);
     const rounds = state.groupWizard.openRounds?.[driver.id];
-    if (!Array.isArray(rounds) || !rounds.length) return "";
+    if (!Array.isArray(rounds) || !rounds.length) return noteBox;
     const plate = driver.vehiclePlate || "";
     const usable = rounds.filter(round => round.vehiclePlate === plate);
     const joins = state.groupWizard.joinRounds ||= {};
-    if (joins[driver.id] && !usable.some(round => round.batchId === joins[driver.id])) delete joins[driver.id];
+    const current = wizardRoundChoice(driver.id);
+    if (joins[driver.id] && (!current || !usable.some(round => round.batchId === current.batchId))) delete joins[driver.id];
     const split = pageJobs.some(job => job.splitPieces);
-    const chosen = split ? "" : joins[driver.id] || "";
+    const choice = split ? null : wizardRoundChoice(driver.id);
+    const chosen = choice ? `${choice.kind}:${choice.batchId}` : "";
     const roundText = round => `${round.houses.length} House: ${round.houses.slice(0, 4).join(", ")}${round.houses.length > 4 ? " …" : ""}${round.vehiclePlate ? ` · ${round.vehiclePlate}` : ""}`;
-    const note = split ? "ใบนี้มี House ที่แบ่งหลายคัน จึงเพิ่มเข้ารอบเดิมไม่ได้"
-        : !usable.length ? `คนขับคนนี้มีรอบรถที่ยังวิ่งอยู่ แต่ใช้ทะเบียน ${safeHtml(rounds[0].vehiclePlate || "-")} ถ้าจะเพิ่มเข้ารอบเดิม ให้เลือกรถคันเดิม`
-        : chosen ? "House ในใบนี้จะขึ้นในรอบรถเดิมของคนขับ คนขับไปรับต่อได้เลย ไม่ต้องจบรอบก่อน"
-        : "ถ้าเปิดรอบใหม่ คนขับต้องจบรอบเดิมที่ WH3 ก่อน จึงจะเริ่มงานนี้ได้";
-    return `<div class="wizard-join-round${chosen ? " on" : ""}">
+    const late = choice?.kind === "after" ? wizardNextTripRisk(pageJobs) : [];
+    const note = split ? "ใบนี้มี House ที่แบ่งหลายคัน จึงเพิ่มเข้ารอบเดิมหรือตั้งเป็นเที่ยวถัดไปไม่ได้"
+        : !usable.length ? `คนขับคนนี้มีรอบรถที่ยังวิ่งอยู่ แต่ใช้ทะเบียน ${safeHtml(rounds[0].vehiclePlate || "-")} ถ้าจะเพิ่มเข้ารอบเดิมหรือต่อเที่ยว ให้เลือกทะเบียนเดียวกัน`
+        : choice?.kind === "join" ? "House ในใบนี้จะขึ้นในรอบรถเดิมของคนขับ คนขับไปรับต่อได้เลย ไม่ต้องจบรอบก่อน"
+        : choice?.kind === "after" ? "เที่ยวถัดไป: คนขับเห็นงานนี้แต่ยังเริ่มไม่ได้ จนกว่ารอบแรกจะกดถึง WH3"
+        : "รอบใหม่: คนขับเริ่มงานนี้ได้ทันที แยกจากรอบที่วิ่งอยู่";
+    const warn = late.length ? `<small class="wizard-next-trip-warn" role="alert">เที่ยวถัดไปอาจไม่ทันไฟลท์: ${late.map(job => safeHtml(job.houseNumber)).join(", ")} ต้องถึง WH3 ภายใน 4 ชั่วโมง ควรใช้รถคันอื่น</small>` : "";
+    return `<div class="wizard-join-round${chosen ? " on" : ""}${late.length ? " warn" : ""}">
         <label for="wizardJoinRound">รอบรถ</label>
         <select id="wizardJoinRound" class="wizard-join-round-select" data-driver-id="${safeHtml(driver.id)}" ${split || !usable.length ? "disabled" : ""}>
-          <option value="">เปิดรอบใหม่</option>
-          ${usable.map(round => `<option value="${safeHtml(round.batchId)}" ${round.batchId === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>`).join("")}
+          <option value="">รอบใหม่ เริ่มได้ทันที</option>
+          ${usable.map(round => `<option value="join:${safeHtml(round.batchId)}" ${`join:${round.batchId}` === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>
+          <option value="after:${safeHtml(round.batchId)}" ${`after:${round.batchId}` === chosen ? "selected" : ""}>เที่ยวถัดไป หลังรอบนี้ถึง WH3 (${safeHtml(roundText(round))})</option>`).join("")}
         </select>
-        <small>${note}</small>
+        <small>${note}</small>${warn}
+      </div>${noteBox}`;
+}
+
+function wizardDriverNoteHtml(driver) {
+    const value = state.groupWizard.driverNotes?.[driver.id] || "";
+    return `<div class="wizard-driver-note">
+        <label for="wizardDriverNote">หมายเหตุถึงคนขับ <span>(ไม่บังคับ)</span></label>
+        <textarea id="wizardDriverNote" class="wizard-driver-note-input" data-driver-id="${safeHtml(driver.id)}" maxlength="300" rows="2" placeholder="เช่น ส่ง WH3 แล้วไปรับต่อที่ลาดกระบัง">${safeHtml(value)}</textarea>
       </div>`;
 }
 
@@ -12248,6 +12284,11 @@ function bindEvents() {
         jobs: adminUnopenedJobs()
     }));
     $("#autoGroupDetails")?.addEventListener("input", event => {
+        // The driver note is read when the plan is issued; no redraw, so typing keeps focus.
+        if (event.target.classList?.contains("wizard-driver-note-input")) {
+            (state.groupWizard.driverNotes ||= {})[event.target.dataset.driverId] = event.target.value.slice(0, 300);
+            return;
+        }
         const metaKey = event.target.dataset?.wizardMeta;
         if (metaKey) {
             if (!state.groupWizard.meta) state.groupWizard.meta = {};
