@@ -14780,6 +14780,14 @@ function fbDueAt(job) {
     return "";
 }
 
+// A next trip that has not moved yet says which truck it waits for, instead of a bare "pending".
+function fbStatusText(job) {
+    var w = job.nextTripWait;
+    if (!w) return statusLabelTh(job.status);
+    var plate = w.vehiclePlate ? " " + w.vehiclePlate : "";
+    return "รอรถเที่ยวแรก ·" + plate + (w.bay ? " อยู่" + w.bay + " ยังขนลงไม่เสร็จ" : w.atWh3 ? " ถึง WH3 แล้ว ยังขนลงไม่เสร็จ" : " ยังไม่ถึง WH3");
+}
+
 function flightBoardRows() {
     var jobs = (state.dashboard?.jobs || []).filter(function (job) {
         return !isDemoJob(job) && !["Billed", "InvoiceSent", "Completed", "ReadyForBilling"].includes(job.status);
@@ -14818,7 +14826,7 @@ function renderFlightBoard() {
             + '<span class="fb-c fb-sm">' + safeHtml(j.flightNo || "\u2014") + '</span>'
             + '<span class="fb-c fb-sm">' + dueTxt + '</span>'
             + '<span class="fb-c fb-sm">' + safeHtml(j.pieceCount || "\u2014") + '</span>'
-            + '<span class="fb-c fb-st"><i class="fb-dot" style="background:' + r.tier.color + '"></i>' + safeHtml(statusLabelTh(j.status)) + '</span>'
+            + '<span class="fb-c fb-st' + (j.nextTripWait ? ' fb-st-wait' : '') + '"><i class="fb-dot" style="background:' + r.tier.color + '"></i>' + safeHtml(fbStatusText(j)) + '</span>'
             + '<span class="fb-c fb-left">' + fbLeftLabel(r.minutes) + '</span>'
             + '<span class="fb-c fb-sm">' + safeHtml(j.dockBayName || "\u2014") + '</span></div>';
     };

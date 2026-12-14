@@ -207,7 +207,7 @@ test('joining a next trip that has not started: the new House waits for the same
     const app = read('../public/legacy/app.js');
     assert.match(app, /round\.waitingAfter \? "เพิ่มเข้าเที่ยวถัดไปที่รออยู่ ยังไม่เริ่ม" : "เพิ่มเข้ารอบที่กำลังวิ่ง"/);
     assert.match(app, /const late = choice\?\.kind === "after" \|\| joinWaiting \?/);
-    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*joinwait=1"/);
+    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*joinwait=1[^"]*"/);
 });
 
 test('WH receive list: trucks at a bay first, then trucks with a next trip, and both are tagged', () => {
@@ -229,4 +229,33 @@ test('WH receive list: trucks at a bay first, then trucks with a next trip, and 
     assert.match(api, /\["Admin", "Executive", "WH_Staff", "WH3_TeamLeader"\]\.includes\(role\)\) \{\n        const trips = new Map\(\);/);
     assert.match(api, /nextTrip: \{ houses: trip\.houses, flightNo: trip\.flightNo, unloadByAt: trip\.unloadByAt \}/);
     assert.match(read('../public/legacy/mobile.html'), /wh-receive-wizard\.js\?[^"]*nexttrip=1"/);
+});
+
+test('flight board: a waiting next trip says which truck it waits for; narrow layout keeps the status', async () => {
+    const d = db();
+    const round1 = firstRound(d);
+    issue.apply(d, { requestId: 'sit-trip-two-0020', pages: [page(d, A, ['SIT-T2'], { afterBatchId: round1 })] }, 'sit-cs');
+    const t2 = job(d, 'SIT-T2');
+    assert.deepEqual(issue.nextTripWait(d, t2), { vehiclePlate: A.vehiclePlate, atWh3: false, bay: '' });
+    for (const step of ['route-start', 'checkin']) assert.equal((await route(d, step, at('SIT-T1'), A)).status, 200, step);
+    for (const step of ['load', 'complete']) assert.equal((await route(d, step, evidence('SIT-T1'), A)).status, 200, step);
+    assert.equal((await route(d, 'arrive-wh3', at('SIT-T1'), A)).status, 200);
+    assert.equal(issue.nextTripWait(d, t2).atWh3, true);
+    Object.assign(job(d, 'SIT-T1'), { dockBayId: 'D6', dockBayName: 'ท่า 6' });
+    assert.equal(issue.nextTripWait(d, t2).bay, 'ท่า 6');
+    job(d, 'SIT-T1').wh3UnloadCompletedAt = '2026-12-14T06:00:00Z';
+    assert.equal(issue.nextTripWait(d, t2), null, 'unloaded: no longer waiting');
+    assert.equal(issue.nextTripWait(d, job(d, 'SIT-T3')), null, 'not a next trip');
+
+    const app = read('../public/legacy/app.js');
+    assert.match(app, /return "รอรถเที่ยวแรก ·" \+ plate \+ \(w\.bay \? " อยู่" \+ w\.bay \+ " ยังขนลงไม่เสร็จ" : w\.atWh3 \? " ถึง WH3 แล้ว ยังขนลงไม่เสร็จ" : " ยังไม่ถึง WH3"\);/);
+    assert.match(app, /safeHtml\(fbStatusText\(j\)\)/);
+    assert.match(read('../src/server/legacy-api.cjs'), /const wait = job\.nextTripAfter \? cargoIssuePlan\.nextTripWait\(db, job\) : null;/);
+    // Each grid has exactly as many columns as visible cells (9 wide, 7 on narrow screens).
+    const css = read('../public/legacy/styles.css');
+    const cols = (re: RegExp) => { const m = css.match(re); assert.ok(m); const parts = m[1].trim().split(/\s+/); assert.equal(parts.reduce((s, p) => s + parseFloat(p), 0), 100); return parts.length; };
+    assert.equal(cols(/max-width:1200px\)\{\.fb-th,\.fb-row\{grid-template-columns:([^!]+)!important/), 9);
+    assert.equal(cols(/max-width:900px\)\{\.fb-th,\.fb-row\{grid-template-columns:([^!]+)!important/), 7);
+    assert.doesNotMatch(css, /\.fb-row \.fb-st\{display:none\}/);
+    assert.match(read('../public/legacy/index.html'), /styles\.css\?[^"]*fbwait=1"/);
 });

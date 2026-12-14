@@ -342,8 +342,14 @@ body.sidebar-collapsed .app-shell{background:var(--r-navy)!important}
 .scd-ask-a button{min-height:40px;padding:0 20px;border-radius:9px;font-family:inherit;font-size:13px;
   border:1px solid var(--r-line);background:#fff;color:var(--r-ink2);cursor:pointer}
 .scd-ask-a .primary{background:var(--r-pri);border-color:var(--r-pri);color:#fff}
-@media (max-width:1200px){.fb-th,.fb-row{grid-template-columns:19% 22% 9% 9% 9% 6% 0 17% 9%!important}
-  .fb-th span:nth-child(7),.fb-row .fb-st{display:none}}
+/* Narrower screens keep the status and time left readable. A hidden cell leaves the grid,
+   so the column list must drop its column too (an empty column shifted every later cell). */
+@media (max-width:1200px){.fb-th,.fb-row{grid-template-columns:14% 19% 7% 8% 7% 5% 19% 13% 8%!important}
+  .fb-key b{font-size:16px}}
+@media (max-width:900px){.fb-th,.fb-row{grid-template-columns:16% 21% 9% 8% 24% 14% 8%!important}
+  .fb-th span:nth-child(3),.fb-th span:nth-child(6),.fb-row>.fb-c:nth-child(3),.fb-row>.fb-c:nth-child(6){display:none}
+  .fb-key b{font-size:15px}.fb-left{font-size:15px!important}}
+.fb-row .fb-st-wait{white-space:normal;line-height:1.45;color:#FFD38A}
 
 /* ════════════ LOGIN · FINAL — ให้ตรงต้นแบบ ════════════ */
 .login-screen{
