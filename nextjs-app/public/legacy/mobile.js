@@ -1720,6 +1720,7 @@ function showTab(tab) {
 }
 
 function applyRoleVisibility() {
+    applyMapNavVisibility();
     const user = currentUser();
     const allowed = allowedMobileTabs(user?.role);
     const scanCard = $("#smartScanCard");
@@ -3614,6 +3615,7 @@ function showMnav(nav, opts) {
     document.querySelectorAll("#attEntrySwitch button").forEach(b => b.classList.toggle("active", b.dataset.mnav === nav));
     foState.nav = nav;
     document.body.dataset.mnav = nav;
+    applyMapNavVisibility();
     document.querySelectorAll("#foBottomNav button").forEach(b => b.classList.toggle("active", b.dataset.mnav === nav));
     const moreBtn = document.getElementById("foMoreBtn");
     if (moreBtn) moreBtn.classList.toggle("active", nav === "hr" || nav === "profile");
@@ -3631,7 +3633,7 @@ function showMnav(nav, opts) {
         });
     }
     if (nav === "home") renderMHome();
-    if (nav === "map") renderMMap();
+    if (nav === "map") renderMMap(true);
     if (nav === "docs") renderMDocs();
     if (nav === "profile") renderMProfile();
     if (nav === "hr") renderMHr();
@@ -4148,14 +4150,114 @@ function mapLinkUrl(lat, lon) {
     return window.OsmMap ? window.OsmMap.url(lat, lon) : `https://www.openstreetmap.org/?mlat=${Number(lat)}&mlon=${Number(lon)}#map=17/${Number(lat)}/${Number(lon)}`;
 }
 
+// The "ตำแหน่ง" tab shows what each role is allowed to see:
+//   WH (staff and leader): where goods are, Location by Location.
+//   HR: where staff checked in, one person at a time (the server still decides whose records come back).
+//   Admin / Executive: both. Everyone else does not get the tab.
+const MAP_WH_ROLES = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ];
+const MAP_STAFF_ROLES = [ "Admin", "Executive", "HR_Manager" ];
+function mapViewsFor(role) {
+    return [ ...(MAP_WH_ROLES.includes(role) ? [ "wh" ] : []), ...(MAP_STAFF_ROLES.includes(role) ? [ "staff" ] : []) ];
+}
+function applyMapNavVisibility() {
+    const btn = document.querySelector('#foBottomNav [data-mnav="map"]');
+    if (!btn) return;
+    const views = mapViewsFor(currentUser()?.role);
+    btn.hidden = !views.length;
+    btn.setAttribute("aria-label", views.length === 1 && views[0] === "wh" ? "ตำแหน่งของในคลัง" : views.length === 1 ? "ตำแหน่งพนักงาน" : "ตำแหน่ง");
+}
+function foSetMapView(view) {
+    foState.mapView = view;
+    renderMMap();
+}
+
 async function renderMMap(force) {
+    const views = mapViewsFor(currentUser()?.role);
+    if (!views.length) return showMnav("home");
+    const view = views.includes(foState.mapView) ? foState.mapView : views[0];
+    foState.mapView = view;
+    const sw = $("#foMapSwitch");
+    if (sw) {
+        sw.hidden = views.length < 2;
+        sw.querySelectorAll("[data-map-view]").forEach(b => {
+            const on = b.dataset.mapView === view;
+            b.classList.toggle("active", on);
+            b.setAttribute("aria-selected", on ? "true" : "false");
+        });
+    }
+    if ($("#foWhLoc")) $("#foWhLoc").hidden = view !== "wh";
+    if ($("#foStaffLoc")) $("#foStaffLoc").hidden = view !== "staff";
+    if ($("#foMapKicker")) $("#foMapKicker").textContent = view === "wh" ? "คลัง WH3" : "เช็คอิน / เช็คเอาต์วันนี้";
+    if ($("#foMapTitle")) $("#foMapTitle").textContent = view === "wh" ? "ตำแหน่งของในคลัง" : "ตำแหน่งพนักงาน";
+    if (view === "wh") return foLoadWhLoc(force);
+    return renderStaffMap(force);
+}
+
+async function foLoadWhLoc(force) {
+    if (force || !foState.whZones || Date.now() - (foState.whAt || 0) > 6e4) {
+        try {
+            const data = await api("/api/warehouse/free-slots", null, "GET");
+            foState.whZones = data.zones || [];
+            foState.whAt = Date.now();
+        } catch (error) {
+            const box = $("#foWhZones");
+            if (box) box.innerHTML = `<div class="fo-card fo-empty"><strong>โหลด Location ไม่สำเร็จ</strong><br><small>${escapeHtmlMobile(error.message || "")} · กดรีเฟรชอีกครั้ง</small></div>`;
+            return;
+        }
+    }
+    foRenderWhLoc();
+}
+
+function foRenderWhLoc() {
+    const box = $("#foWhZones"), found = $("#foWhFound");
+    if (!box) return;
+    const zones = foState.whZones || [];
+    const q = String($("#foWhSearch")?.value || "").trim().toUpperCase();
+    const hit = cell => q && (String(cell.code || "").toUpperCase().includes(q) || (cell.houses || []).some(h => String(h).toUpperCase().includes(q)));
+    if (found) {
+        const hits = q ? zones.flatMap(z => (z.cells || []).filter(hit).map(c => ({ z, c }))) : [];
+        found.textContent = !q ? "" : hits.length ? hits.slice(0, 6).map(({ z, c }) => `${c.code} (${z.name})${c.houses?.length ? " · " + c.houses.join(", ") : " · ว่าง"}`).join("\n") + (hits.length > 6 ? `\nและอีก ${hits.length - 6} ช่อง` : "") : "ไม่พบ House หรือ Location นี้";
+    }
+    if (!zones.length) { box.innerHTML = `<div class="fo-card fo-empty"><strong>ยังไม่มีโซนในคลัง</strong><br><small>หัวหน้าคลังตั้งโซนได้ที่หน้าเว็บ แผนที่คลัง WH3</small></div>`; return; }
+    const label = { free: "ว่าง", partial: "มีของบางส่วน", full: "เต็ม", blocked: "ปิดใช้", mine: "มีของ" };
+    box.innerHTML = zones.map(z => {
+        const cells = z.cells || [];
+        const used = cells.filter(c => (c.houses || []).length || c.state === "full").length;
+        return `<div class="fo-card fo-wh-zone"><div class="fo-card-head"><strong><i class="wh-swatch" style="background:${escapeHtmlMobile(z.color || "#e2e8f0")}"></i>${escapeHtmlMobile(z.name)}</strong><span>ใช้ ${used}/${cells.length} ช่อง</span></div>` +
+            `<div class="fo-wh-grid" style="grid-template-columns:repeat(${Math.max(1, Math.min(Number(z.cols) || 5, 5))},minmax(0,1fr))">` +
+            cells.map(c => `<button type="button" class="wh-cell ${escapeHtmlMobile(c.state)}${hit(c) ? " hit" : ""}" aria-label="${escapeHtmlMobile(c.code)} ${label[c.state] || ""}${(c.houses || []).length ? " House " + escapeHtmlMobile(c.houses.join(", ")) : ""}" onclick="foOpenWhCell('${encodeURIComponent(z.id)}','${encodeURIComponent(c.id)}')"><b>${escapeHtmlMobile(c.code)}</b><small>${(c.houses || []).length ? escapeHtmlMobile(c.houses[0]) + (c.houses.length > 1 ? ` +${c.houses.length - 1}` : "") : label[c.state] || ""}</small></button>`).join("") +
+            `</div></div>`;
+    }).join("");
+}
+
+function foOpenWhCell(zoneId, cellId) {
+    const z = (foState.whZones || []).find(item => item.id === decodeURIComponent(zoneId));
+    const c = z?.cells?.find(item => item.id === decodeURIComponent(cellId));
+    const sheet = $("#mapSheet"), body = $("#mapSheetBody");
+    if (!c || !sheet || !body) return;
+    const houses = c.houses || [];
+    body.innerHTML = `<strong>Location ${escapeHtmlMobile(c.code)}</strong><p>${escapeHtmlMobile(z.name)} · ${houses.length ? `มี ${houses.length} House` : "ว่าง"}</p>` +
+        (houses.length ? `<ul class="fo-wh-houses">${houses.map(h => `<li>${escapeHtmlMobile(h)}</li>`).join("")}</ul>` : "") +
+        `<button type="button" class="fo-primary-btn" onclick="document.getElementById('mapSheet').hidden=true">ปิด</button>`;
+    sheet.hidden = false;
+}
+
+async function renderStaffMap(force) {
     await foLoadAttToday(force);
     const map = $("#foMap");
     const list = $("#foMapList");
     if (!map) return;
-    const user = currentUser();
-    const isAdmin = [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ].includes(user?.role);
-    const records = (foState.attToday || []).filter(r => isAdmin || r.userId === user?.id);
+    const all = foState.attToday || [];
+    const pick = $("#foStaffPick");
+    if (pick) {
+        const chosen = pick.value;
+        const people = [ ...new Map(all.map(r => [ r.userId, r ])).values() ].sort((a, b) => String(a.userCode || "").localeCompare(String(b.userCode || "")));
+        pick.innerHTML = `<option value="">พนักงานทั้งหมด (${people.length} คน)</option>` + people.map(r => `<option value="${escapeHtmlMobile(r.userId)}">${escapeHtmlMobile([ r.userCode, r.userNickname || r.userName ].filter(Boolean).join(" · "))}</option>`).join("");
+        pick.value = people.some(r => r.userId === chosen) ? chosen : "";
+    }
+    const who = pick?.value || "";
+    // The server already limits whose records come back (Admin / Executive: everyone; others: themselves and their team).
+    const records = all.filter(r => !who || r.userId === who);
     const points = [];
     records.forEach(r => {
         if (r.checkInLat != null && r.checkInLon != null) points.push({

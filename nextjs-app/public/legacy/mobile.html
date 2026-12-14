@@ -22,7 +22,7 @@
     <script>try{if(/\bLine\//i.test(navigator.userAgent)&&!/[?&]openExternalBrowser=1/.test(location.href)){var u=new URL(location.href);u.searchParams.set("openExternalBrowser","1");location.replace(u.toString())}}catch(e){}</script>
     <script>try{if(localStorage.getItem("scdTransportMobileAuth")==="ok")document.documentElement.classList.add("mobile-auth-pending")}catch(e){}</script>
     <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
-    <link rel="stylesheet" href="mobile.css?v=20261121-unified-credential&amp;ux=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;gridfit=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;tabrow=20261203&amp;staffhr=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;forgot=20261204&amp;approve=20261204&amp;simple=1&amp;walk=1&amp;signinfold=2&amp;navnames=1">
+    <link rel="stylesheet" href="mobile.css?v=20261121-unified-credential&amp;ux=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;gridfit=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;tabrow=20261203&amp;staffhr=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;forgot=20261204&amp;approve=20261204&amp;simple=1&amp;walk=1&amp;signinfold=2&amp;navnames=4">
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
@@ -871,8 +871,26 @@
 
       
       <section class="mnav-panel" id="mnav-map" hidden>
-        <div class="fo-header"><div><small>ตำแหน่งวันนี้</small><h1>แผนที่</h1></div>
+        <div class="fo-header"><div><small id="foMapKicker">ตำแหน่งวันนี้</small><h1 id="foMapTitle">แผนที่</h1></div>
           <button type="button" class="fo-mini-btn" onclick="renderMMap(true)">รีเฟรช</button>
+        </div>
+        <div id="foMapSwitch" class="fo-map-switch" role="tablist" aria-label="เลือกมุมมองตำแหน่ง" hidden>
+          <button type="button" role="tab" data-map-view="wh" onclick="foSetMapView('wh')"><i data-lucide="warehouse" aria-hidden="true"></i>ของในคลัง</button>
+          <button type="button" role="tab" data-map-view="staff" onclick="foSetMapView('staff')"><i data-lucide="users" aria-hidden="true"></i>พนักงาน</button>
+        </div>
+        <div id="foWhLoc" hidden>
+          <div class="fo-card">
+            <label class="fo-label" for="foWhSearch">ค้นหา House หรือ Location</label>
+            <input id="foWhSearch" class="fo-select" autocomplete="off" placeholder="เช่น 4840778797 หรือ A-01" oninput="foRenderWhLoc()">
+            <div id="foWhFound" class="fo-wh-found" role="status"></div>
+            <div class="fo-map-legend"><span><i class="wh-dot free"></i> ว่าง</span><span><i class="wh-dot partial"></i> มีของบางส่วน</span><span><i class="wh-dot full"></i> เต็ม</span><span><i class="wh-dot blocked"></i> ปิดใช้</span></div>
+          </div>
+          <div id="foWhZones"><div class="fo-loading">กำลังโหลด Location...</div></div>
+        </div>
+        <div id="foStaffLoc">
+        <div class="fo-card">
+          <label class="fo-label" for="foStaffPick">เลือกพนักงาน</label>
+          <select id="foStaffPick" class="fo-select" onchange="renderMMap()"><option value="">พนักงานทั้งหมด</option></select>
         </div>
         <div class="fo-card">
           <div id="foMap" class="fo-map"><div class="fo-loading">กำลังโหลดตำแหน่ง...</div></div>
@@ -885,6 +903,7 @@
         <div class="fo-card">
           <div class="fo-card-head"><strong>จุดทั้งหมดวันนี้</strong><span id="foMapListSub"></span></div>
           <div id="foMapList" class="fo-point-list"></div>
+        </div>
         </div>
       </section>
 
@@ -963,9 +982,8 @@
     </nav>
     <nav class="fo-bottomnav" id="foBottomNav" aria-label="เมนูหลัก">
       <button type="button" data-mnav="home" class="active" aria-label="หน้าหลัก"><i data-lucide="home"></i><small>หน้าหลัก</small></button>
-      <button type="button" data-mnav="docs" aria-label="แนบรูปหรือเอกสารเข้างาน"><i data-lucide="camera"></i><small>แนบรูป</small></button>
       <button type="button" data-mnav="work" class="fo-search-tab" aria-label="งานของฉัน" onclick="showMnav('work')"><i data-lucide="clipboard-list"></i><small>งานของฉัน</small></button>
-      <button type="button" data-mnav="map" aria-label="ตำแหน่งวันนี้"><i data-lucide="map-pin"></i><small>ตำแหน่ง</small></button>
+      <button type="button" data-mnav="map" aria-label="ตำแหน่ง" hidden><i data-lucide="map-pin"></i><small>ตำแหน่ง</small></button>
       <button type="button" id="foMoreBtn" aria-label="เมนูเพิ่มเติม" onclick="foOpenMore()"><i data-lucide="menu"></i><small>เพิ่มเติม</small></button>
     </nav>
 
@@ -1056,7 +1074,7 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1&amp;qc=20261214&amp;qcfirst=1&amp;signinfold=2&amp;navnames=1"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1&amp;qc=20261214&amp;qcfirst=1&amp;signinfold=2&amp;navnames=4"></script>
   <script src="driver-wizard.js?v=20261208-units&amp;postqa=1&amp;newjobs=1"></script>
   <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9&amp;postqa=1&amp;qaphoto=1&amp;qawaitmsg=1&amp;putfirst=1&amp;qacoming=1&amp;qaclose=1&amp;qc=20261214&amp;qcfirst=1"></script>
   <script src="wh-receive-wizard.js?v=20261208b&amp;qcret=1&amp;walk=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;waitpop=1&amp;qaclose=1&amp;tools=1&amp;closeask=1&amp;nofull=1&amp;qc=20261214"></script>

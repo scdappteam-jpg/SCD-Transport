@@ -7,8 +7,9 @@ const html = readFileSync(new URL("../public/legacy/mobile.html", import.meta.ur
 test("bottom bar says what each button does", () => {
     const nav = html.slice(html.indexOf('<nav class="fo-bottomnav"'), html.indexOf("</nav>", html.indexOf('<nav class="fo-bottomnav"')));
     assert.match(nav, /data-mnav="work"[^>]*aria-label="งานของฉัน"[^>]*><i data-lucide="clipboard-list"><\/i><small>งานของฉัน<\/small>/);
-    assert.match(nav, /data-mnav="docs"[^>]*><i data-lucide="camera"><\/i><small>แนบรูป<\/small>/);
-    assert.doesNotMatch(nav, /สแกนงาน|<small>เอกสาร<\/small>/);
+    assert.doesNotMatch(nav, /data-mnav="docs"/, "the attach-photo button is gone from the bar");
+    assert.match(nav, /data-mnav="map" aria-label="ตำแหน่ง" hidden>/, "the Location button starts hidden and is shown by role");
+    assert.doesNotMatch(nav, /สแกนงาน|<small>เอกสาร<\/small>|<small>แนบรูป<\/small>/);
 });
 
 test("no catch-all scan card: scanning happens inside each work screen", () => {
@@ -19,4 +20,20 @@ test("no catch-all scan card: scanning happens inside each work screen", () => {
 test("the upload screen explains when to use it", () => {
     assert.match(html, /<h1>แนบรูปหรือเอกสารเข้างาน<\/h1>/);
     assert.match(html, /class="fo-doc-hint"/);
+});
+
+test("the Location tab shows goods to WH, staff to HR, and both to Admin", () => {
+    const js = readFileSync(new URL("../public/legacy/mobile.js", import.meta.url), "utf8");
+    const code = js.slice(js.indexOf("const MAP_WH_ROLES"), js.indexOf("function applyMapNavVisibility"));
+    const mapViewsFor = new Function(code + "\nreturn mapViewsFor;")() as (role: string) => string[];
+    assert.deepEqual(mapViewsFor("WH_Staff"), [ "wh" ]);
+    assert.deepEqual(mapViewsFor("WH3_TeamLeader"), [ "wh" ]);
+    assert.deepEqual(mapViewsFor("HR_Manager"), [ "staff" ]);
+    assert.deepEqual(mapViewsFor("Admin"), [ "wh", "staff" ]);
+    assert.deepEqual(mapViewsFor("Executive"), [ "wh", "staff" ]);
+    for (const role of [ "Driver", "CS", "Terminal", "QA_Inspector", "Billing", "Team_Transport" ]) assert.deepEqual(mapViewsFor(role), [], role);
+    assert.match(js, /function applyRoleVisibility\(\) \{\n    applyMapNavVisibility\(\);/);
+    assert.match(js, /api\("\/api\/warehouse\/free-slots", null, "GET"\)/);
+    assert.match(html, /id="foStaffPick"/);
+    assert.match(html, /data-map-view="wh"[^>]*>.*ของในคลัง/);
 });
