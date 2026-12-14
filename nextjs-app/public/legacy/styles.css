@@ -1046,3 +1046,7 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .wizard-driver-note label{font-size:13px;font-weight:500;color:var(--muted)}
 .wizard-driver-note label span{font-weight:400}
 .wizard-driver-note textarea{font:inherit;font-size:14px;line-height:1.6;padding:8px 10px;border:1px solid var(--line,#d8e0ea);border-radius:8px;resize:vertical}
+
+/* Tracking page: next-trip links (a waiting next trip and the round 1 truck it follows). */
+.job-flag.job-next-trip{background:#e8f1ff;color:#0b4ea2;border:1px solid #b9d3f5}
+.next-trip-banner{grid-column:1/-1;margin:0;padding:8px 12px;border-radius:8px;background:#e8f1ff;color:#0b3d80;border:1px solid #b9d3f5;font-size:14px;font-weight:600;line-height:1.55}

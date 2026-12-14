@@ -8167,7 +8167,7 @@ function renderOrderCards() {
         let urgentBadge = "";
         if (isReXray) urgentBadge = `<span style="background:#fef2f2;color:#dc2626;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px;animation:pulse 1.5s infinite">⚠ RE-XRAY</span>`; else if (isMissed) urgentBadge = `<span style="background:#fef2f2;color:#dc2626;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px">✕ เลยเวลาบิน</span>`; else if (isUrgent) urgentBadge = `<span style="background:#fffbeb;color:#d97706;font-size:9px;font-weight:800;padding:2px 6px;border-radius:4px">⏰ ${Math.floor(diffH)}ชม.${Math.floor(diffH % 1 * 60)}น.</span>`;
         const cardBorder = isReXray || isMissed ? "border-left:3px solid #ef4444" : isUrgent ? "border-left:3px solid #f59e0b" : "";
-        return `<button class="order-card ${job.houseNumber === state.selectedHouse ? "active" : ""}" type="button" data-house="${job.houseNumber}" style="${cardBorder}">\n      <span class="cube" aria-hidden="true"></span>\n      ${jobReferenceFieldsHtml(job, { compact: true })}\n      <small class="receipt-line">${jobReceiptLabel(job)}</small>\n      <small>${job.customerName || "-"} / ${job.flightTimeLabel || "-"}</small>\n      <div style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0">\n        <span class="pill ${statusClass(job.status)}" title="${job.status}">${statusLabelTh(job.status)}</span>\n        ${urgentBadge}\n        ${!job.csConfirmed ? '<span style="background:#fef3c7;color:#92400e;font-size:9px;font-weight:800;padding:2px 5px;border-radius:4px">รอ CS</span>' : ""}\n        ${job.invoicePending ? '<span class="job-flag invoice-pending" title="ปล่อยรถกรณีพิเศษ ต้องใส่ Invoice ก่อนวางบิล">รอ Invoice</span>' : ""}${job.heldOnTruck ? '<span class="job-flag invoice-pending" title="เอกสารยังไม่ครบ ห้ามลงคลัง">ค้างบนรถ</span>' : ""}\n        ${jobChangeBadge(job)}\n        ${(state.loadPlan?.rows || []).some(r => r.houseNumber === job.houseNumber) ? '<span style="background:#eff6ff;color:#1d4ed8;font-size:9px;font-weight:800;padding:2px 5px;border-radius:4px">LP</span>' : ""}\n      </div>\n    </button>`;
+        return `<button class="order-card ${job.houseNumber === state.selectedHouse ? "active" : ""}" type="button" data-house="${job.houseNumber}" style="${cardBorder}">\n      <span class="cube" aria-hidden="true"></span>\n      ${jobReferenceFieldsHtml(job, { compact: true })}\n      <small class="receipt-line">${jobReceiptLabel(job)}</small>\n      <small>${job.customerName || "-"} / ${job.flightTimeLabel || "-"}</small>\n      <div style="display:flex;gap:4px;flex-wrap:wrap;margin:2px 0">\n        <span class="pill ${statusClass(job.status)}" title="${job.status}">${statusLabelTh(job.status)}</span>\n        ${urgentBadge}\n        ${!job.csConfirmed ? '<span style="background:#fef3c7;color:#92400e;font-size:9px;font-weight:800;padding:2px 5px;border-radius:4px">รอ CS</span>' : ""}\n        ${job.invoicePending ? '<span class="job-flag invoice-pending" title="ปล่อยรถกรณีพิเศษ ต้องใส่ Invoice ก่อนวางบิล">รอ Invoice</span>' : ""}${job.heldOnTruck ? '<span class="job-flag invoice-pending" title="เอกสารยังไม่ครบ ห้ามลงคลัง">ค้างบนรถ</span>' : ""}\n        ${nextTripTagHtml(job)}${jobChangeBadge(job)}\n        ${(state.loadPlan?.rows || []).some(r => r.houseNumber === job.houseNumber) ? '<span style="background:#eff6ff;color:#1d4ed8;font-size:9px;font-weight:800;padding:2px 5px;border-radius:4px">LP</span>' : ""}\n      </div>\n    </button>`;
     }).join("");
     if (jobs.length > shown.length) {
         $("#orderCards").insertAdjacentHTML("beforeend",
@@ -8193,11 +8193,13 @@ function renderTimelineLegacyUnused() {
     if (!job) {
         $("#selectedOrderTitle").textContent = localizeText("ยังไม่มีงาน / No order");
         $("#selectedOrderSubtitle").textContent = "Import file or create a job first";
+        renderNextTripBanner(null);
         $("#timelineList").innerHTML = `<div class="empty-state">${localizeText("เลือกงานด้านซ้าย หรือ import CSV เพื่อดูรายละเอียด / Select an order or import CSV.")}</div>`;
         return;
     }
     $("#selectedOrderTitle").textContent = job.houseNumber;
     $("#selectedOrderSubtitle").textContent = `${job.customerName} · ID: ${job.id}`;
+    renderNextTripBanner(job);
     $("#hazardInfo").textContent = job.requiresLithiumDocs ? "Yes / Lithium" : "No";
     $("#pickupCaseInfo").textContent = job.pickupCase || "-";
     $("#destinationInfo").textContent = job.destination || job.routeType || "-";
@@ -11358,6 +11360,34 @@ function markJobSeen(job) {
     map[job.houseNumber] = job.updatedAt || job.createdAt || "";
     saveSeenJobs(map);
 }
+// Next-trip links on the tracking page: a waiting next trip names its truck; round 1 names the trip after it.
+function nextTripTagHtml(job) {
+    if (job.nextTripWait) return '<span class="job-flag job-next-trip" title="' + safeHtml(nextTripBannerText(job)) + '">เที่ยวต่อ · รอ ' + safeHtml(job.nextTripWait.vehiclePlate || "รถเที่ยวแรก") + '</span>';
+    if (job.nextTrip) return '<span class="job-flag job-next-trip" title="' + safeHtml(nextTripBannerText(job)) + '">มีเที่ยวต่อ</span>';
+    return "";
+}
+function nextTripBannerText(job) {
+    const w = job.nextTripWait;
+    if (w) {
+        const plate = w.vehiclePlate ? " " + w.vehiclePlate : "";
+        return "รอรถเที่ยวแรก ·" + plate + (w.bay ? " อยู่" + w.bay + " ยังขนลงไม่เสร็จ" : w.atWh3 ? " ถึง WH3 แล้ว ยังขนลงไม่เสร็จ" : " ยังไม่ถึง WH3");
+    }
+    const t = job.nextTrip;
+    if (!t) return "";
+    const by = t.unloadByAt ? new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(t.unloadByAt)) : "";
+    return "หลังขนลง ไปรับ " + (t.houses || []).join(", ") + (t.flightNo ? " · " + t.flightNo : "") + (by ? " · ควรขนลงเสร็จก่อน " + by : "");
+}
+function renderNextTripBanner(job) {
+    // Full width under the header card's photos button, not squeezed into the title column.
+    const head = document.getElementById("selectedOrderPhotos");
+    if (!head) return;
+    let box = document.getElementById("selectedNextTrip");
+    const text = job ? nextTripBannerText(job) : "";
+    if (!text) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement("p"); box.id = "selectedNextTrip"; box.className = "next-trip-banner"; head.insertAdjacentElement("afterend", box); }
+    box.textContent = text;
+}
+
 function jobChangeBadge(job) {
     const map = seenJobs();
     if (!map) return "";
@@ -11491,6 +11521,7 @@ function renderTimeline() {
         $("#timelineList").innerHTML = `<div class="empty-state">ยังไม่มีงานให้แสดง / No job available yet</div>`;
         renderCargoIssueState(null);
         renderSelectedOrderPhotos(null);
+        renderNextTripBanner(null);
         return;
     }
     renderCargoIssueState(job);
@@ -11499,6 +11530,7 @@ function renderTimeline() {
     $("#selectedOrderReferences").innerHTML = jobReferenceFieldsHtml(job);
     const confirmationHistory = (job.csConfirmationHistory || []).map(row => row.csInvoiceNo).filter(Boolean);
     $("#selectedOrderSubtitle").textContent = `${job.customerName || "-"} / ${jobPackingLabel(job)} / ID: ${job.id || "-"}${confirmationHistory.length ? " / ประวัติ CS: " + [...new Set(confirmationHistory)].join(" · ") : ""}`;
+    renderNextTripBanner(job);
     $("#routeOrigin").textContent = job.pickupLocation || job.originAirport || "WH3";
     $("#routeDest").textContent = job.destination || job.routeType || job.destAirport || "-";
     $("#routeWeight").textContent = job.weightKg ? `${job.weightKg}kg` : job.weight ? `${job.weight}kg` : job.pieceCount || "-";
