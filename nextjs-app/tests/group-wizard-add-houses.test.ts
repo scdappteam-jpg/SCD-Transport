@@ -16,6 +16,7 @@ function context() {
     const ctx = vm.createContext({
         state: { groupWizard: { open: true, mode: 'auto', jobs: [waiting[0]], baseHouses: ['4840815581'], selectedHouses: ['4840815581'], addSearch: '' } },
         adminUnopenedJobs: () => waiting, safeHtml: (v: unknown) => String(v ?? ''), toDateInput: () => '',
+        jobPackingLabel: (j: { pieceCount?: unknown }) => `${j.pieceCount ?? '-'} ชิ้น`,
         updateGroupWizardPreview: () => {}, renderGroupWizard: () => {}, toast: () => {}
     });
     vm.runInContext(helpers, ctx);

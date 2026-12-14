@@ -41,7 +41,8 @@ function validateLocation(db,job,p){
     if(!Number.isSafeInteger(level)||level<1||(loc.maxLevels&&level>loc.maxLevels))fail('ระดับ Location ไม่ถูกต้อง',422);
     const other=(loc.occupiedBy||[]).filter(o=>o.houseNumber!==job.houseNumber);
     const zoneLevel=loc.zoneLevel===true;
-    if(zoneLevel&&!(Number(p.pallets)>0))fail('เก็บแบบเลือกโซน ต้องใส่จำนวนพาเลท (ประมาณได้) เพื่อคิดความจุโซน',422);
+    // A cartons-only House is stored by its carton count; no pallet estimate is needed.
+    if(zoneLevel&&!(Number(p.pallets)>0)&&!(Number(p.boxes)>0))fail('เก็บแบบเลือกโซน ต้องใส่จำนวนพาเลทหรือกล่อง เพื่อคิดความจุโซน',422);
     const flexible=zoneLevel||zone?.storageMode==='Flexible';
     if(loc.status==='Occupied'&&loc.currentHouseId&&loc.currentHouseId!==job.houseNumber&&(!flexible||!other.some(o=>o.houseNumber===loc.currentHouseId)))fail('Location มี House อื่นอยู่');
     if(!flexible&&other.length)fail('Location มี House อื่นอยู่');

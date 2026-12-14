@@ -47,7 +47,7 @@
   // What stops the step before anyone presses anything (the server checks the same).
   // `all` is the dashboard job list (optional): closing at the Terminal closes every House of the same
   // Master and Flight, so the step names the Houses that are not ready yet before anyone fills the form.
-  var CTF_WHERE = 'ให้หัวหน้า WH3 หรือทีมขนส่งออกใบในเว็บ เมนู งานปฏิบัติการ → Outbound → ออกใบ Cargo Transfer';
+  var CTF_WHERE = 'ให้หัวหน้า WH3 หรือทีมขนส่งออกใบในเว็บ เมนู งานปฏิบัติการ → กล่อง Outbound Terminal → ออกใบ Cargo Transfer';
   function masterKey(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
   function flightGroup(job, all) {
     var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
@@ -76,7 +76,8 @@
   // Heads-up that does not stop the step.
   function notice(job, key, all) {
     if (!job) return '';
-    if ((key === 'wh3docs' || key === 'book' || key === 'approve') && !job.cargoTransferIssuedAt) return 'ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE;
+    // Said from the first outbound step, so the form is ready before the truck is at the bay.
+    if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) return 'ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE;
     if (key === 'close') {
       var group = flightGroup(job, all);
       if (group.length > 1) return 'กดปิดงานครั้งเดียว ปิดทั้ง ' + group.length + ' House ใน Master ' + (job.mawbNumber || '-') + ' Flight ' + (job.flightNo || '-') + ': ' + group.map(function (x) { return x.houseNumber; }).join(', ');
@@ -124,7 +125,7 @@
 
   var css = '' +
     'body.ow-on #tab-outbound>:not(#owRoot){display:none!important}' +
-    '#owRoot{padding:4px 0 24px}#owRoot .ow-bar{display:flex;gap:3px;margin:2px 0 10px}#owRoot .ow-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
+    '#owRoot{padding:4px 0 24px}#owRoot input,#owRoot select,#owRoot textarea{scroll-margin-bottom:200px}#owRoot .ow-bar{display:flex;gap:3px;margin:2px 0 10px}#owRoot .ow-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
     '#owRoot .ow-bar i.d{background:#16a34a}#owRoot .ow-bar i.a{background:#0b4ea2}#owRoot .ow-k{font-size:14px;color:#64748b}' +
     '#owRoot .ow-title{font-size:24px;margin:2px 0 4px;color:#0f172a}#owRoot .ow-hint{margin:0 0 12px;color:#334155;font-size:15px;line-height:1.6}' +
     '#owRoot .ow-step[hidden]{display:none}#owRoot label.ow-l{display:block;margin:12px 0 4px;font-weight:600;color:#0f172a;line-height:1.5}' +
@@ -213,6 +214,7 @@
     take(book, 'aotDriverName', 'ชื่อคนขับ');
     take(book, 'aotVehicleType', 'ชนิดรถ');
     take(book, 'aotVehicleModel', 'รุ่นรถ (ถ้ามี)');
+    take(book, 'aotQueueNo', 'เลขคิว AOT (ถ้ามี)');
     take(book, 'terminalProfileNote');
     keep(book, ['aotBookingBtn']);
 
@@ -266,6 +268,15 @@
     step('done').appendChild(el('div', { id: 'owDone', 'data-no-i18n': '' }));
 
     $('owGo').addEventListener('click', onGo);
+    // The main button sticks to the bottom of the screen: keep the field being filled visible above it.
+    var keepAbove = function (e) {
+      var t = e.target, b = $('owGo');
+      if (!t || !b || !t.getBoundingClientRect) return;
+      var r = t.getBoundingClientRect(), top = b.getBoundingClientRect().top;
+      if (r.bottom > top - 8) window.scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
+    };
+    $('owRoot').addEventListener('focusin', keepAbove);
+    $('owRoot').addEventListener('change', keepAbove);
     $('owBackBtn').addEventListener('click', nextHouse);
     $('owReturn').addEventListener('click', function () {
       if (!job()) return;

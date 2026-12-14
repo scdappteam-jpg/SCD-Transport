@@ -440,6 +440,30 @@ async function recoverCompletedRequest(path, payload) {
     return job;
 }
 
+// Jobs a save just returned.  The bootstrap that follows can come from a server
+// worker that has not seen the save yet; without this the wizard redraws the
+// step that was just done and the next tap sends it again.
+const freshSavedJobs = new Map();
+const FRESH_SAVED_MS = 120000;
+function rememberSavedJobs(data) {
+    const list = [ data?.job, ...(Array.isArray(data?.jobs) ? data.jobs : []) ].filter(job => job && typeof job === "object" && job.houseNumber);
+    if (!list.length) return;
+    const at = Date.now();
+    for (const job of list) freshSavedJobs.set(job.houseNumber, { job, at });
+    if (Array.isArray(state.dashboard?.jobs)) state.dashboard.jobs = mergeSavedJobs(state.dashboard.jobs);
+}
+function mergeSavedJobs(jobs) {
+    const now = Date.now();
+    for (const [house, entry] of freshSavedJobs) if (now - entry.at > FRESH_SAVED_MS) freshSavedJobs.delete(house);
+    if (!freshSavedJobs.size || !Array.isArray(jobs)) return jobs;
+    return jobs.map(job => {
+        const entry = freshSavedJobs.get(job.houseNumber);
+        if (!entry) return job;
+        const listed = Date.parse(job.updatedAt || "") || 0, saved = Date.parse(entry.job.updatedAt || "") || 0;
+        return saved > listed ? { ...job, ...entry.job } : job;
+    });
+}
+
 async function api(path, payload, method = "POST") {
     try {
         const requestPayload = payload && typeof payload === "object" && !Array.isArray(payload) && !payload.userId ? { ...payload, userId: state.currentUserId || "" } : payload;
@@ -461,6 +485,7 @@ async function api(path, payload, method = "POST") {
             throw Object.assign(new Error(`เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง (HTTP ${res.status}) กรุณารีเฟรชและลองใหม่`), { code: "INVALID_API_RESPONSE" });
         }
         if (!res.ok) throw Object.assign(new Error(data.error || "Request failed"), {code:data.code, status:res.status});
+        rememberSavedJobs(data);
         return data;
     } catch (error) {
         // An in-memory booking is not proof that the shared database committed.
@@ -561,6 +586,7 @@ async function refresh() {
     const wasLimited = state.hrOnly === true;
     state.hrOnly = data.hrOnly === true;
     state.dashboard = data.dashboard;
+    if (Array.isArray(state.dashboard?.jobs)) state.dashboard.jobs = mergeSavedJobs(state.dashboard.jobs);
     state.users = data.users || [];
     // An account without field-work access (attendance-only) gets only check-in, leave/OT and profile,
     // even when it signed in through the field-work screen and the data arrived after the first screen.
@@ -1511,6 +1537,12 @@ function pickupRowValues(item) {
     };
 }
 
+// The only House row cannot be removed, so its remove button is hidden.
+function syncPickupRemoveButtons() {
+    const rows = $$("#driverPickupItemRows .pickup-item-row");
+    rows.forEach(row => { const b = row.querySelector(".remove-row"); if (b) b.hidden = rows.length < 2; });
+}
+
 function addPickupItemRow(values = {}) {
     const list = $("#driverPickupItemRows");
     if (!list) return;
@@ -1518,15 +1550,17 @@ function addPickupItemRow(values = {}) {
     row.className = "pickup-item-row";
     const counts = values.counts || {};
     const unitInputs = PICKUP_UNITS.map(([code, name]) => `<label class="pickup-unit"><span>${name}</span><input class="pickup-unit-count" data-unit="${code}" type="number" inputmode="numeric" min="0" step="1" placeholder="0" value="${counts[code] ?? ""}"></label>`).join("");
-    row.innerHTML = `\n    <input class="pickup-house" placeholder="House Number" value="${escapeHtmlMobile(values.houseNumber || "")}">\n    <select class="pickup-destination">\n      <option value="WH3">WH3 เข้าคลัง</option>\n      <option value="TG">TG ส่งออก</option>\n      <option value="TGINT">TGINT ส่งออก</option>\n      <option value="BFS">BFS ส่งออก</option>\n    </select>\n    <div class="pickup-units" role="group" aria-label="จำนวนรับแยกหน่วย">${unitInputs}</div>\n    <small class="pickup-plan"></small>\n    <button class="remove-row" type="button" aria-label="ลบแถว">×</button>\n  `;
+    row.innerHTML = `\n    <input class="pickup-house" placeholder="House Number" value="${escapeHtmlMobile(values.houseNumber || "")}">\n    <select class="pickup-destination">\n      <option value="WH3">WH3 เข้าคลัง</option>\n      <option value="TG">TG ส่งออก</option>\n      <option value="TGINT">TGINT ส่งออก</option>\n      <option value="BFS">BFS ส่งออก</option>\n    </select>\n    <div class="pickup-units" role="group" aria-label="จำนวนรับแยกหน่วย">${unitInputs}</div>\n    <small class="pickup-plan"></small>\n    <button class="remove-row" type="button" aria-label="ลบแถว House นี้">ลบแถวนี้</button>\n  `;
     list.appendChild(row);
     row.querySelector(".pickup-destination").value = values.destination || "WH3";
     row.querySelector(".remove-row").addEventListener("click", () => {
         row.remove();
         syncPickupItemsText();
+        syncPickupRemoveButtons();
     });
     row.querySelectorAll("input, select").forEach(input => input.addEventListener("input", syncPickupItemsText));
     syncPickupItemsText();
+    syncPickupRemoveButtons();
 }
 
 function syncPickupItemsText() {
@@ -2592,6 +2626,7 @@ function bindEvents() {
             driverName: $("#aotDriverName").value.trim(),
             vehicleModel: $("#aotVehicleModel").value.trim(),
             vehicleType: $("#aotVehicleType").value.trim(),
+            aotQueueNo: $("#aotQueueNo")?.value.trim() || "",
             approved: false
         });
         toast("จองคิว AOT/Terminal แล้ว / Queue booked");

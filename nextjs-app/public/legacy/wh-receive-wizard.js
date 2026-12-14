@@ -124,7 +124,7 @@
 
   var css = '' +
     'body.ww-on #tab-inbound>:not(#wwRoot){display:none!important}' +
-    '#wwRoot{padding:4px 0 24px}#wwRoot .ww-bar{display:flex;gap:3px;margin:2px 0 10px}#wwRoot .ww-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
+    '#wwRoot{padding:4px 0 24px}#wwRoot input,#wwRoot select,#wwRoot textarea{scroll-margin-bottom:200px}#wwRoot .ww-bar{display:flex;gap:3px;margin:2px 0 10px}#wwRoot .ww-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
     '#wwRoot .ww-bar i.d{background:#16a34a}#wwRoot .ww-bar i.a{background:#0b4ea2}#wwRoot .ww-k{font-size:14px;color:#64748b}' +
     '#wwRoot .ww-title{font-size:24px;margin:2px 0 4px;color:#0f172a}#wwRoot .ww-hint{margin:0 0 12px;color:#334155;font-size:15px;line-height:1.6}' +
     '#wwRoot .ww-step[hidden]{display:none}#wwRoot .ww-step>section{display:block!important;border:0;padding:0;margin:0;box-shadow:none;background:none}' +
@@ -305,6 +305,15 @@
     step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
 
     $('wwGo').addEventListener('click', onGo);
+    // The main button sticks to the bottom of the screen: keep the field being filled visible above it.
+    var keepAbove = function (e) {
+      var t = e.target, b = $('wwGo');
+      if (!t || !b || !t.getBoundingClientRect) return;
+      var r = t.getBoundingClientRect(), top = b.getBoundingClientRect().top;
+      if (r.bottom > top - 8) window.scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
+    };
+    $('wwRoot').addEventListener('focusin', keepAbove);
+    $('wwRoot').addEventListener('change', keepAbove);
     $('wwBackBtn').addEventListener('click', onBack);
     $('wwSkip').addEventListener('click', onSkip);
     // Refresh: reload the jobs and this House's tag/QC state (QC may have passed or closed it meanwhile).
