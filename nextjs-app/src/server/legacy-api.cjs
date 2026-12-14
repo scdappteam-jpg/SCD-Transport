@@ -4472,7 +4472,8 @@ async function handleApi(req, res, pathname) {
         } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
     const restrictedViewer = sessionUser(db, req);
-    if (restrictedViewer?.initialCredentialRequired === true && pathname !== "/api/auth/change-password") {
+    if (restrictedViewer?.initialCredentialRequired === true && pathname !== "/api/auth/change-password"
+        && !authTestMode.skipsInitialPin(db, String(req.headers.authorization || "").replace(/^Bearer\s+/i, ""))) {
         return sendJson(res,428,{error:"กรุณาตั้ง PIN ใหม่ก่อนใช้งาน",code:"PASSWORD_CHANGE_REQUIRED"});
     }
     const peopleViewerPaths = new Set([

@@ -54,4 +54,13 @@ function handle(db, token, payload, now = Date.now()) {
     db.authSessions = [...sessions.filter(s => s.kind !== 'TestUserSession' || s.parentGrantId !== grant.id), ...oldChildren, child];
     return {ok: true, token: value, expiresAt: child.expiresAt, testMode: true, user: {id: user.id, name: user.name, role: user.role}};
 }
-module.exports = {handle, sessionFor};
+// A SIT test account opened from Admin test mode may skip the first-PIN step:
+// the Admin behind it signed in with a password, and the session ends with that grant.
+// Real staff opened from test mode, and every normal sign-in, still must set a PIN.
+const SIT_CODE = /^SIT\d{3}$/i;
+function skipsInitialPin(db, token, now = Date.now()) {
+    const session = sessionFor(db, token, now);
+    if (session?.kind !== 'TestUserSession') return false;
+    return SIT_CODE.test(String(userFor(db, session.userId)?.code || ''));
+}
+module.exports = {handle, sessionFor, skipsInitialPin};
