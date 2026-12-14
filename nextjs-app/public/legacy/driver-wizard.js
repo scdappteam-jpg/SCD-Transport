@@ -31,6 +31,8 @@
     // The driver put this job on hold to look at another one: show the job list until they pick.
     if (input.browsing) return 'pick';
     if (!input.selection || !input.unlocked || !jobs.length) return 'pick';
+    // A next trip stays on the job list until the round before it reaches WH3.
+    if (jobs.every(function (j) { return j.nextTripWaiting && !j.routeStartedAt; })) return 'pick';
     var first = jobs[0];
     var route = first.driverRouteStatus || '';
     var status = first.status || '';
@@ -139,7 +141,7 @@
     '#dwRoot button.dw-card{font:inherit;font-size:15px;box-shadow:none}#dwRoot .dw-card.sel{border:2px solid #0b4ea2;background:#eef4fb}#dwRoot .dw-card.fin{opacity:.6}' +
     // New job: amber edge and badge; started: blue badge. Finished jobs hide behind a toggle.
     '#dwRoot .dw-card.new{border-left:6px solid #d97706;background:#fffbeb}#dwRoot .dw-card.new.sel{border:2px solid #0b4ea2;border-left:6px solid #d97706}' +
-    '#dwRoot .dw-tag.hold{background:#64748b;color:#fff}#dwRoot .dw-switch{display:block;width:100%;min-height:44px;margin-top:10px;background:#fff!important;color:#1d4f9e!important;border:1px solid #b9cbe8!important;border-radius:10px;font-weight:600;box-shadow:none!important}#dwRoot .dw-switch[hidden]{display:none!important}#dwRoot .dw-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle}#dwRoot .dw-tag.new{background:#d97706;color:#fff}#dwRoot .dw-tag.go{background:#dbeafe;color:#1e40af}' +
+    '#dwRoot .dw-tag.next{background:#fff;color:#1e40af;border:1px solid #1e40af}#dwRoot .dw-card.wait,#dwRoot .dw-card.wait:disabled{opacity:1!important;color:#0f172a;background:#f1f5f9;border-style:dashed;cursor:default!important}#dwRoot .dw-card.wait small:not(.dw-note):not(.dw-wait){color:#334155}#dwRoot .dw-card .dw-wait{color:#1e40af;font-weight:600}#dwRoot .dw-card .dw-note{color:#7c2d12;background:#fff7ed;border-radius:6px;padding:4px 8px;margin-top:4px;line-height:1.6}#dwRoot .dw-tag.hold{background:#64748b;color:#fff}#dwRoot .dw-switch{display:block;width:100%;min-height:44px;margin-top:10px;background:#fff!important;color:#1d4f9e!important;border:1px solid #b9cbe8!important;border-radius:10px;font-weight:600;box-shadow:none!important}#dwRoot .dw-switch[hidden]{display:none!important}#dwRoot .dw-tag{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;vertical-align:middle}#dwRoot .dw-tag.new{background:#d97706;color:#fff}#dwRoot .dw-tag.go{background:#dbeafe;color:#1e40af}' +
     '#dwRoot .dw-done-toggle{display:block;width:100%;min-height:44px;margin:8px 0;border:1px dashed #94a3b8;border-radius:12px;background:#f8fafc;color:#334155;font:inherit;font-weight:600}' +
     '#dwRoot .dw-card b{font-size:17px}#dwRoot .dw-card small{display:block;color:#475569;margin-top:2px}' +
     '#dwRoot .dw-links{display:flex;gap:8px;margin-top:10px}#dwRoot .dw-links a{flex:1;text-align:center;padding:12px;border-radius:12px;background:#eef4fb;color:#0b4ea2;font-weight:600;text-decoration:none}' +
@@ -267,11 +269,16 @@
     var houses = selectedJobs().map(function (x) { return x.houseNumber; }).filter(Boolean);
     var html = '<div class="dw-card"><b>' + esc(j.customerName || '-') + '</b>' +
       '<small>' + esc(where || 'ไม่มีที่อยู่จุดรับในใบงาน') + '</small>' +
-      '<small>House: ' + esc(houses.join(', ')) + (j.pieceCount ? ' · ' + esc(j.pieceCount) + ' ชิ้น' : '') + '</small>';
+      '<small>House: ' + esc(houses.join(', ')) + (j.pieceCount ? ' · ' + esc(j.pieceCount) + ' ชิ้น' : '') + '</small>' +
+      noteLine(j);
     var links = '';
     if (where) links += '<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(where) + '" target="_blank" rel="noopener">นำทาง</a>';
     if (phone) links += '<a href="tel:' + esc(String(phone).replace(/[^0-9+]/g, '')) + '">โทรหาลูกค้า</a>';
     return html + (links ? '<div class="dw-links">' + links + '</div>' : '') + '</div>';
+  }
+
+  function noteLine(j) {
+    return j && j.driverNote ? '<small class="dw-note">หมายเหตุจาก CS: ' + esc(j.driverNote) + '</small>' : '';
   }
 
   function renderJobs() {
@@ -285,10 +292,12 @@
       var fin = js.length && js.every(function (x) { try { return mobileJobCompleted(x); } catch (e) { return false; } });
       // New = the driver has not started any House of this job yet (no route start, check-in or loading).
       var fresh = !fin && js.length && js.every(function (x) { return !x.routeStartedAt && !x.checkInAt && !x.arrivedAtPickupAt && !x.loadedAt && !x.completedAt; });
-      return { o: o, j: j, n: js.length, fin: fin, fresh: fresh };
-    }).sort(function (a, b) { return a.fin - b.fin || b.fresh - a.fresh; });
+      // Next trip = issued to follow a round still on the road; it opens once that round reaches WH3.
+      var wait = !fin && js.length && js.every(function (x) { return x.nextTripWaiting && !x.routeStartedAt; });
+      return { o: o, j: j, n: js.length, fin: fin, fresh: fresh && !wait, wait: Boolean(wait) };
+    }).sort(function (a, b) { return a.fin - b.fin || a.wait - b.wait || b.fresh - a.fresh; });
     // Redraw only when the jobs, their state (new / started / finished), the selection or the toggle change.
-    var sig = rows.map(function (r) { return r.o.value + ':' + (r.fin ? 'f' : r.fresh ? 'n' : 'g'); }).join('|') + '#' + select.value + '#' + showDone + '#' + browsing();
+    var sig = rows.map(function (r) { return r.o.value + ':' + (r.fin ? 'f' : r.wait ? 'w' : r.fresh ? 'n' : 'g'); }).join('|') + '#' + select.value + '#' + showDone + '#' + browsing();
     if (sig === pickSig) return;
     pickSig = sig;
     var doneCount = rows.filter(function (r) { return r.fin; }).length;
@@ -297,10 +306,16 @@
     box.innerHTML = (shown.length ? '' : '<div class="dw-card"><b>ไม่มีงานค้าง</b><small>งานทั้งหมดเสร็จแล้ว</small></div>') + shown.map(function (r) {
       var title = r.n > 1 ? 'รับที่เดียวกัน ' + r.n + ' House' : esc(r.j.houseNumber || r.o.textContent);
       var paused = !r.fin && !r.fresh && r.o.value === browsing();
+      if (r.wait) return '<button type="button" class="dw-card wait" disabled aria-disabled="true">' +
+        '<b>' + title + '</b><span class="dw-tag next">เที่ยวถัดไป</span>' +
+        '<small>' + esc(r.j.customerName || '') + '</small>' +
+        '<small>' + esc(r.j.pickupLocation || r.j.pickupAddress || '') + (r.j.flightNo ? ' · เที่ยวบิน ' + esc(r.j.flightNo) : '') + '</small>' +
+        noteLine(r.j) + '<small class="dw-wait">ส่งของรอบแรกถึง WH3 ก่อน แล้วงานนี้จะเริ่มได้</small></button>';
       var tag = r.fresh ? '<span class="dw-tag new">งานใหม่</span>' : paused ? '<span class="dw-tag hold">พักไว้</span>' : !r.fin ? '<span class="dw-tag go">กำลังทำ</span>' : '';
       return '<button type="button" class="dw-card' + (r.o.value === select.value ? ' sel' : '') + (r.fin ? ' fin' : '') + (r.fresh ? ' new' : '') + '" data-dw-job="' + esc(r.o.value) + '">' +
         '<b>' + title + '</b>' + tag + '<small>' + esc(r.j.customerName || '') + '</small>' +
         '<small>' + esc(r.j.pickupLocation || r.j.pickupAddress || '') + (r.j.flightNo ? ' · เที่ยวบิน ' + esc(r.j.flightNo) : '') + '</small>' +
+        (r.fin ? '' : noteLine(r.j)) +
         (r.fin ? '<small>เสร็จแล้ว</small>' : '') + '</button>';
     }).join('') + (doneCount ? '<button type="button" class="dw-done-toggle" id="dwDoneToggle">' + (showDone ? 'ซ่อนงานที่เสร็จแล้ว' : 'แสดงงานที่เสร็จแล้ว (' + doneCount + ')') + '</button>' : '');
     var toggle = $('dwDoneToggle');

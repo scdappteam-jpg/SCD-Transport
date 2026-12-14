@@ -1032,3 +1032,9 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 .wizard-join-round small{font-size:13px;line-height:1.55;color:#4a5568}
 .wizard-join-round.on{border-color:#2f6fd6;background:#eef4ff}
 .wizard-join-round.on small{color:#1d4f9e;font-weight:500}
+.wizard-join-round.warn{border-color:#c2410c;background:#fff7ed}
+.wizard-join-round small.wizard-next-trip-warn{color:#9a3412;font-weight:600}
+.wizard-driver-note{display:grid;gap:6px;margin-top:10px}
+.wizard-driver-note label{font-size:13px;font-weight:500;color:var(--muted)}
+.wizard-driver-note label span{font-weight:400}
+.wizard-driver-note textarea{font:inherit;font-size:14px;line-height:1.6;padding:8px 10px;border:1px solid var(--line,#d8e0ea);border-radius:8px;resize:vertical}

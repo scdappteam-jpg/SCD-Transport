@@ -21,6 +21,15 @@ function openRoundsFor(db, driverId) {
     return [...byBatch].filter(([, jobs]) => roundIsOpen(jobs)).map(([batchId, jobs]) => ({ batchId, driverId, vehiclePlate: jobs[0].vehiclePlate || "", houses: jobs.filter(job => job.status !== "Cancelled").map(job => job.houseNumber) }));
 }
 
+// A "next trip": the same truck goes on to these Houses only after the round it waits for reaches WH3.
+// It stops waiting once that round is no longer open (arrived, unloaded or cancelled).
+function nextTripWaiting(db, job) {
+    const after = job && job.nextTripAfter;
+    if (!after || !after.batchId || job.routeStartedAt) return false;
+    const round = (db.jobs || []).filter(item => item.batchId === after.batchId && item.driverId === job.driverId && !splitLegs.isSplit(item));
+    return roundIsOpen(round);
+}
+
 function apply(db, payload, actorId, { preview = false, now = new Date().toISOString() } = {}) {
     const fail = message => { throw new Error(message); };
     const requestId = String(payload.requestId || "");
@@ -56,6 +65,21 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
         if (!Array.isArray(page.jobs) || !page.jobs.length || page.jobs.length > 5) fail("ใบ Cargo ขาเข้าต้องมี 1 ถึง 5 House");
         // Join a round already on the road: the new Houses take its batch so the driver sees them in the same truck round.
         let batchId = `BATCH-${requestId}-${driver.id}`;
+        // A short note from CS to the driver, shown on the job card.
+        let driverNote = "";
+        if (page.driverNote !== undefined) {
+            if (typeof page.driverNote !== "string" || page.driverNote.length > 300) fail("หมายเหตุถึงคนขับยาวเกิน 300 ตัวอักษร");
+            driverNote = page.driverNote.trim();
+        }
+        let after = null;
+        if (page.afterBatchId !== undefined && page.afterBatchId !== "") {
+            if (page.joinBatchId) fail("เลือกได้อย่างเดียว: เพิ่มเข้ารอบที่วิ่งอยู่ หรือ เที่ยวถัดไป");
+            if (typeof page.afterBatchId !== "string" || page.afterBatchId.length > 200) fail("รอบรถที่เลือกไม่ถูกต้อง");
+            const round = openRoundsFor(db, driver.id).find(item => item.batchId === page.afterBatchId);
+            if (!round) fail("รอบรถที่เลือกถึง WH3 แล้วหรือไม่ใช่ของคนขับคนนี้ กรุณาโหลดข้อมูลใหม่");
+            if (round.vehiclePlate !== plate) fail(`รอบรถที่เลือกใช้ทะเบียน ${round.vehiclePlate || "-"} ไม่ตรงกับใบนี้`);
+            after = round.batchId;
+        }
         if (page.joinBatchId !== undefined && page.joinBatchId !== "") {
             if (typeof page.joinBatchId !== "string" || page.joinBatchId.length > 200) fail("รอบรถที่เลือกไม่ถูกต้อง");
             const round = openRoundsFor(db, driver.id).find(item => item.batchId === page.joinBatchId);
@@ -72,7 +96,7 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
             if (!job) fail(`ไม่พบ House ${house}`);
             const pieces = expected.splitPieces === undefined ? null : Number(expected.splitPieces);
             if (pieces !== null && (!Number.isSafeInteger(pieces) || pieces <= 0)) fail(`จำนวนกล่องที่แบ่งของ House ${house} ต้องเป็นจำนวนเต็มมากกว่า 0`);
-            assignments.push({ job, expected, driver, plate, pieces, batchId, joined: batchId !== `BATCH-${requestId}-${driver.id}` });
+            assignments.push({ job, expected, driver, plate, pieces, batchId, joined: batchId !== `BATCH-${requestId}-${driver.id}`, after, driverNote });
             if (!seen.has(house)) seen.set(house, []);
             seen.get(house).push(assignments[assignments.length - 1]);
         }
@@ -86,6 +110,7 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
         }
         if (shares.some(share => share.pieces === null)) fail("พบ House ซ้ำในแผน");
         if (shares.some(share => share.joined)) fail(`House ${house} แบ่งหลายคันจึงเพิ่มเข้ารอบรถเดิมไม่ได้`);
+        if (shares.some(share => share.after)) fail(`House ${house} แบ่งหลายคันจึงตั้งเป็นเที่ยวถัดไปไม่ได้`);
         if (shares.length > 10) fail(`House ${house} แบ่งได้ไม่เกิน 10 คัน`);
         if (new Set(shares.map(share => share.driver.id)).size !== shares.length) fail(`House ${house} แบ่งให้คนขับคนเดียวกันซ้ำ`);
         const total = Number(shares[0].job.pieceCount);
@@ -108,7 +133,7 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
         if (String(job.updatedAt || "") !== String(expected.updatedAt || "")) fail(`House ${job.houseNumber} มีข้อมูลใหม่ กรุณาตรวจ Preview อีกครั้ง`);
     }
     const jobs = [...seen.values()].map(shares => {
-        const { job, driver, plate, batchId, joined } = shares[0];
+        const { job, driver, plate, batchId, joined, after, driverNote } = shares[0];
         const target = preview ? structuredClone(job) : job;
         Object.assign(target, {
             driverId: driver.id, driverName: driver.name || "", vehiclePlate: plate,
@@ -122,6 +147,10 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
             }
         }
         if (joined) target.roundJoin = { requestId, batchId, joinedAt: now, joinedBy: actorId };
+        if (after) target.nextTripAfter = { requestId, batchId: after, setAt: now, setBy: actorId };
+        else delete target.nextTripAfter;
+        if (driverNote) target.driverNote = driverNote;
+        else delete target.driverNote;
         if (shares.length > 1) {
             target.splitLegs = splitLegs.buildLegs(target, shares.map(share => ({ driver: share.driver, plate: share.plate, pieces: share.pieces, batchId: share.batchId })), now);
             splitLegs.syncHouse(target);
@@ -132,4 +161,4 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
     return { jobs, pageCount: pages.length, replayed: false, preview, persisted: !preview };
 }
 
-module.exports = { apply, openRoundsFor, roundIsOpen };
+module.exports = { apply, openRoundsFor, roundIsOpen, nextTripWaiting };

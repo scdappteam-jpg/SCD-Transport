@@ -99,7 +99,7 @@ test('CS Cargo preview offers the running round and sends it with the plan', () 
     const server = read('../src/server/legacy-api.cjs');
     assert.match(app, /wizardJoinRoundHtml\(pageDriver, pageJobs\)/);
     assert.match(app, /\/api\/admin\/open-rounds\?driverId=/);
-    assert.match(app, /joinBatchId: state\.groupWizard\.joinRounds\[page\.driver\.id\]/);
+    assert.match(app, /choice\.kind === "join" \? "joinBatchId" : "afterBatchId"/);
     assert.match(app, /เพิ่มเข้ารอบที่กำลังวิ่ง/);
     assert.match(server, /pathname === "\/api\/admin\/open-rounds"[\s\S]{0,200}requireSessionRole\(db, req, \["Admin", "Executive", "Team_Transport"\]\)/);
 });

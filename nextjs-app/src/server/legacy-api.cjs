@@ -2221,7 +2221,9 @@ function buildMobileDashboard(db, viewer) {
         Billing: job => job.readyForBilling || [ "PendingBillingReview", "BillingReviewed", "InvoiceDrafted", "InvoiceSent" ].includes(job.status)
     }[role];
     const source = role === "Driver" ? splitLegs.workItems(db.jobs).map(splitLegs.plain) : (db.jobs || []);
-    const jobs = source.filter(jobsForRole || (() => true)).map(job => driverDock.project(normalizeJob(job),db.dock));
+    let jobs = source.filter(jobsForRole || (() => true)).map(job => driverDock.project(normalizeJob(job),db.dock));
+    // A next trip stays locked on the driver's phone until the round before it reaches WH3.
+    if (role === "Driver") jobs = jobs.map(job => job.nextTripAfter ? { ...job, nextTripWaiting: cargoIssuePlan.nextTripWaiting(db, job) } : job);
     const relevantHouses = new Set(jobs.map(job => job.houseNumber));
     const relevantMasters = new Set(jobs.map(job => inboundReceipts.masterKey(job)).filter(Boolean));
     return {
@@ -6642,6 +6644,7 @@ async function handleApi(req, res, pathname) {
         payload.userId = actor.id;
         const job = jobs[0];
         if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        if (jobs.some(item => cargoIssuePlan.nextTripWaiting(db, item))) return sendJson(res, 409, { error: "งานนี้เป็นเที่ยวถัดไป ต้องส่งของรอบแรกถึง WH3 ก่อนจึงเริ่มได้" });
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, { error: "งานยังไม่พร้อมเริ่มรอบ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน" });
         let flow;
         try { flow = pickupFlow.prepare("route-start", jobs, payload, normalizePickupItems); }
