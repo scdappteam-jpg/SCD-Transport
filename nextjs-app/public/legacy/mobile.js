@@ -1267,7 +1267,9 @@ async function handleScanFileUpload(file, options = {}) {
 }
 
 function pickupGroupKey(job) {
-    return [ job.pickupDate || "", job.customerName || "", job.pickupLocation || job.startPlace || "", job.driverName || job.driverId || "", job.vehiclePlate || "" ].join("|");
+    const key = [ job.pickupDate || "", job.customerName || "", job.pickupLocation || job.startPlace || "", job.driverName || job.driverId || "", job.vehiclePlate || "" ].join("|");
+    // A House added to a running round is its own pickup, even at a point the driver already loaded.
+    return job.roundJoin?.requestId ? `${key}|join:${job.roundJoin.requestId}` : key;
 }
 
 function pickupGroups() {
