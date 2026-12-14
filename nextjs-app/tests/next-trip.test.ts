@@ -209,3 +209,24 @@ test('joining a next trip that has not started: the new House waits for the same
     assert.match(app, /const late = choice\?\.kind === "after" \|\| joinWaiting \?/);
     assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*joinwait=1"/);
 });
+
+test('WH receive list: trucks at a bay first, then trucks with a next trip, and both are tagged', () => {
+    const wh = require('../public/legacy/wh-receive-wizard.js');
+    const list = [
+        { houseNumber: 'EARLY', arrivedWh3At: '2026-12-14T01:00:00Z' },
+        { houseNumber: 'NEXT', arrivedWh3At: '2026-12-14T03:00:00Z', nextTrip: { houses: ['N1'], unloadByAt: '2026-12-14T07:00:00Z' } },
+        { houseNumber: 'BAY', arrivedWh3At: '2026-12-14T04:00:00Z', dockBayId: 'D6', dockBayName: 'D6' },
+        { houseNumber: 'UNLOADED', arrivedWh3At: '2026-12-14T00:30:00Z', dockBayId: 'D7', wh3UnloadCompletedAt: '2026-12-14T05:00:00Z' }
+    ];
+    assert.deepEqual(wh.orderWaiting(list).map((j: { houseNumber: string }) => j.houseNumber), ['BAY', 'NEXT', 'UNLOADED', 'EARLY']);
+    assert.deepEqual(list.map(j => j.houseNumber), ['EARLY', 'NEXT', 'BAY', 'UNLOADED'], 'the input is not changed');
+    const src = read('../public/legacy/wh-receive-wizard.js');
+    assert.match(src, /return orderWaiting\(all\.filter/);
+    assert.match(src, /<span class="ww-next">มีเที่ยวต่อ<\/span>/);
+    assert.match(src, /'<span class="ww-bay">อยู่ที่ '/);
+    assert.match(src, /\+ truckLine\(j\) \+/);
+    const api = read('../src/server/legacy-api.cjs');
+    assert.match(api, /\["Admin", "Executive", "WH_Staff", "WH3_TeamLeader"\]\.includes\(role\)\) \{\n        const trips = new Map\(\);/);
+    assert.match(api, /nextTrip: \{ houses: trip\.houses, flightNo: trip\.flightNo, unloadByAt: trip\.unloadByAt \}/);
+    assert.match(read('../public/legacy/mobile.html'), /wh-receive-wizard\.js\?[^"]*nexttrip=1"/);
+});

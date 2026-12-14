@@ -2228,6 +2228,16 @@ function buildMobileDashboard(db, viewer) {
     let jobs = source.filter(jobsForRole || (() => true)).map(job => driverDock.project(normalizeJob(job),db.dock));
     // A next trip stays locked on the driver's phone until the round before it reaches WH3.
     if (role === "Driver") jobs = jobs.map(job => job.nextTripAfter ? { ...job, nextTripWaiting: cargoIssuePlan.nextTripWaiting(db, job) } : job);
+    // WH sees which trucks at WH3 must unload first because they go on to a next trip.
+    if (["Admin", "Executive", "WH_Staff", "WH3_TeamLeader"].includes(role)) {
+        const trips = new Map();
+        jobs = jobs.map(job => {
+            if (!job.batchId || !job.arrivedWh3At || job.wh3UnloadCompletedAt) return job;
+            if (!trips.has(job.batchId)) trips.set(job.batchId, dockPlanning.nextTrip(db, [job]));
+            const trip = trips.get(job.batchId);
+            return trip ? { ...job, nextTrip: { houses: trip.houses, flightNo: trip.flightNo, unloadByAt: trip.unloadByAt } } : job;
+        });
+    }
     const relevantHouses = new Set(jobs.map(job => job.houseNumber));
     const relevantMasters = new Set(jobs.map(job => inboundReceipts.masterKey(job)).filter(Boolean));
     return {
