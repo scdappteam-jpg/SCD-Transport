@@ -52,7 +52,14 @@
 
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
 
-  var api = { STEPS: STEPS, stepFor: stepFor, blocker: blocker, indexOf: indexOf, ROLES: ['WH_Staff', 'WH3_TeamLeader'] };
+  // Waiting list order: trucks already at a bay first, then trucks that go on to a next trip
+  // (earliest "unload by" first), then by arrival at WH3.
+  function orderWaiting(list) {
+    var atBay = function (j) { return j.dockBayId && !j.wh3UnloadCompletedAt ? 0 : 1; };
+    var by = function (j) { var t = at(j.nextTrip && j.nextTrip.unloadByAt); return t || Infinity; };
+    return (list || []).slice().sort(function (a, b) { return atBay(a) - atBay(b) || by(a) - by(b) || at(a.arrivedWh3At) - at(b.arrivedWh3At); });
+  }
+  var api = { STEPS: STEPS, stepFor: stepFor, blocker: blocker, indexOf: indexOf, orderWaiting: orderWaiting, ROLES: ['WH_Staff', 'WH3_TeamLeader'] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.WhReceiveWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -134,6 +141,7 @@
     '#wwRoot .ww-block{background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
     '#wwRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#wwRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
     '#wwRoot .ww-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#wwRoot .ww-row span{color:#64748b}' +
+    '#wwRoot .ww-truck{display:block;margin:4px 0 2px;line-height:1.7;color:#1e3a8a}#wwRoot .ww-bay,#wwRoot .ww-next{display:inline-block;padding:1px 8px;border-radius:999px;font-weight:600;font-size:12px}#wwRoot .ww-bay{background:#1e40af;color:#fff}#wwRoot .ww-next{border:1px solid #1e40af;color:#1e40af;background:#fff}' +
     '#wwRoot button.ww-pick{display:block;width:100%;text-align:left;font:inherit;box-shadow:none;min-height:64px}#wwRoot .ww-list-h{margin:18px 0 4px;color:#334155;font-weight:600}#wwRoot .ww-empty{margin:18px 0;color:#64748b}' +
     // Counting step: only what to receive, the boxes and the correction card; no Master table.
     '#wwRoot #inboundReceiptPanel{display:flex;flex-direction:column}#wwRoot #inboundReceiptPanel>.receipt-card:not(.receipt-form):not(.rc-card){display:none}' +
@@ -436,15 +444,22 @@
   var jobsSig = '';
   function waitingJobs() {
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
-    return all.filter(function (j) { return j.arrivedWh3At && !j.inboundClosedAt && j.status !== 'Cancelled' && !j.csRejected; })
-      .sort(function (a, b) { return at(a.arrivedWh3At) - at(b.arrivedWh3At); });
+    return orderWaiting(all.filter(function (j) { return j.arrivedWh3At && !j.inboundClosedAt && j.status !== 'Cancelled' && !j.csRejected; }));
+  }
+  // Bay and next-trip line on a waiting House, so WH unloads the truck that has to leave first.
+  function truckLine(j) {
+    var bay = j.dockBayId && !j.wh3UnloadCompletedAt ? '<span class="ww-bay">อยู่ที่ ' + esc(j.dockBayName || j.dockBayId) + '</span>' : '';
+    var t = j.nextTrip, by = '';
+    if (t) { try { by = new Date(t.unloadByAt).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' }); } catch (e) { by = ''; } }
+    var next = t ? '<span class="ww-next">มีเที่ยวต่อ</span> ' + esc((t.houses || []).join(', ')) + (t.flightNo ? ' · ' + esc(t.flightNo) : '') + (by ? ' · ควรขนลงเสร็จก่อน ' + esc(by) : '') : '';
+    return bay || next ? '<small class="ww-truck">' + bay + (bay && next ? ' ' : '') + next + '</small>' : '';
   }
   function renderJobs() {
     var box = $('wwJobs'); if (!box) return;
     var list = waitingJobs();
     // The step is part of the signature: tag, QC and Location do not change the job status, so a status-only
     // signature kept showing the old step.
-    var sig = list.map(function (j) { return j.houseNumber + ':' + j.status + ':' + stepFor({ job: j, receiptComplete: receiptComplete(j) }); }).join('|');
+    var sig = list.map(function (j) { return j.houseNumber + ':' + j.status + ':' + stepFor({ job: j, receiptComplete: receiptComplete(j) }) + ':' + (j.dockBayId && !j.wh3UnloadCompletedAt ? j.dockBayName || j.dockBayId : '') + ':' + (j.nextTrip ? j.nextTrip.unloadByAt : ''); }).join('|');
     if (sig === jobsSig) return;
     jobsSig = sig;
     if (!list.length) { box.innerHTML = '<p class="ww-empty">ยังไม่มี House ที่รอรับเข้า</p>'; return; }
@@ -454,7 +469,7 @@
       var st = k.key === 'putaway' ? 'ติดแท็กแล้ว' : k.key === 'qa' ? 'เก็บเข้า Location แล้ว' : k.key === 'close' ? 'QC ผ่านแล้ว' : '';
       if (!st) { try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; } }
       return '<button type="button" class="ww-card ww-pick" data-ww-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
-        '<small>' + esc(j.customerName || '') + '</small><small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
+        '<small>' + esc(j.customerName || '') + '</small>' + truckLine(j) + '<small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
     }).join('');
     box.querySelectorAll('[data-ww-house]').forEach(function (b) {
       b.addEventListener('click', function () { $('scanHouse').value = b.getAttribute('data-ww-house'); onGo(); });
