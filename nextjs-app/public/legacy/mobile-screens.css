@@ -248,7 +248,7 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .split-notice p{margin:0;font-size:14px;line-height:1.45}
 .split-notice small{display:block;color:#475569;font-size:12.5px}
 
-/* Tag / QA and per-piece scan */
+/* Tag / QC and per-piece scan */
 .m-quality-card{display:grid;gap:6px;margin-top:10px;padding:12px;border:1px solid #bcd3f2;border-left:4px solid #0b4ea2;border-radius:12px;background:#eef4fb;color:#14213a}
 .m-quality-card small{color:#475569;font-size:12.5px}
 .m-quality-row{display:flex;justify-content:space-between;gap:10px;font-size:13.5px;border-top:1px solid #d6e2f3;padding-top:6px}
@@ -357,7 +357,7 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
    Work menu colours: each job has its own colour, so staff
    find it by colour as well as by name (the name is always
    shown). Order in mobile.html follows the working day:
-   เข้างาน → Pickup → Inbound → แท็ก/QA → Outbound → Billing.
+   เข้างาน → Pickup → Inbound → แท็ก/QC → Outbound → Billing.
    ========================================================= */
 body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab] { --job: #0b4ea2; --job-soft: #eaf2ff; --job-ink: #123b79; }
 body:not(.mobile-locked) .action-grid > .action-card[data-mobile-tab="attendance"] { --job: #15803d; --job-soft: #dcfce7; --job-ink: #14532d; }

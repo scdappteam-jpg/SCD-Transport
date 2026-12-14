@@ -329,7 +329,7 @@
       const response=await fetch("/api/auth/me",{headers:authHeaders(),cache:"no-store"});
       const data=await response.json();
       if(!response.ok)throw new Error(data.error||"ตรวจเซสชันไม่สำเร็จ");
-      if(data.user.role!=="Admin")throw new Error(`บัญชีที่เข้าอยู่คือ ${data.user.name} (${data.user.role}) — ต้องเข้าสู่ระบบ Admin เพื่อสร้างบัญชีทดสอบ`);
+      if(data.user.role!=="Admin")throw new Error(`บัญชีที่เข้าอยู่คือ ${data.user.name} (${String(data.user.role || "").replace(/^QA_Inspector$/, "QC_Inspector")}) — ต้องเข้าสู่ระบบ Admin เพื่อสร้างบัญชีทดสอบ`);
       if(data.user.mustChangePassword||data.user.mustChangePin)throw new Error("กรุณาตั้ง PIN ใหม่ให้เรียบร้อยก่อนเปิดระบบหลัก");
       localStorage.setItem("scdTransportWebSession",sessionStorage.getItem(TOKEN_KEY)||"");
       localStorage.setItem("scdTransportWebUser",data.user.id);

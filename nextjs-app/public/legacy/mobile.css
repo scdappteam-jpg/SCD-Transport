@@ -1081,13 +1081,13 @@ body[data-mnav="hr"] .smart-scan-card,body[data-mnav="profile"] .smart-scan-card
 .msvc-total{margin-top:10px;padding-top:10px;border-top:1px solid #EEF2F7;font-size:13px;font-weight:500;color:#123B79;text-align:right}
 #msvcToday .fo-att-row em{font-style:normal;font-weight:500;color:#123B79}
 
-/* ════════ QA ROUND 1 — ปุ่มท้ายฟอร์มต้องไม่ถูกแถบเมนูล่างบัง ════════ */
+/* ════════ QC ROUND 1 — ปุ่มท้ายฟอร์มต้องไม่ถูกแถบเมนูล่างบัง ════════ */
 body:not(.mobile-locked) main{padding-bottom:calc(var(--ms-nav) + 56px)!important}
 .mnav-panel:last-child,.mobile-panel:last-child{margin-bottom:calc(var(--ms-nav) + 16px)}
 .mnav-panel .fo-primary-btn:last-child,.mobile-panel>button:last-child,
 #mnav-hr .fo-primary-btn,#msvcBody .fo-primary-btn{scroll-margin-bottom:calc(var(--ms-nav) + 24px)}
 
-/* ════════ QA ROUND 3 — การเข้าถึงบนมือถือ ════════ */
+/* ════════ QC ROUND 3 — การเข้าถึงบนมือถือ ════════ */
 /* ขนาดตัวอักษรหลักเป็น rem เพื่อให้ขยายตามการตั้งค่าของเครื่อง */
 body:not(.mobile-locked){font-size:1rem!important}
 body:not(.mobile-locked) .fo-card-head strong,

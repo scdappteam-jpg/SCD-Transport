@@ -4942,7 +4942,7 @@ async function handleApi(req, res, pathname) {
                 catch (localError) { err = localError; }
             }
             return sendJson(res, err.statusCode || 503, {
-                error: err.statusCode ? err.message : 'ติดต่อบริการอ่านบาร์โค้ดไม่ได้ กรุณารอแล้วลองใหม่ ยังไม่อนุมัติ QA',
+                error: err.statusCode ? err.message : 'ติดต่อบริการอ่านบาร์โค้ดไม่ได้ กรุณารอแล้วลองใหม่ ยังไม่อนุมัติ QC',
                 upstreamStatus: err.upstreamStatus
             });
         }
@@ -7284,7 +7284,7 @@ async function handleApi(req, res, pathname) {
             job.scannedPieces = payload.pieces.slice();
             job.scannedPieceCount = payload.pieces.length;
         }
-        // Before QA (put-away now comes first) the House stays Stored; QA approval moves a Pair House on.
+        // Before QC (put-away now comes first) the House stays Stored; QC approval moves a Pair House on.
         job.status = payload.trackType === "Pair" && inboundReceipts.house(job).complete && warehouseQuality.approved(job) ? "ReadyForTerminal" : "Stored";
         if (wmLocation?.zoneId) {
             // Zone capacity counts jobs by warehouseZoneId; a stored House no longer holds a reservation.
@@ -7379,7 +7379,7 @@ async function handleApi(req, res, pathname) {
         await refreshDbIfSharedStateChanged();
         db = readDb();
         const payload = await parseBody(req);
-        // QA closes the receipt right after passing it at the Location (the receiver does not come back).
+        // QC closes the receipt right after passing it at the Location (the receiver does not come back).
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ปิดงานขาเข้า" });
         payload.userId = actor.id;

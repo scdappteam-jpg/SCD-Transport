@@ -1,4 +1,4 @@
-/* Mobile: tag/QA scan, inbound condition inspection and per-piece scan.
+/* Mobile: tag/QC scan, inbound condition inspection and per-piece scan.
  * Uses the shared mobile helpers from mobile.js (api, runAction, toast,
  * currentUser, fileToCompressedBase64, normalizeHouseBarcode, openLiveScan).
  * The server stays the authority: role checks, barcode reading from the
@@ -7,12 +7,12 @@
     const byId = id => document.getElementById(id);
     const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const TAGGERS = [ "WH_Staff", "WH3_TeamLeader", "Tagging_Staff" ];
-    // WH staff rotate duties: they tag and also QA, but never a House they tagged themselves.
-    // QA closes the inbound receipt after passing it (the receiver does not come back); the server checks the role too.
+    // WH staff rotate duties: they tag and also QC, but never a House they tagged themselves.
+    // QC closes the inbound receipt after passing it (the receiver does not come back); the server checks the role too.
     const CLOSERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector" ];
     const MOVERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ];
     const openInbound = j => Boolean(j && j.inboundOpenedAt && !j.inboundClosedAt);
-    let closeHouse = ""; // set on the done screen after a QA pass, for the "ปิดงานรับเข้า" button
+    let closeHouse = ""; // set on the done screen after a QC pass, for the "ปิดงานรับเข้า" button
     const INSPECTORS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader" ];
     const role = () => (typeof currentUser === "function" ? currentUser()?.role : "") || "";
     const houseOf = value => (typeof normalizeHouseBarcode === "function" ? normalizeHouseBarcode(value) : String(value || "").trim());
@@ -29,10 +29,10 @@
         return out;
     }
 
-    // ---------- Tag / QA tab: one step per screen ----------
+    // ---------- Tag / QC tab: one step per screen ----------
     // Flows: tag = pick House → tag type → photo + confirm; qa = pick → photo + confirm;
     // pair = pick → pair scan; none = pick → why there is nothing to do. Then a done screen.
-    // The server still decides everything (roles, tagger != QA, revision, barcode reading).
+    // The server still decides everything (roles, tagger != QC, revision, barcode reading).
     let qualityJob = null, flow = "", step = "pick", photos = [], doneText = "";
     // Set when the receive or outbound wizard sent the person here: the House and the tab to go back to.
     let returnHouse = "", returnTab = "inbound";
@@ -45,14 +45,14 @@
     function nextStep(j, r, mine) {
         const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
         const canTag = TAGGERS.includes(r), canQa = INSPECTORS.includes(r);
-        if (j.pairScanRequired && (j.qaApproval || j.lastPairScan) && PAIR_SCANNERS.includes(r)) return { flow: "pair", text: "Master หรือ Flight เปลี่ยนหลังผ่าน QA ต้องสแกนคู่ House + Master ก่อนปล่อยสินค้า" };
-        if (qaCurrent && openInbound(j) && CLOSERS.includes(r)) return { flow: "none", text: "QA ผ่านแล้ว · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน", done: true, retag: canTag, close: true };
-        if (qaCurrent) return { flow: "none", text: "QA ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
+        if (j.pairScanRequired && (j.qaApproval || j.lastPairScan) && PAIR_SCANNERS.includes(r)) return { flow: "pair", text: "Master หรือ Flight เปลี่ยนหลังผ่าน QC ต้องสแกนคู่ House + Master ก่อนปล่อยสินค้า" };
+        if (qaCurrent && openInbound(j) && CLOSERS.includes(r)) return { flow: "none", text: "QC ผ่านแล้ว · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน", done: true, retag: canTag, close: true };
+        if (qaCurrent) return { flow: "none", text: "QC ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
         if (!tag) return canTag ? { flow: "tag", text: "House นี้ยังไม่ติดแท็ก" } : { flow: "none", text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน" };
-        if (!j.location) return { flow: "none", text: "แท็กแล้ว รอเก็บเข้า Location ก่อน แล้ว QA ไปตรวจที่ Location", retag: canTag };
-        if (tag.taggedBy === mine) return { flow: "none", text: canQa ? "คุณติดแท็ก House นี้เอง ต้องให้เพื่อนคนอื่นสแกนตรวจ QA" : "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
+        if (!j.location) return { flow: "none", text: "แท็กแล้ว รอเก็บเข้า Location ก่อน แล้ว QC ไปตรวจที่ Location", retag: canTag };
+        if (tag.taggedBy === mine) return { flow: "none", text: canQa ? "คุณติดแท็ก House นี้เอง ต้องให้เพื่อนคนอื่นสแกนตรวจ QC" : "แท็กแล้ว รอ QC (คนละคน) สแกนตรวจ", retag: canTag };
         if (canQa) return { flow: "qa", text: `ไปตรวจที่ Location ${j.location} แล้วถ่ายรูปแท็กยืนยัน` };
-        return { flow: "none", text: "แท็กแล้ว รอ QA (คนละคน) สแกนตรวจ", retag: canTag };
+        return { flow: "none", text: "แท็กแล้ว รอ QC (คนละคน) สแกนตรวจ", retag: canTag };
     }
     const photosNeeded = () => (flow === "tag" ? byId("mqMode").value : qualityJob?.tagInspection?.mode) === "Pair" ? 2 : 1;
 
@@ -104,14 +104,14 @@
         show("mqRetagBtn", step === "info" && Boolean(ns.retag));
         show("mqCloseBtn", step === "info" && Boolean(ns.close));
         byId("mqCloseBtn").textContent = `ปิดงานรับเข้า House ${j.houseNumber}`;
-        // Moving goods is its own menu; QA-passed goods at a Location can be sent there in one tap.
+        // Moving goods is its own menu; QC-passed goods at a Location can be sent there in one tap.
         show("mqMoveBtn", step === "info" && qaCurrent && Boolean(j.location) && MOVERS.includes(r));
         byId("mqMoveBtn").textContent = `ย้าย Location (ตอนนี้อยู่ ${j.location || "-"})`;
         box.innerHTML = `<div class="m-quality-card"><b>${esc(j.houseNumber)}</b>${j.onhandNumber ? ` <small>· Onhand ${esc(j.onhandNumber)}</small>` : ""}
             <small>${esc(j.customerName || "")}${j.master ? " · Master " + esc(j.master) : " · ยังไม่มี Master"}</small>
             ${j.location ? `<span class="m-quality-row mq-location"><span>Location</span><b>${esc(j.location)}</b></span>` : ""}
             <span class="m-quality-row"><span>แท็ก</span><b>${tag ? `ลงทะเบียนแล้ว (${esc(tag.mode || "")}) · ${esc(j.taggedByName || tag.taggedBy || "")} · ${esc(time(tag.taggedAt))}` : "ยังไม่ติดแท็ก"}</b></span>
-            <span class="m-quality-row"><span>QA</span><b>${qaCurrent ? `ผ่าน · ${esc(j.approvedByName || qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QA สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
+            <span class="m-quality-row"><span>QC</span><b>${qaCurrent ? `ผ่าน · ${esc(j.approvedByName || qa.approvedBy || "")} · ${esc(time(qa.approvedAt))}` : tag ? "รอ QC สแกนตรวจ" : "รอติดแท็กก่อน"}</b></span></div>`;
         document.querySelectorAll(".mq-choice-btn").forEach(b => { const on = b.dataset.mode === byId("mqMode").value; b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on)); });
         if (step === "photo") {
             const need = photosNeeded();
@@ -152,11 +152,11 @@
 
     // ---------- Waiting list: Houses where it is this person's turn ----------
     let waitLoadedAt = 0, waitBusy = false, waitLoadedFor = "";
-    // Say what this account can do, so an account that cannot QA (e.g. Admin) is not told "no QA work".
+    // Say what this account can do, so an account that cannot QC (e.g. Admin) is not told "no QC work".
     function emptyWaitText(kinds, r) {
-        if (kinds.includes("tag")) return "ไม่มี House รอติดแท็กหรือรอ QA ตอนนี้";
-        if (kinds.includes("qa")) return "ไม่มีงานรอ QA ตอนนี้";
-        return `ไม่มี House รอสแกนคู่ House + Master ตอนนี้ · บัญชี ${r} ไม่ได้ติดแท็กหรือตรวจ QA ถ้าจะติดแท็กหรือ QA ให้เข้าระบบด้วยบัญชีตำแหน่ง QA หรือ WH`;
+        if (kinds.includes("tag")) return "ไม่มี House รอติดแท็กหรือรอ QC ตอนนี้";
+        if (kinds.includes("qa")) return "ไม่มีงานรอ QC ตอนนี้";
+        return `ไม่มี House รอสแกนคู่ House + Master ตอนนี้ · บัญชี ${r} ไม่ได้ติดแท็กหรือตรวจ QC ถ้าจะติดแท็กหรือ QC ให้เข้าระบบด้วยบัญชีตำแหน่ง QC หรือ WH`;
     }
     async function loadWaiting() {
         const section = byId("mqWaitSection");
@@ -171,12 +171,12 @@
             for (const kind of kinds) {
                 const data = await api("/api/warehouse/quality?waiting=" + kind, null, "GET");
                 for (const j of data.jobs || []) {
-                    if (kind === "qa" && j.tagInspection?.taggedBy === mine) continue; // their own tag: someone else must QA
+                    if (kind === "qa" && j.tagInspection?.taggedBy === mine) continue; // their own tag: someone else must QC
                     if (!rows.some(x => x.j.houseNumber === j.houseNumber)) rows.push({ j, kind });
                 }
             }
-            // QA: Houses already tagged but not yet put away. Shown so QA knows they are coming;
-            // they cannot be checked until they are in a Location (QA checks them there).
+            // QC: Houses already tagged but not yet put away. Shown so QC knows they are coming;
+            // they cannot be checked until they are in a Location (QC checks them there).
             const coming = [];
             if (kinds.includes("qa")) {
                 const data = await api("/api/warehouse/quality?waiting=putaway", null, "GET");
@@ -189,11 +189,11 @@
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = (rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QA" + (j.location ? " · " + esc(j.location) : ""), close: "QA ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QC" + (j.location ? " · " + esc(j.location) : ""), close: "QC ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
                 : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`) + comingHtml;
         } finally { waitBusy = false; }
     }
-    // ---------- Pair scan (Master/Flight changed after QA) ----------
+    // ---------- Pair scan (Master/Flight changed after QC) ----------
     function renderPair() {
         const j = qualityJob;
         if (!j || step !== "pair") return;
@@ -264,9 +264,9 @@
             byId("mqMsg").textContent = "✕ " + (error.message || "บันทึกไม่สำเร็จ") + (photoRejected ? " · ถ่ายรูปใหม่แล้วลองอีกครั้ง" : " · รูปยังอยู่ กดยืนยันอีกครั้งได้");
             throw error;
         }
-        // QA passed a House still being received: offer to close it right here.
+        // QC passed a House still being received: offer to close it right here.
         closeHouse = kind !== "tag" && openInbound(qualityJob) && CLOSERS.includes(role()) ? house : "";
-        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QA` : `QA ผ่าน House ${house} แล้ว · ระบบอ่านบาร์โค้ดตรงกับแท็ก` + (closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
+        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QC` : `QC ผ่าน House ${house} แล้ว · ระบบอ่านบาร์โค้ดตรงกับแท็ก` + (closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
     }
 
     // ---------- Inbound: inspection and per-piece scan ----------
@@ -385,7 +385,7 @@
         renderQuality();
         try { showTab(returnTab); } catch (e) { /* menu not ready */ }
     }
-    // QA closes the receipt; the server checks QA passed, the Location, the count and the Pickup Form.
+    // QC closes the receipt; the server checks QC passed, the Location, the count and the Pickup Form.
     async function closeInbound(house) {
         if (!house) throw new Error("เลือก House ก่อน");
         await api("/api/inbound/close", { requestId: crypto.randomUUID(), houseNumber: house, userId: me(), evidenceFiles: [] });

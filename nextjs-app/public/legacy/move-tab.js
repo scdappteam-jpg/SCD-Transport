@@ -1,7 +1,7 @@
 // "ย้าย Location": its own menu on the phone, one simple screen.
 // 1) scan the House (shows where it is now) 2) scan or pick the new Location 3) scan at least one box,
 // then confirm. Sends the same request as the old move form (/api/inbound/move-location); the server
-// checks roles, the Location, the boxes and the hold. Moving keeps the QA approval.
+// checks roles, the Location, the boxes and the hold. Moving keeps the QC approval.
 (function (window) {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -24,7 +24,7 @@
     if (cartons) cartons.render();
   }
 
-  // Dashboard first (has the piece count); the Tag/QA list finds Houses the dashboard does not hold.
+  // Dashboard first (has the piece count); the Tag/QC list finds Houses the dashboard does not hold.
   async function findHouse(raw) {
     var house = typeof normalizeHouseBarcode === 'function' ? normalizeHouseBarcode(raw) : String(raw || '').trim();
     if (!house) throw new Error('ยิงหรือพิมพ์เลข House ก่อน');
@@ -106,7 +106,7 @@
     render();
   }
 
-  // From the Tag/QA screen or the receive steps: open the menu with this House (and the new Location, if known).
+  // From the Tag/QC screen or the receive steps: open the menu with this House (and the new Location, if known).
   function open(house, location) {
     init();
     if (!ready) return false;

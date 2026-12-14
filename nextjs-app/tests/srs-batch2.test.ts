@@ -36,14 +36,14 @@ test('Lithium goods need a document and a Console Office scan before release; ot
     assert.equal(lithium.hasDocument(db, { houseNumber: 'SIT-LI-2' }), true);
 });
 
-test('movement gate blocks an unconfirmed Lithium pick even when QA approved', () => {
+test('movement gate blocks an unconfirmed Lithium pick even when QC approved', () => {
     const { createHash } = require('node:crypto');
     const job: Row = { houseNumber: 'SIT-LI-3', isLithium: true, status: 'Stored' };
     const identity = createHash('sha256').update(JSON.stringify(['SIT-LI-3', '', '', 'Single', '', ''])).digest('hex');
     const tags = [{ barcode: 'SIT-LI-3' }];
     job.tagInspection = { identity, revision: 1, taggedBy: 'TAG', tags };
-    job.qaApproval = { revision: 1, approvedBy: 'QA', tags };
-    assert.equal(quality.approved(job), true, 'fixture is QA approved');
+    job.qaApproval = { revision: 1, approvedBy: 'QC', tags };
+    assert.equal(quality.approved(job), true, 'fixture is QC approved');
     const db = { jobs: [job], attachments: [] as Row[], meetingSafety: {} };
     assert.throws(() => quality.enforceMovement(db, '/api/outbound/picking', { houseNumber: 'SIT-LI-3' }), /เอกสาร Lithium/);
     db.attachments.push({ houseNumber: 'SIT-LI-3', fileType: 'LithiumDocument' });

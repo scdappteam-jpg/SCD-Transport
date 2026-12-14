@@ -22,7 +22,7 @@ test("a tail that is not a carton number of this House is not accepted", () => {
     assert.equal(qa.labelCode("4840815999", expected, job), "4840815999");
 });
 
-test("tag with one carton and QA with another carton of the same House both pass", () => {
+test("tag with one carton and QC with another carton of the same House both pass", () => {
     const db = { jobs: [{ ...job, status: "HouseIdentified" }] };
     const target = db.jobs[0];
     const at = new Date().toISOString();

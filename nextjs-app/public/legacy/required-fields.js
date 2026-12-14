@@ -2,6 +2,7 @@
 // ใช้กับช่องที่มี attribute `required` หรือ `data-required`
 // `data-required` ไม่บล็อกการส่งฟอร์มของเบราว์เซอร์ (ระบบตรวจเองตอนบันทึกอยู่แล้ว)
 // `data-required-alt="idA,idB"` = ถือว่ากรอกแล้วถ้าช่องใดช่องหนึ่งในรายการมีค่า
+// `data-required-if="idA"` = ต้องกรอกเฉพาะตอนช่อง idA ถูกติ๊กหรือมีค่า
 (function () {
     "use strict";
     if (typeof window === "undefined" || window.__scdRequiredFields) return;
@@ -37,9 +38,27 @@
         return true;
     }
 
+    // รูปถ่ายจากกล้องสด: ช่องไฟล์ถูกซ่อน แล้วมีปุ่ม "ถ่ายรูป" แทน ให้ขอบแดงไปอยู่ที่ปุ่มนั้น
+    function livePhotoButton(el) {
+        if (!el.hidden || !el.getAttribute || el.getAttribute("data-live-photo") !== "1") return null;
+        var box = el.nextElementSibling;
+        if (!box || !box.classList || !box.classList.contains("live-photo-box")) return null;
+        return box.querySelector("button");
+    }
+
+    // data-required-if="idA" = ต้องกรอกเฉพาะตอนช่อง idA ถูกติ๊กหรือมีค่า
+    function conditionMet(el) {
+        var cond = el.getAttribute("data-required-if");
+        if (!cond) return true;
+        var other = document.getElementById(cond.trim());
+        return Boolean(other) && hasValue(other);
+    }
+
     function isMissing(el) {
         if (el.disabled || el.readOnly) return false;
-        if ((el.type || "").toLowerCase() === "hidden" || el.hidden) return false;
+        if ((el.type || "").toLowerCase() === "hidden") return false;
+        if (el.hidden && !livePhotoButton(el)) return false;
+        if (!conditionMet(el)) return false;
         if (hasValue(el)) return false;
         var alt = el.getAttribute("data-required-alt");
         if (alt) {
@@ -71,6 +90,11 @@
             el.classList.toggle(MISSING, missing);
             paint(el, missing);
         }
+        var button = livePhotoButton(el);
+        if (button && button.classList.contains(MISSING) !== missing) {
+            button.classList.toggle(MISSING, missing);
+            paint(button, missing);
+        }
         if (missing) {
             if (el.getAttribute("aria-invalid") !== "true") { el.setAttribute("aria-invalid", "true"); el.setAttribute("data-scd-aria", "1"); }
         } else if (el.getAttribute("data-scd-aria")) {
@@ -85,7 +109,7 @@
         // ช่องที่เคยเป็นช่องบังคับแต่ถูกถอดออกแล้ว ให้ล้างขอบแดง
         var stale = document.querySelectorAll("." + MISSING);
         for (var j = 0; j < stale.length; j += 1) {
-            if (!stale[j].matches(SELECTOR)) { stale[j].classList.remove(MISSING); paint(stale[j], false); if (stale[j].getAttribute("data-scd-aria")) { stale[j].removeAttribute("aria-invalid"); stale[j].removeAttribute("data-scd-aria"); } }
+            if (/^(INPUT|SELECT|TEXTAREA)$/.test(stale[j].tagName) && !stale[j].matches(SELECTOR)) { stale[j].classList.remove(MISSING); paint(stale[j], false); if (stale[j].getAttribute("data-scd-aria")) { stale[j].removeAttribute("aria-invalid"); stale[j].removeAttribute("data-scd-aria"); } }
         }
     }
 
@@ -107,7 +131,7 @@
         if (window.MutationObserver) {
             new MutationObserver(schedule).observe(document.documentElement, {
                 childList: true, subtree: true, attributes: true,
-                attributeFilter: ["required", "data-required", "disabled", "readonly", "hidden"]
+                attributeFilter: ["required", "data-required", "disabled", "readonly", "hidden", "data-live-photo"]
             });
         }
         // ค่าที่โค้ดเติมให้เอง (ไม่มี event) จะอัปเดตภายใน 1 วินาที

@@ -17,19 +17,19 @@ function setup() {
     const db = { jobs: [ job ], locations: [] };
     return { db, job };
 }
-const notTagOrQaGate = (fn: () => void) => { try { fn(); } catch (error) { assert.doesNotMatch(String((error as Error).message), /ต้องติดแท็ก|จนกว่า QA/); } };
+const notTagOrQaGate = (fn: () => void) => { try { fn(); } catch (error) { assert.doesNotMatch(String((error as Error).message), /ต้องติดแท็ก|จนกว่า QC/); } };
 
-test('put-away needs the tag, not QA; QA comes after at the Location', () => {
+test('put-away needs the tag, not QC; QC comes after at the Location', () => {
     const { db, job } = setup();
     assert.throws(() => qa.enforceMovement(db, '/api/inbound/twin-scan', { houseNumber: job.houseNumber }), /ต้องติดแท็กก่อนเก็บเข้า Location/);
     qa.applyTag(job, qa.tagPlan(db, job, tagger, { tagMode: 'Single', expectedRevision: 0 }, [ photoEvidence(png('t')) ], at));
     assert.equal(qa.tagged(job), true);
     for (const path of [ '/api/inbound/twin-scan', '/api/inbound/move-location', '/api/warehouse/location/assign' ]) notTagOrQaGate(() => qa.enforceMovement(db, path, { houseNumber: job.houseNumber, locationId: 'A-01' }));
-    // Goods still cannot leave or be released before QA.
-    for (const path of [ '/api/outbound/picking', '/api/warehouse/location/release', '/api/outbound/load-bay' ]) assert.throws(() => qa.enforceMovement(db, path, { houseNumber: job.houseNumber }), /จนกว่า QA/);
-    // After the receipt is closed, any move needs QA again.
+    // Goods still cannot leave or be released before QC.
+    for (const path of [ '/api/outbound/picking', '/api/warehouse/location/release', '/api/outbound/load-bay' ]) assert.throws(() => qa.enforceMovement(db, path, { houseNumber: job.houseNumber }), /จนกว่า QC/);
+    // After the receipt is closed, any move needs QC again.
     job.inboundClosedAt = at;
-    assert.throws(() => qa.enforceMovement(db, '/api/inbound/move-location', { houseNumber: job.houseNumber, locationId: 'A-02' }), /จนกว่า QA/);
+    assert.throws(() => qa.enforceMovement(db, '/api/inbound/move-location', { houseNumber: job.houseNumber, locationId: 'A-02' }), /จนกว่า QC/);
     delete job.inboundClosedAt;
     // A tag changed after tagging (e.g. Track type) is no longer the current tag.
     job.trackType = 'Pair';
@@ -42,7 +42,7 @@ test('put-away needs the tag, not QA; QA comes after at the Location', () => {
     assert.throws(() => qa.assertStoredLocation({ ...db, locations: [] }, job), /Location ไม่พบ/);
 });
 
-test('server keeps a pre-QA House Stored and moves a Pair House on when QA passes', () => {
+test('server keeps a pre-QC House Stored and moves a Pair House on when QC passes', () => {
     const api = read('../src/server/legacy-api.cjs');
     assert.match(api, /job\.status = payload\.trackType === "Pair" && inboundReceipts\.house\(job\)\.complete && warehouseQuality\.approved\(job\) \? "ReadyForTerminal" : "Stored";/);
     const meeting = read('../src/server/meeting-api.cjs');
@@ -51,7 +51,7 @@ test('server keeps a pre-QA House Stored and moves a Pair House on when QA passe
     assert.match(meeting, /query\.waiting==='qa'\?j=>Boolean\(j\.tagInspection\)&&Boolean\(j\.warehouseLocation\|\|j\.locationId\)/);
 });
 
-test('phone QA screen waits for the Location and shows where to check', () => {
+test('phone QC screen waits for the Location and shows where to check', () => {
     const src = read('../public/legacy/mobile-quality.js');
     const fn = src.slice(src.indexOf('    function nextStep('), src.indexOf('    const photosNeeded'));
     const ctx = vm.createContext({ TAGGERS: [ 'WH_Staff' ], INSPECTORS: [ 'QA_Inspector', 'WH_Staff' ], PAIR_SCANNERS: [] });

@@ -30,7 +30,7 @@ test('phone keeps photos unless the server rejected the photo, and shows a previ
     assert.match(legacy('mobile-screens.css'), /\.mq-photo-preview img\{/);
 });
 
-test('tag and QA photos are attachments only: no barcode reading, but no reused photos', () => {
+test('tag and QC photos are attachments only: no barcode reading, but no reused photos', () => {
     const pngBytes = Buffer.from(png.base64.split(',')[1], 'base64');
     const photo = (seed: string) => ({ ...png, base64: 'data:image/png;base64,' + Buffer.concat([ pngBytes, Buffer.from(seed) ]).toString('base64') });
     const ev = photoEvidence(photo('tag-1'));
@@ -51,7 +51,7 @@ test('tag and QA photos are attachments only: no barcode reading, but no reused 
     assert.throws(() => photoEvidence({ ...png, mimeType: 'application/pdf' }));
 });
 
-test('the tag/QA route no longer calls the barcode reader', () => {
+test('the tag/QC route no longer calls the barcode reader', () => {
     const src = readFileSync(new URL('../src/server/meeting-api.cjs', import.meta.url), 'utf8');
     assert.match(src, /scanner\.photoEvidence\(image\)/);
     assert.doesNotMatch(src, /await scanImage\(/);

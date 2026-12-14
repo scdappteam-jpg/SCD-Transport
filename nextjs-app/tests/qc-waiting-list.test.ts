@@ -4,7 +4,7 @@ import test from 'node:test';
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
-test('QC search can list only Houses waiting for a tag, QA or a pair scan', () => {
+test('QC search can list only Houses waiting for a tag, QC or a pair scan', () => {
   const api = read('../src/server/meeting-api.cjs');
   assert.match(api, /query\.waiting==='tag'\?j=>Boolean\(j\.inboundReceipt\)&&!j\.tagInspection/);
   assert.match(api, /query\.waiting==='qa'\?j=>Boolean\(j\.tagInspection\)&&Boolean\(j\.warehouseLocation\|\|j\.locationId\)&&!qa\.approved\(j\)/);
@@ -16,13 +16,13 @@ test('phone QC is one step per screen: pick a House, tag type, photo + confirm, 
   const html = read('../public/legacy/mobile.html');
   for (const id of ['mqStepper', 'mqStepNo', 'mqBack', 'mqWaitSection', 'mqWaitList', 'mqNext', 'mqTagSection', 'mqTagFields', 'mqPhotoFields', 'mqTypeNext', 'mqPhotoCount', 'mqDoneSection', 'mqNextHouseBtn']) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(js, /\/api\/warehouse\/quality\?waiting=/);
-  assert.match(js, /ต้องให้เพื่อนคนอื่นสแกนตรวจ QA/, 'tagger cannot QA their own tag');
+  assert.match(js, /ต้องให้เพื่อนคนอื่นสแกนตรวจ QC/, 'tagger cannot QC their own tag');
   assert.match(js, /const FLOW_STEPS = \{ tag: \[ "pick", "type", "photo" \], qa: \[ "pick", "photo" \]/);
   assert.match(js, /byId\("mqTagBtn"\)\.disabled = byId\("mqQaBtn"\)\.disabled = photos\.length < need/, 'confirm only after enough photos');
   assert.match(html, /mobile-quality\.js\?v=[^"]*qcwait=9/);
 });
 
-test('WH staff may QA a House someone else tagged, never their own', async () => {
+test('WH staff may QC a House someone else tagged, never their own', async () => {
   const { createRequire } = await import('node:module');
   const qa = createRequire(import.meta.url)('../src/server/warehouse-quality.cjs');
   const job = () => ({ houseNumber: 'H1', tagInspection: { revision: 1, mode: 'Single', tags: [], taggedBy: 'u-tagger' } });
@@ -31,7 +31,7 @@ test('WH staff may QA a House someone else tagged, never their own', async () =>
   assert.match(msg({ id: 'u-tagger', role: 'WH_Staff' }), /คนละคน/, 'own tag blocked');
   assert.match(msg({ id: 'u-other', role: 'WH_Staff' }), /แท็กเปลี่ยนแล้ว/, 'role passes, then the revision check runs');
   assert.match(msg({ id: 'u-lead', role: 'WH3_TeamLeader' }), /แท็กเปลี่ยนแล้ว/);
-  assert.doesNotMatch(msg({ id: 'u-x', role: 'Driver' }), /แท็กเปลี่ยนแล้ว/, 'drivers still cannot QA');
+  assert.doesNotMatch(msg({ id: 'u-x', role: 'Driver' }), /แท็กเปลี่ยนแล้ว/, 'drivers still cannot QC');
   const js = read('../public/legacy/mobile-quality.js');
   assert.match(js, /if \(kind === "qa" && j\.tagInspection\?\.taggedBy === mine\) continue;/);
 });

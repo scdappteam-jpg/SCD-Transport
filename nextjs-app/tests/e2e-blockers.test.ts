@@ -43,7 +43,7 @@ test('mobile mirrors the server milestones and reopens a stage recorded as done 
     assert.match(mobile, /data-step-action="finish" \$\{status !== "InProgress" \|\| missing\.length \? "disabled" : ""\}/);
 });
 
-test('pair scan lives on mobile (QA tab), not as a web form the server rejects', () => {
+test('pair scan lives on mobile (QC tab), not as a web form the server rejects', () => {
     assert.match(mobileHtml, /id="mqPairSection"/);
     assert.match(quality, /api\("\/api\/qa\/pair-scan", \{ houseNumber: qualityJob\.houseNumber, houseCode, masterCode \}\)/);
     assert.doesNotMatch(web, /pair-scan-form/);

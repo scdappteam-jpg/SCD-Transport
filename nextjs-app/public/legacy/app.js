@@ -656,7 +656,7 @@ const pageCopy = {
         title: "แผนที่คลัง WH3 / Warehouse Map"
     },
     "wh-inbound": {breadcrumb:"WH / Inbound",title:"รับลงรถเข้า WH3"},
-    "wh-quality": {breadcrumb:"WH / QA",title:"สแกนแท็กและ QA"},
+    "wh-quality": {breadcrumb:"WH / QC",title:"สแกนแท็กและ QC"},
     "meeting-settings": {breadcrumb:"ตั้งค่ากติกา",title:"กติกาคลังและ Driver"},
     "driver-time-log": {breadcrumb:"รายงาน Driver",title:"Driver Time Log"},
     "wh-reservations": {
@@ -2520,7 +2520,8 @@ const ROLE_LABEL_TH = {
     WH_Staff: "พนักงานคลัง",
     Console_Office: "Console Office",
     EI_Customer: "EI / Customer",
-    Check_House: "Check House"
+    Check_House: "Check House",
+    QA_Inspector: "เจ้าหน้าที่ QC"
 };
 
 function renderCtKpis() {
@@ -7302,7 +7303,7 @@ async function confirmPickerAssign(locId, level, isFlexible = false) {
     const heldLoc = whMapState.locations.find(l => l.id !== locId && (l.occupiedBy || []).some(o => o.houseNumber === houseNumber));
     if (heldLoc) {
         const job = findExactJob(houseNumber) || { houseNumber };
-        const code = String(await scdPrompt({ title: `ย้าย ${houseNumber} จาก ${heldLoc.code} ไป ${loc.code}`, note: "House นี้มีที่เก็บแล้ว การย้ายต้องยิงกล่องและยืนยัน", label: "ยิงบาร์โค้ดกล่องของ House นี้ (อย่างน้อย 1 กล่อง)", placeholder: "เช่น " + houseNumber + "+0001" }) ?? "").trim();
+        const code = String(await scdPrompt({ required: true, title: `ย้าย ${houseNumber} จาก ${heldLoc.code} ไป ${loc.code}`, note: "House นี้มีที่เก็บแล้ว การย้ายต้องยิงกล่องและยืนยัน", label: "ยิงบาร์โค้ดกล่องของ House นี้ (อย่างน้อย 1 กล่อง)", placeholder: "เช่น " + houseNumber + "+0001" }) ?? "").trim();
         if (!code) return toast("ยังไม่ย้าย: ต้องยิงบาร์โค้ดกล่องอย่างน้อย 1 กล่อง", "error");
         if (window.MoveCartons.cartonOf(code, job) === null) return toast(`บาร์โค้ด ${code} ไม่ใช่กล่องของ House ${houseNumber}`, "error");
         const total = Number(job.pieceCount) || 0;
@@ -7311,7 +7312,7 @@ async function confirmPickerAssign(locId, level, isFlexible = false) {
         if (!await showWhConfirm(`ย้าย House ${houseNumber} จาก ${heldLoc.code} ไป ${loc.code}\nยิงแล้ว 1${total ? "/" + total : ""} กล่อง\nกด ยืนยัน = ยืนยันว่าย้ายของ House นี้ไปครบทุกกล่องแล้ว`)) return;
         moveFields = { cartonScans: [code], confirmMoved: true };
     }
-    const pieces = isFlexible ? Number(await scdPrompt({ title: "จองพื้นที่แบบยืดหยุ่น", label: "จำนวนชิ้นของ Lot นี้", type: "number", value: "1" })) || 0 : 0;
+    const pieces = isFlexible ? Number(await scdPrompt({ required: true, title: "จองพื้นที่แบบยืดหยุ่น", label: "จำนวนชิ้นของ Lot นี้", type: "number", value: "1" })) || 0 : 0;
     if (isFlexible && pieces < 1) return toast("กรุณาระบุจำนวนชิ้นมากกว่า 0", "error");
     const areaSqm = isFlexible ? Number(await scdPrompt({ title: "จองพื้นที่แบบยืดหยุ่น", label: "พื้นที่ใช้โดยประมาณ (ตร.ม.)", note: "เว้นว่างได้", type: "number" })) || 0 : 0;
     const volumeCbm = isFlexible ? Number(await scdPrompt({ title: "จองพื้นที่แบบยืดหยุ่น", label: "ปริมาตรโดยประมาณ (ลบ.ม.)", note: "เว้นว่างได้", type: "number" })) || 0 : 0;
@@ -8173,7 +8174,8 @@ function staffRoleLabel(role) {
         Terminal: "Terminal",
         Billing: "บัญชี / Billing",
         Admin: "แอดมิน / Admin",
-        Executive: "ผู้บริหาร / Executive"
+        Executive: "ผู้บริหาร / Executive",
+        QA_Inspector: "เจ้าหน้าที่ QC / QC Inspector"
     };
     return localizeText(labels[role] || role || "-");
 }
@@ -8215,7 +8217,7 @@ async function resetStaffPin(button, requested = null) {
     const label = `${user.code || user.id} ${user.name || ""}`.trim();
     // A random temporary PIN is filled in; the Admin may type another.
     const suggested = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-    const pin = await scdPrompt({
+    const pin = await scdPrompt({ required: true,
         value: suggested,
         title: `รีเซ็ต PIN · ${label}`,
         note: "พิมพ์ PIN ชั่วคราว 6 หลัก แล้วแจ้งเจ้าของบัญชี ระบบจะให้เขาตั้ง PIN ใหม่ทันทีที่เข้าสู่ระบบ และออกจากระบบทุกเครื่องที่ค้างอยู่",
@@ -9310,9 +9312,9 @@ function hrShiftRow(shift = {}) {
     const id = safeHtml(shift.id || "");
     return `<div class="hr-shift-row" data-shift-id="${id}">
         <label>ทีม<input class="hr-shift-team" maxlength="40" placeholder="เช่น WH" value="${safeHtml(shift.team || "")}"></label>
-        <label>ชื่อกะ<input class="hr-shift-name" maxlength="60" placeholder="เช่น กะเช้า" value="${safeHtml(shift.name || "")}"></label>
-        <label>เวลาเข้า<input class="hr-shift-start" type="time" value="${safeHtml(shift.start || "")}"></label>
-        <label>เวลาออก<input class="hr-shift-end" type="time" value="${safeHtml(shift.end || "")}"></label>
+        <label>ชื่อกะ<input class="hr-shift-name" data-required maxlength="60" placeholder="เช่น กะเช้า" value="${safeHtml(shift.name || "")}"></label>
+        <label>เวลาเข้า<input class="hr-shift-start" data-required type="time" value="${safeHtml(shift.start || "")}"></label>
+        <label>เวลาออก<input class="hr-shift-end" data-required type="time" value="${safeHtml(shift.end || "")}"></label>
         <label class="hr-shift-active"><input type="checkbox" class="hr-shift-on" ${shift.active === false ? "" : "checked"}> ใช้งาน</label>
         <button type="button" class="ghost-button" onclick="this.closest('.hr-shift-row').remove()" aria-label="ลบกะนี้">ลบ</button>
       </div>`;
@@ -9460,7 +9462,7 @@ function renderHrAbsenceCard() {
     const open = rows.filter(row => row.status === "pendingReview");
     const settingsHtml = manage ? `<form onsubmit="saveHrAbsenceSettings(event)" class="hr-form">
         <label><input type="checkbox" id="hrAbsenceOn" ${config.enabled ? "checked" : ""}> เปิดตรวจขาดงานไม่แจ้ง (ตรวจเช้าวันถัดไป 08:00)</label>
-        <label>เริ่มนับตั้งแต่วันที่<input type="date" id="hrAbsenceStart" value="${safeHtml(config.startDate || "")}"></label>
+        <label>เริ่มนับตั้งแต่วันที่<input type="date" id="hrAbsenceStart" data-required data-required-if="hrAbsenceOn" value="${safeHtml(config.startDate || "")}"></label>
         <p class="hr-note">ใช้กับพนักงานที่ยังเปิดบัญชีอยู่ ยกเว้น Admin, ผู้บริหาร และบัญชีทดสอบ SIT · ระบบดูเฉพาะวันทำงานตามนโยบายบริษัท · ${config.checkedThrough ? `ตรวจแล้วถึง ${safeHtml(config.checkedThrough)}` : "ยังไม่เคยตรวจ"}</p>
         <button class="primary-button" type="submit">บันทึก</button>
       </form>` : "";
@@ -9488,7 +9490,7 @@ async function saveHrAbsenceSettings(event) {
 }
 
 async function decideHrAbsence(id, action) {
-    const note = await scdPrompt({ title: action === "excused" ? "ยกเว้นการขาดงาน" : "ยืนยันขาดงานไม่แจ้ง", label: action === "excused" ? "เหตุผลที่ยกเว้น" : "บันทึกเพิ่มเติม (ไม่บังคับ)", value: "" });
+    const note = await scdPrompt({ required: action === "excused", title: action === "excused" ? "ยกเว้นการขาดงาน" : "ยืนยันขาดงานไม่แจ้ง", label: action === "excused" ? "เหตุผลที่ยกเว้น" : "บันทึกเพิ่มเติม (ไม่บังคับ)", value: "" });
     if (note === null || note === undefined) return;
     try {
         const data = await api("/api/hr/absence-action", { id, action, note });
@@ -9948,7 +9950,7 @@ function exportHrMonthlyCsv() {
 
 async function closeHrMonth() {
     if (!hrCanManageCore()) return toast("เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น");
-    const month = await scdPrompt({ title: "ปิดรอบ OT", label: "เดือนที่ต้องการปิด (YYYY-MM)", value: dateInputValue().slice(0, 7) });
+    const month = await scdPrompt({ required: true, title: "ปิดรอบ OT", label: "เดือนที่ต้องการปิด (YYYY-MM)", value: dateInputValue().slice(0, 7) });
     if (!month) return;
     try {
         const data = await api("/api/hr/close-month", { month });
@@ -9962,9 +9964,9 @@ async function closeHrMonth() {
 
 async function createHrPayrollRun() {
     if (!hrCanManageCore()) return toast("เฉพาะผู้ดูแลระบบหรือผู้บริหารเท่านั้น");
-    const periodStart = await scdPrompt({ title: "สร้างรอบเงินเดือน", label: "วันเริ่มรอบจ่าย", type: "date", value: `${dateInputValue().slice(0, 8)}01` });
+    const periodStart = await scdPrompt({ required: true, title: "สร้างรอบเงินเดือน", label: "วันเริ่มรอบจ่าย", type: "date", value: `${dateInputValue().slice(0, 8)}01` });
     if (!periodStart) return;
-    const periodEnd = await scdPrompt({ title: "สร้างรอบเงินเดือน", label: "วันสิ้นสุดรอบจ่าย", type: "date", value: dateInputValue() });
+    const periodEnd = await scdPrompt({ required: true, title: "สร้างรอบเงินเดือน", label: "วันสิ้นสุดรอบจ่าย", type: "date", value: dateInputValue() });
     if (!periodEnd) return;
     try {
         const data = await api("/api/hr/payroll-run", { actorId: currentWebUser()?.id || "", periodStart, periodEnd });
@@ -11154,7 +11156,7 @@ document.addEventListener("submit", event => {
     });
 });
 
-// Master / Flight change (SRS 5.3): QA scans House (top) + Master (bottom).
+// Master / Flight change (SRS 5.3): QC scans House (top) + Master (bottom).
 function pairScanNeeded(job) {
     const clean = value => String(value || "").replace(/[\s-]/g, "").toUpperCase();
     const now = { master: clean(job.mawbNumber || job.masterNumber), flight: clean(job.flightNo) };
@@ -11172,9 +11174,9 @@ function renderPairScan(job) {
     if (!needed) return;
     const canScan = [ "QA_Inspector", "Check_House", "Admin" ].includes(currentWebUser()?.role || "");
     box.innerHTML = `<div class="ship-doc-head"><h3>ต้องสแกนคู่บาร์โค้ด</h3><span class="ship-doc-pill doing">ห้ามปล่อยสินค้า</span></div>
-      <small>Master หรือ Flight เปลี่ยนหลังตรวจ QA · Master ล่าสุด ${safeHtml(job.mawbNumber || job.masterNumber || "-")} · Flight ${safeHtml(job.flightNo || "-")}</small>
+      <small>Master หรือ Flight เปลี่ยนหลังตรวจ QC · Master ล่าสุด ${safeHtml(job.mawbNumber || job.masterNumber || "-")} · Flight ${safeHtml(job.flightNo || "-")}</small>
       ${lastFail && !lastFail.ok ? `<p class="ei-row-note">สแกนครั้งล่าสุดไม่ตรง: บน ${safeHtml(lastFail.houseCode)} · ล่าง ${safeHtml(lastFail.masterCode)}</p>` : ""}
-      <small>${canScan ? "เปิดแอปมือถือ แท็บ แท็ก/QA ค้นหา House นี้ แล้วสแกนบาร์โค้ดบน (House) และล่าง (Master)" : "ให้ QA หรือ Check House สแกนคู่บาร์โค้ดในแอปมือถือ แท็บ แท็ก/QA"}</small>`;
+      <small>${canScan ? "เปิดแอปมือถือ แท็บ แท็ก/QC ค้นหา House นี้ แล้วสแกนบาร์โค้ดบน (House) และล่าง (Master)" : "ให้ QC หรือ Check House สแกนคู่บาร์โค้ดในแอปมือถือ แท็บ แท็ก/QC"}</small>`;
 }
 
 // Lithium release (SRS 4.3.2): document attached + Console Office scan.
@@ -11194,7 +11196,7 @@ function renderLithiumCard(job) {
     const confirmedAt = job[k.prefix + "ConsoleConfirmedAt"], confirmedBy = job[k.prefix + "ConsoleConfirmedByName"];
     box.innerHTML = `<div class="ship-doc-head"><h3>สินค้า ${k.label}</h3>${confirmedAt ? '<span class="ship-doc-pill done">Console ยืนยันแล้ว</span>' : '<span class="ship-doc-pill doing">รอ Console ยืนยัน</span>'}</div>
       <ul class="ship-doc-reasons"><li>${k.doc}: ${hasDoc ? "แนบแล้ว" : "ยังไม่แนบ"}</li><li>Console Office สแกนยืนยัน: ${confirmedAt ? `${safeHtml(formatBangkok(confirmedAt))}${confirmedBy ? " · " + safeHtml(confirmedBy) : ""}` : "ยังไม่ยืนยัน"}</li></ul>
-      <small>ปล่อยสินค้า (Picking, Load bay, Transfer, Close) ได้เมื่อครบทั้งสองข้อ และผ่าน QA แล้ว</small>
+      <small>ปล่อยสินค้า (Picking, Load bay, Transfer, Close) ได้เมื่อครบทั้งสองข้อ และผ่าน QC แล้ว</small>
       ${canConfirm && !confirmedAt ? `<form class="lithium-form" data-house="${safeHtml(job.houseNumber)}">
         <label>สแกนบาร์โค้ด House<input name="scanned" autocomplete="off" placeholder="ยิงบาร์โค้ดหรือพิมพ์เลข House" required></label>
         <label>แนบ${k.doc}${hasDoc ? " (แนบแล้ว เพิ่มได้)" : ""}<input name="files" type="file" accept="image/*,application/pdf" multiple ${hasDoc ? "" : "required"}></label>
@@ -11361,7 +11363,7 @@ function renderJobContactsCard(job) {
     const tel = phone => String(phone || "").split(/,\s*/).filter(Boolean).map(p => `<a href="tel:${safeHtml(p.replace(/(?:ต่อ|#|ext).*$/i, "").replace(/[^\d+]/g, ""))}">${safeHtml(p)}</a>`).join(", ");
     box.innerHTML = `<div class="ship-doc-head"><h3>ผู้ติดต่อของงานนี้</h3><span class="ship-doc-pill">จากสมุดติดต่อ</span></div>${groups.map(g => `
       <div class="job-contacts-group"><strong>${safeHtml(g.title)}</strong>${g.rows.map(c => `
-        <div class="job-contact"><span>${safeHtml([c.organization, c.name].filter(Boolean).join(" · "))}${c.role ? ` <small>${safeHtml(c.role)}</small>` : ""}</span><span>${tel(c.phone)}${c.email ? ` <a href="mailto:${safeHtml(c.email)}">${safeHtml(c.email)}</a>` : ""}</span></div>`).join("")}</div>`).join("")}`;
+        <div class="job-contact"><span>${safeHtml([c.organization, c.name].filter(Boolean).join(" · "))}${c.role ? ` <small>${safeHtml(String(c.role).replace(/^QA_Inspector$/, "QC_Inspector"))}</small>` : ""}</span><span>${tel(c.phone)}${c.email ? ` <a href="mailto:${safeHtml(c.email)}">${safeHtml(c.email)}</a>` : ""}</span></div>`).join("")}</div>`).join("")}`;
 }
 
 function renderAdminAirlineRule() {
@@ -11950,7 +11952,7 @@ function bindEvents() {
     const showTestCodes=(accounts,note)=>{
         const box=$("#roleTestSuiteResult");
         box.hidden=false;
-        box.innerHTML=`<p>${safeHtml(note)}</p><table><thead><tr><th>รหัส</th><th>บทบาท</th><th>รหัสผ่าน / PIN</th></tr></thead><tbody>${accounts.map(a=>`<tr><td>${safeHtml(a.code)}</td><td>${safeHtml(a.role)}</td><td>${safeHtml(a.initialPin||"มีบัญชีแล้ว — ใช้รหัสเดิม")}</td></tr>`).join("")}</tbody></table>`;
+        box.innerHTML=`<p>${safeHtml(note)}</p><table><thead><tr><th>รหัส</th><th>บทบาท</th><th>รหัสผ่าน / PIN</th></tr></thead><tbody>${accounts.map(a=>`<tr><td>${safeHtml(a.code)}</td><td>${safeHtml(String(a.role).replace(/^QA_Inspector$/, "QC_Inspector"))}</td><td>${safeHtml(a.initialPin||"มีบัญชีแล้ว — ใช้รหัสเดิม")}</td></tr>`).join("")}</tbody></table>`;
         const download=document.createElement("button");
         download.type="button"; download.textContent="ดาวน์โหลดรหัส CSV";
         download.addEventListener("click",()=>{
@@ -11970,7 +11972,7 @@ function bindEvents() {
         const data=await api("/api/users/provision-test-suite",{});
         const box=$("#roleTestSuiteResult");
         box.hidden=false;
-        box.innerHTML=`<p>บัญชีทดสอบต้องเปลี่ยน PIN ครั้งแรก เก็บรหัสเริ่มต้นไว้ก่อนออกจากหน้านี้</p><table><thead><tr><th>รหัส</th><th>บทบาท</th><th>PIN เริ่มต้น</th></tr></thead><tbody>${data.accounts.map(a=>`<tr><td>${safeHtml(a.code)}</td><td>${safeHtml(a.role)}</td><td>${safeHtml(a.initialPin||"มีบัญชีแล้ว — ใช้รหัสเดิม")}</td></tr>`).join("")}</tbody></table>`;
+        box.innerHTML=`<p>บัญชีทดสอบต้องเปลี่ยน PIN ครั้งแรก เก็บรหัสเริ่มต้นไว้ก่อนออกจากหน้านี้</p><table><thead><tr><th>รหัส</th><th>บทบาท</th><th>PIN เริ่มต้น</th></tr></thead><tbody>${data.accounts.map(a=>`<tr><td>${safeHtml(a.code)}</td><td>${safeHtml(String(a.role).replace(/^QA_Inspector$/, "QC_Inspector"))}</td><td>${safeHtml(a.initialPin||"มีบัญชีแล้ว — ใช้รหัสเดิม")}</td></tr>`).join("")}</tbody></table>`;
         const download=document.createElement("button");
         download.type="button"; download.textContent="ดาวน์โหลดรหัสเริ่มต้น CSV";
         download.addEventListener("click",()=>{
@@ -12705,7 +12707,7 @@ function bindEvents() {
         // Houses without a round code (e.g. customer delivers): the user confirms the trip count; never count Houses as trips.
         let tripCount;
         if (!group.tripCountKnown) {
-            const typed = await scdPrompt({ title: "ยืนยันจำนวนรอบรถ", note: "ชุดนี้มี House ที่ไม่มีรหัสรอบรถ ห้ามนับจำนวน House เป็นจำนวนเที่ยว", label: "จำนวนรอบรถจริง", type: "number", okText: "ยืนยัน" });
+            const typed = await scdPrompt({ required: true, title: "ยืนยันจำนวนรอบรถ", note: "ชุดนี้มี House ที่ไม่มีรหัสรอบรถ ห้ามนับจำนวน House เป็นจำนวนเที่ยว", label: "จำนวนรอบรถจริง", type: "number", okText: "ยืนยัน" });
             if (typed == null || String(typed).trim() === "") return;
             tripCount = Number(typed);
             if (!Number.isInteger(tripCount) || tripCount < 1) throw new Error("จำนวนรอบรถต้องเป็นจำนวนเต็มตั้งแต่ 1");
@@ -14320,7 +14322,7 @@ async function csBulkConfirmFiltered() {
     const packingSummary = csPackingSummary(jobs);
     const customerCount = new Set(jobs.map(job => job.customerName || "ไม่ระบุลูกค้า")).size;
     const sampleHouses = jobs.slice(0, 8).map(job => job.houseNumber).join(", ");
-    const invoiceNo = await scdPrompt({
+    const invoiceNo = await scdPrompt({ required: true,
         title: "ยืนยันแบบกลุ่ม " + jobs.length + " งาน",
         note: `ลูกค้า ${customerCount} ราย · ${packingSummary} · ตัวอย่าง House: ${sampleHouses}${jobs.length > 8 ? "..." : ""}`,
         label: "เลขอ้างอิง / Invoice",
@@ -14473,7 +14475,7 @@ async function submitCsConfirm(gkey) {
     let specialReleaseReason = "";
     if (!invoiceNo) {
         // SRS 2: release the truck before the Invoice exists, with a reason.
-        specialReleaseReason = (await scdPrompt({
+        specialReleaseReason = (await scdPrompt({ required: true,
             title: "ยังไม่มีเลข Invoice",
             note: "ปล่อยรถกรณีพิเศษได้ งานจะติดป้าย 'รอ Invoice' และต้องใส่ Invoice ก่อนวางบิล ถ้าไม่ต้องการ กดยกเลิกแล้วกรอก Invoice",
             label: "เหตุผลที่ปล่อยรถก่อนมี Invoice",
@@ -14931,7 +14933,7 @@ function _renderDockConfig() {
 // Emergency bypass (SRS 4.2.3): jump the dock queue with a recorded reason.
 const DOCK_EMERGENCY_REASONS = [ "ไฟล์ทด่วน ใกล้ Cut-off", "สินค้าอันตราย ต้องลงก่อน", "ลูกค้าเร่งด่วนพิเศษ", "รถต้องออกไปงานถัดไป" ];
 async function dockEmergency(houseNumber) {
-    const reason = await scdPrompt({
+    const reason = await scdPrompt({ required: true,
         title: "แทรกคิวฉุกเฉิน " + houseNumber,
         note: "ตัวอย่างเหตุผล: " + DOCK_EMERGENCY_REASONS.join(" · ") + " — ทุกครั้งถูกบันทึกเพื่อวิเคราะห์",
         label: "เหตุผลฉุกเฉิน",
@@ -14993,7 +14995,7 @@ function dockBaysReset() {
 }
 
 async function dockAddQueue() {
-    var house = await scdPrompt({ title: "เพิ่มรถเข้าคิว", label: "เลข House ที่รถบรรทุกมา", placeholder: "เช่น 4840795308" });
+    var house = await scdPrompt({ required: true, title: "เพิ่มรถเข้าคิว", label: "เลข House ที่รถบรรทุกมา", placeholder: "เช่น 4840795308" });
     if (!house) return;
     var plate = (await scdPrompt({ title: "เพิ่มรถเข้าคิว", label: "ทะเบียนรถ (ไม่บังคับ)", placeholder: "เช่น 70-3472" })) || "";
     try {
@@ -15006,7 +15008,7 @@ async function dockAddQueue() {
 
 // A queued round without a plate cannot be called to a bay: type the plate here.
 async function dockSetPlate(house) {
-    var plate = await scdPrompt({ title: "ใส่ทะเบียนรถ · " + house, note: "ระบบต้องมีทะเบียนรถจึงเรียกเข้าท่าได้ ใส่แล้วถ้าเงื่อนไขอื่นครบ ระบบจะเรียกเข้าท่าว่างทันที", label: "ทะเบียนรถ", placeholder: "เช่น 70-3472" });
+    var plate = await scdPrompt({ required: true, title: "ใส่ทะเบียนรถ · " + house, note: "ระบบต้องมีทะเบียนรถจึงเรียกเข้าท่าได้ ใส่แล้วถ้าเงื่อนไขอื่นครบ ระบบจะเรียกเข้าท่าว่างทันที", label: "ทะเบียนรถ", placeholder: "เช่น 70-3472" });
     if (plate === null) return;
     try {
         _dockData = await api("/api/dock/set-plate", { houseNumber: house, vehiclePlate: String(plate).trim() });
@@ -15027,7 +15029,7 @@ async function dockAssign(house) {
 }
 
 async function dockAutoControl(payload){
-    const reason=await scdPrompt({title:'ควบคุมการเรียกรถอัตโนมัติ',label:'เหตุผล',placeholder:'ระบุเหตุผลการปรับคิว'});
+    const reason=await scdPrompt({ required: true,title:'ควบคุมการเรียกรถอัตโนมัติ',label:'เหตุผล',placeholder:'ระบุเหตุผลการปรับคิว'});
     if(!reason?.trim())return;
     try{_dockData=await api('/api/dock/bays',{...payload,reason:reason.trim()});state.dockSummary=_dockData.summary;_renderDockHtml();toast('บันทึกการเรียกคิวแล้ว');}catch(e){toast(e.message||'บันทึกไม่สำเร็จ');}
 }
@@ -15129,7 +15131,7 @@ async function reviewSpoof(button) {
     const result = button.dataset.spoofResult;
     let note = "";
     if (result === "fake") {
-        note = await scdPrompt({ title: "ยืนยันว่าปลอมตำแหน่ง", note: "บันทึกนี้ใช้เป็นหลักฐานทางวินัย ให้ระบุสิ่งที่เห็น", label: "หลักฐาน", placeholder: "เช่น พื้นหลังเซลฟี่เป็นบ้าน ไม่ใช่คลัง", okText: "บันทึก" });
+        note = await scdPrompt({ required: true, title: "ยืนยันว่าปลอมตำแหน่ง", note: "บันทึกนี้ใช้เป็นหลักฐานทางวินัย ให้ระบุสิ่งที่เห็น", label: "หลักฐาน", placeholder: "เช่น พื้นหลังเซลฟี่เป็นบ้าน ไม่ใช่คลัง", okText: "บันทึก" });
         if (note === null) return;
     }
     await runAction(button, async () => {
@@ -15427,17 +15429,19 @@ function scdPrompt(options) {
             (opt.note ? '<span>' + safeHtml(opt.note) + '</span>' : "") + '</div>' +
             '<label class="scd-ask-l">' + safeHtml(opt.label || "") + '</label>' +
             '<input class="scd-ask-i" type="' + (opt.type || "text") + '" value="' + safeHtml(opt.value || "") + '"' +
-            (opt.placeholder ? ' placeholder="' + safeHtml(opt.placeholder) + '"' : "") + '>' +
+            (opt.placeholder ? ' placeholder="' + safeHtml(opt.placeholder) + '"' : "") + (opt.required ? ' data-required' : "") + '>' +
             '<div class="scd-ask-a"><button type="button" class="scd-ask-cancel">ยกเลิก</button>' +
             '<button type="button" class="scd-ask-ok primary">' + safeHtml(opt.okText || "ตกลง") + '</button></div></div>';
         document.body.appendChild(back);
         var input = back.querySelector(".scd-ask-i");
         var done = function (value) { back.remove(); resolve(value); };
         back.querySelector(".scd-ask-cancel").onclick = function () { done(null); };
-        back.querySelector(".scd-ask-ok").onclick = function () { done(input.value); };
+        // คำถามที่ต้องตอบ: ช่องว่างยังกดตกลงไม่ได้ (ขอบแดงบอกอยู่แล้ว)
+        var submit = function () { if (opt.required && !String(input.value || "").trim()) { input.focus(); return; } done(input.value); };
+        back.querySelector(".scd-ask-ok").onclick = submit;
         back.onclick = function (e) { if (e.target === back) done(null); };
         input.onkeydown = function (e) {
-            if (e.key === "Enter") done(input.value);
+            if (e.key === "Enter") submit();
             if (e.key === "Escape") done(null);
         };
         setTimeout(function () { input.focus(); input.select(); }, 30);
@@ -15802,7 +15806,7 @@ function renderAttStaffList(filter) {
         const assignedGroup = getAssignedGroupForUser(u.id);
         const initials = (u.name || "?").split(/\s+/).map(p => p[0]).join("").slice(0, 2).toUpperCase();
         const photoHtml = attRec?.checkInPhoto ? `<img src="${escHtml(attRec.checkInPhoto)}" class="att-staff-avatar">` : `<div class="att-staff-avatar att-staff-initials">${initials}</div>`;
-        return `<div class="att-staff-card ${isIn ? "is-in" : "is-out"}"\n      draggable="${isIn ? "true" : "false"}"\n      data-user-id="${u.id}"\n      data-user-name="${escHtml(u.name)}"\n      ondragstart="onStaffDragStart(event,'${u.id}')"\n      ondragend="onStaffDragEnd(event)">\n      <div class="att-staff-card-left">\n        <div class="att-avatar-wrap">\n          ${photoHtml}\n          <span class="att-status-dot ${isIn ? "dot-in" : "dot-out"}"></span>\n        </div>\n        <div class="att-staff-info">\n          <div class="att-staff-name">${escHtml(u.name)}</div>\n          <div class="att-staff-role">${ROLE_ICON[u.role] || ""} ${u.role}</div>\n          ${attRec?.zone ? `<div class="att-staff-zone">${escHtml(attRec.zone)}</div>` : ""}\n        </div>\n      </div>\n      <div class="att-staff-card-right">\n        ${isIn ? assignedGroup ? `<span class="att-task-chip" style="background:${assignedGroup.color}22;color:${assignedGroup.color};border:1px solid ${assignedGroup.color}44">${escHtml(assignedGroup.name.slice(0, 15))}</span>` : `<span class="att-free-chip">ว่าง</span>` : `<span class="att-out-chip">ออกแล้ว/ไม่มา</span>`}\n      </div>\n    </div>`;
+        return `<div class="att-staff-card ${isIn ? "is-in" : "is-out"}"\n      draggable="${isIn ? "true" : "false"}"\n      data-user-id="${u.id}"\n      data-user-name="${escHtml(u.name)}"\n      ondragstart="onStaffDragStart(event,'${u.id}')"\n      ondragend="onStaffDragEnd(event)">\n      <div class="att-staff-card-left">\n        <div class="att-avatar-wrap">\n          ${photoHtml}\n          <span class="att-status-dot ${isIn ? "dot-in" : "dot-out"}"></span>\n        </div>\n        <div class="att-staff-info">\n          <div class="att-staff-name">${escHtml(u.name)}</div>\n          <div class="att-staff-role">${ROLE_ICON[u.role] || ""} ${String(u.role || "").replace(/^QA_Inspector$/, "QC_Inspector")}</div>\n          ${attRec?.zone ? `<div class="att-staff-zone">${escHtml(attRec.zone)}</div>` : ""}\n        </div>\n      </div>\n      <div class="att-staff-card-right">\n        ${isIn ? assignedGroup ? `<span class="att-task-chip" style="background:${assignedGroup.color}22;color:${assignedGroup.color};border:1px solid ${assignedGroup.color}44">${escHtml(assignedGroup.name.slice(0, 15))}</span>` : `<span class="att-free-chip">ว่าง</span>` : `<span class="att-out-chip">ออกแล้ว/ไม่มา</span>`}\n      </div>\n    </div>`;
     }).join("");
 }
 

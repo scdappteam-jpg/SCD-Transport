@@ -1,9 +1,9 @@
 // Master / Flight change re-check (SRS 5.3).
 // When the Master or the Flight of a House changes while the House number
-// stays, QA/QC must scan the barcode pair: top = House, bottom = Master.
+// stays, QC must scan the barcode pair: top = House, bottom = Master.
 // If the scanned pair does not match the latest plan, the goods are not
 // released. The check compares the current Master/Flight with the values at
-// the last QA approval or pair scan, so any source of change (manual flight
+// the last QC approval or pair scan, so any source of change (manual flight
 // change, plan import) is caught.
 "use strict";
 
@@ -32,11 +32,11 @@ function required(job) {
 function fail(message, statusCode = 409) { throw Object.assign(new Error(message), { statusCode }); }
 
 function assertCurrent(job) {
-    if (required(job)) fail(`House ${job.houseNumber} มีการเปลี่ยน Master หรือ Flight ต้องให้ QA สแกนคู่บาร์โค้ด House + Master ก่อนปล่อยสินค้า`);
+    if (required(job)) fail(`House ${job.houseNumber} มีการเปลี่ยน Master หรือ Flight ต้องให้ QC สแกนคู่บาร์โค้ด House + Master ก่อนปล่อยสินค้า`);
 }
 
 function scan(db, actor, payload, now) {
-    if (!actor || !SCAN_ROLES.includes(actor.role)) fail("เฉพาะพนักงานคลัง QA หรือ Check House สแกนคู่บาร์โค้ดได้", 403);
+    if (!actor || !SCAN_ROLES.includes(actor.role)) fail("เฉพาะพนักงานคลัง QC หรือ Check House สแกนคู่บาร์โค้ดได้", 403);
     const house = String(payload.houseNumber || "").trim();
     const job = (db.jobs || []).find(item => item.houseNumber === house || item.hawbNumber === house);
     if (!job) fail("ไม่พบ House", 404);

@@ -41,7 +41,7 @@
     }
 
     const invoiceLinks = item => (item.invoices || []).map((file, i) => `<a href="${esc(file.url)}" target="_blank" rel="noreferrer">อินวอย ${i + 1}${file.replacement ? " (ใหม่)" : ""}</a>`).join(" · ");
-    const fileInput = name => `<label class="rc-file">แนบอินวอย (รูปหรือ PDF)<input type="file" data-rc-file="${name}" accept="image/*,application/pdf" multiple></label>`;
+    const fileInput = name => `<label class="rc-file">แนบอินวอย (รูปหรือ PDF)<input type="file" data-rc-file="${name}" ${name === "request" ? "data-required" : ""} accept="image/*,application/pdf" multiple></label>`;
 
     // WH3 receiving: what WH3 must receive, and the correction form.
     function wh(job) {
@@ -65,7 +65,7 @@
         const units = [...UNITS.map(([u]) => u), ...Object.keys(plan).filter(u => !NAMES[u])];
         const prefill = item?.counts || {};
         return `<div class="rc-form"><div class="rc-units">${units.map(u => `<label>${esc(NAMES[u] || u)}<input type="number" min="0" step="1" inputmode="numeric" data-rc-unit="${esc(u)}" value="${prefill[u] ?? ""}" placeholder="0"></label>`).join("")}</div>
-<label>เหตุผลที่ยอดไม่ตรง<textarea data-rc-reason rows="2" placeholder="เช่น นับได้ 2 พาเลท + 3 กล่อง ไม่ตรงกับที่คนขับนับ">${esc(item?.reason || "")}</textarea></label>
+<label>เหตุผลที่ยอดไม่ตรง<textarea data-rc-reason data-required minlength="3" rows="2" placeholder="เช่น นับได้ 2 พาเลท + 3 กล่อง ไม่ตรงกับที่คนขับนับ">${esc(item?.reason || "")}</textarea></label>
 ${fileInput("request")}<button type="button" data-rc-submit>ส่งคำขอแก้ยอดให้ CS ตรวจ</button></div>`;
     }
 
