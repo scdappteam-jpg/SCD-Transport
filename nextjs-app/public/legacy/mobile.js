@@ -2807,12 +2807,20 @@ function initAttendanceTab() {
     $("#attOpenGpsBtn")?.addEventListener("click", requestAttendanceGpsPermission);
 }
 
+// Test evidence: SIT Houses, or Houses of a registered test Master (the server marks them testEvidence).
+function isTestEvidenceJob(job) {
+    return /^SIT(?:UI)?[-A-Z0-9]/i.test(String(job?.houseNumber || "")) || job?.testEvidence === true;
+}
+function isTestEvidenceHouse(house) {
+    return isTestEvidenceJob((state.dashboard?.jobs || []).find(job => job.houseNumber === house) || { houseNumber: house });
+}
+
 function simulatedCheckinJob() {
     const user = currentUser();
     if (user?.role !== "Driver") return null;
     const selected = currentPickupJob();
-    if (/^SIT(?:UI)?[-A-Z0-9]/i.test(String(selected?.houseNumber || ""))) return selected;
-    return (state.dashboard?.jobs || []).find(job => job.driverId === user.id && /^SIT(?:UI)?[-A-Z0-9]/i.test(String(job?.houseNumber || ""))) || null;
+    if (isTestEvidenceJob(selected)) return selected;
+    return (state.dashboard?.jobs || []).find(job => job.driverId === user.id && isTestEvidenceJob(job)) || null;
 }
 
 function isSimulatedCheckinEligible() {
@@ -3776,7 +3784,7 @@ async function driverDockCaptureProof(){
 }
 function driverDockControls(data,house){
     if(currentUser()?.role!=='Driver')return '';
-    const p=data.progress||{},sit=/^SIT(?:UI)?[-A-Z0-9]/i.test(house);
+    const p=data.progress||{},sit=isTestEvidenceHouse(house);
     const steps=[['arrive','ยืนยันเข้าท่า '+data.bay.id,Boolean(p.arrivedAt),false],['unload-start','เริ่มลงสินค้า',Boolean(p.unloadStartedAt),!p.arrivedAt],['unload-complete','ลงสินค้าเสร็จ',Boolean(p.unloadCompletedAt),!p.unloadStartedAt]];
     const time=v=>v?escapeHtmlMobile(formatBangkokMobile(v)):'ยังไม่บันทึก';
     return `<section class="soft-note" style="margin:12px 0;text-align:left" data-no-i18n><b>${p.unloadCompletedAt?'ลงสินค้าเสร็จแล้ว':p.unloadStartedAt?'กำลังลงสินค้า':p.arrivedAt?'เข้าท่าแล้ว':'รอยืนยันเข้าท่า'}</b>
@@ -3794,7 +3802,7 @@ function driverDockStep(button){
     if(mobileDockBusy)return;
     const box=$('#foDockCard'),context=box?.dockContext;
     if(!context)return;
-    const event=button.dataset.driverDockEvent,sit=/^SIT(?:UI)?[-A-Z0-9]/i.test(context.house);
+    const event=button.dataset.driverDockEvent,sit=isTestEvidenceHouse(context.house);
     const simulation=sit&&Boolean(box.querySelector('[data-dock-simulation]')?.checked);
     if(sit&&!simulation)return showMobileActionModal('ต้องยืนยันข้อมูล SIT','เลือกยืนยันใช้ข้อมูลจำลองเฉพาะ SIT ก่อนบันทึก');
     const proof=mobileDockProof.files.slice();

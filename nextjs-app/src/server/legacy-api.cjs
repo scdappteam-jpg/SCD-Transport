@@ -48,6 +48,7 @@ const workflowIntegrity = require("./workflow-integrity.cjs");
 const operationsControl = require("./operations-control.cjs");
 const sharedStateMemory = require("./shared-state-memory.cjs");
 const authTestMode = require("./auth-test-mode.cjs");
+const testEvidence = require("./test-evidence.cjs");
 const csDispatch = require("./cs-dispatch.cjs");
 const pickupFlow = require("./pickup-flow.cjs");
 const pickupUnitCounts = require("./pickup-unit-counts.cjs");
@@ -1706,11 +1707,11 @@ function sessionUser(db, req) {
     return session ? (db.users || []).find(user => user.id === session.userId) || null : null;
 }
 // SIT rehearsal evidence is allowed only on SIT houses assigned to that driver.
-function livePhotoSimulation(jobs, payload) {
-    return payload?.simulation === true && jobs.every(item => /^SIT(?:UI)?[-A-Z0-9]/i.test(String(item.houseNumber || "")) && item.driverId === payload.userId);
+function livePhotoSimulation(db, jobs, payload) {
+    return payload?.simulation === true && jobs.every(item => testEvidence.allowed(db, item.houseNumber) && item.driverId === payload.userId);
 }
 function requireLivePhotos(db, jobs, payload, checks) {
-    if (!livePhoto.enabled(db) || livePhotoSimulation(jobs, payload)) return;
+    if (!livePhoto.enabled(db) || livePhotoSimulation(db, jobs, payload)) return;
     for (const [files, label, maxAgeMinutes] of checks) {
         livePhoto.check(files, label, { payload, maxAgeMinutes });
         for (const file of (Array.isArray(files) ? files : [ files ])) operationsControl.evidence(file, label);
@@ -2235,6 +2236,8 @@ function buildMobileDashboard(db, viewer) {
     let jobs = source.filter(jobsForRole || (() => true)).map(job => driverDock.project(normalizeJob(job),db.dock));
     // A next trip stays locked on the driver's phone until the round before it reaches WH3.
     if (role === "Driver") jobs = jobs.map(job => job.nextTripAfter ? { ...job, nextTripWaiting: cargoIssuePlan.nextTripWaiting(db, job) } : job);
+    // The driver's screen offers test evidence only where the server would accept it.
+    if (role === "Driver") jobs = jobs.map(job => !testEvidence.SIT_HOUSE.test(String(job.houseNumber || "")) && testEvidence.allowed(db, job.houseNumber) ? { ...job, testEvidence: true } : job);
     // WH sees which trucks at WH3 must unload first because they go on to a next trip.
     if (["Admin", "Executive", "WH_Staff", "WH3_TeamLeader"].includes(role)) {
         const trips = new Map();
@@ -6861,7 +6864,7 @@ async function handleApi(req, res, pathname) {
         if (!pickupDispatchIsReady(jobs)) return sendJson(res, 409, {
             error: "งานยังไม่พร้อมดำเนินการ ต้องได้รับอนุมัติจาก CS และเปิดใบงานก่อน"
         });
-        if (payload.simulation === true && jobs.some(item => !/^SIT(?:UI)?[-A-Z0-9]/i.test(String(item.houseNumber || "")) || item.driverId !== payload.userId)) {
+        if (payload.simulation === true && jobs.some(item => !testEvidence.allowed(db, item.houseNumber) || item.driverId !== payload.userId)) {
             return sendJson(res, 403, { error: "หลักฐานจำลองใช้ได้เฉพาะงาน SIT ที่มอบหมายให้คนขับเท่านั้น" });
         }
         let flow;
@@ -10714,7 +10717,7 @@ async function handleApi(req, res, pathname) {
         const isSimulation = simulation === true;
         if (isSimulation) {
             const simulationJob = findJob(db, String(testHouse || "").trim());
-            const isTestHouse = /^SIT(?:UI)?[-A-Z0-9]/i.test(String(simulationJob?.houseNumber || ""));
+            const isTestHouse = !!simulationJob && testEvidence.allowed(db, simulationJob.houseNumber);
             if (!isTestHouse || simulationJob.driverId !== userId) return sendJson(res, 403, {
                 error: "เช็คอินจำลองใช้ได้เฉพาะงาน SIT ที่มอบหมายให้คนขับคนนี้"
             });
