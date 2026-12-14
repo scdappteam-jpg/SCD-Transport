@@ -257,5 +257,28 @@ test('flight board: a waiting next trip says which truck it waits for; narrow la
     assert.equal(cols(/max-width:1200px\)\{\.fb-th,\.fb-row\{grid-template-columns:([^!]+)!important/), 9);
     assert.equal(cols(/max-width:900px\)\{\.fb-th,\.fb-row\{grid-template-columns:([^!]+)!important/), 7);
     assert.doesNotMatch(css, /\.fb-row \.fb-st\{display:none\}/);
-    assert.match(read('../public/legacy/index.html'), /styles\.css\?[^"]*fbwait=1"/);
+    assert.match(read('../public/legacy/index.html'), /styles\.css\?[^"]*fbwait=1[^"]*"/);
+});
+
+test('tracking page: round 1 jobs name the next trip after them; the next trip names its truck', async () => {
+    const planning = require('../src/server/dock-planning.cjs');
+    const d = db();
+    const round1 = firstRound(d);
+    issue.apply(d, { requestId: 'sit-trip-two-0030', pages: [page(d, A, ['SIT-T2'], { afterBatchId: round1 })] }, 'sit-cs');
+    const view = () => planning.markRoundNextTrips(d, d.jobs.map((j: any) => { const w = issue.nextTripWait(d, j); return w ? { ...j, nextTripWait: w } : { ...j }; }));
+    let rows = view();
+    const r1 = rows.find((j: any) => j.houseNumber === 'SIT-T1');
+    assert.deepEqual(r1.nextTrip.houses, ['SIT-T2']);
+    assert.equal(rows.find((j: any) => j.houseNumber === 'SIT-T2').nextTrip, undefined, 'the next trip itself is not marked as round 1');
+    assert.equal(rows.find((j: any) => j.houseNumber === 'SIT-T3').nextTrip, undefined, 'other rounds are not marked');
+    job(d, 'SIT-T1').wh3UnloadCompletedAt = '2026-12-14T06:00:00Z';
+    rows = view();
+    assert.equal(rows.find((j: any) => j.houseNumber === 'SIT-T1').nextTrip, undefined, 'unloaded: no longer marked');
+
+    const app = read('../public/legacy/app.js');
+    assert.match(app, /\$\{nextTripTagHtml\(job\)\}\$\{jobChangeBadge\(job\)\}/);
+    assert.match(app, /return "หลังขนลง ไปรับ " \+ \(t\.houses \|\| \[\]\)\.join\(", "\)/);
+    assert.equal((app.match(/renderNextTripBanner\((job|null)\);/g) || []).length, 4);
+    assert.match(read('../src/server/legacy-api.cjs'), /dockPlanning\.markRoundNextTrips\(db, jobs\);/);
+    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*tracknext=1"/);
 });

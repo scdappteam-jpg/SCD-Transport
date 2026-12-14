@@ -19,6 +19,21 @@ function nextTrip(db, truckJobs) {
     const due = dues.length ? Math.min(...dues) : Infinity;
     return { houses: jobs.map(job => job.houseNumber), flightNo: jobs.find(job => job.flightNo)?.flightNo || '', dueAt: Number.isFinite(due) ? new Date(due).toISOString() : '', unloadByAt: Number.isFinite(due) ? new Date(due - nextTripBufferMs(db)).toISOString() : '' };
 }
+// Marks round 1 jobs (in place) with the next trip their truck goes on to, while that trip waits.
+// Only the same driver's jobs in the round count; jobs must already carry nextTripWait.
+function markRoundNextTrips(db, jobs) {
+    const waitingAfter = new Map();
+    for (const job of jobs) if (job.nextTripWait && job.nextTripAfter) waitingAfter.set(job.nextTripAfter.batchId, job.driverId);
+    const trips = new Map();
+    for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i];
+        if (!job.batchId || !waitingAfter.has(job.batchId) || waitingAfter.get(job.batchId) !== job.driverId || job.status === 'Cancelled') continue;
+        if (!trips.has(job.batchId)) trips.set(job.batchId, nextTrip(db, [job]));
+        const trip = trips.get(job.batchId);
+        if (trip) jobs[i] = { ...job, nextTrip: { houses: trip.houses, flightNo: trip.flightNo, unloadByAt: trip.unloadByAt } };
+    }
+    return jobs;
+}
 const fail = message => {throw Object.assign(new Error(message),{statusCode:409});};
 function kind(job,entry={}) {return entry.queueType==='Outbound'?'Outbound':job?.shipmentSource==='CustomerDirect'?'External':'Inbound';}
 const bayKind = layout.bayKind;
@@ -63,4 +78,4 @@ function assignment(db,job,entry,bay) {
     const eligible=queue(db).filter(e=>e.queueType===type&&(type==='Outbound'||ready(db,e)));
     if (eligible.length && !groups.contains(eligible[0],job?.houseNumber)) fail('ต้องเรียกคิวที่มี Flight ด่วนที่สุดในประเภทนี้ก่อน');
 }
-module.exports={kind,bayKind,queue,suggest,assignment,isActive,nextTrip,NEXT_TRIP_BUFFER_HOURS};
+module.exports={kind,bayKind,queue,suggest,assignment,isActive,nextTrip,markRoundNextTrips,NEXT_TRIP_BUFFER_HOURS};

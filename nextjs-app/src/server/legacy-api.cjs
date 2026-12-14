@@ -2108,6 +2108,8 @@ function buildDashboard(db) {
         const wait = job.nextTripAfter ? cargoIssuePlan.nextTripWait(db, job) : null;
         return wait ? { ...normalized, nextTripWait: wait } : normalized;
     });
+    // Round 1 jobs say which next trip their truck goes on to, while that trip still waits.
+    dockPlanning.markRoundNextTrips(db, jobs);
     const byFlight = new Map;
     for (const job of jobs) {
         if (!byFlight.has(job.flightNo)) byFlight.set(job.flightNo, []);
