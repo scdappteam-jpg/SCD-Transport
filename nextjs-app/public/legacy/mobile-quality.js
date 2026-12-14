@@ -155,7 +155,7 @@
     // Say what this account can do, so an account that cannot QC (e.g. Admin) is not told "no QC work".
     function emptyWaitText(kinds, r) {
         if (kinds.includes("tag")) return "ไม่มี House รอติดแท็กหรือรอ QC ตอนนี้";
-        if (kinds.includes("qa")) return "ไม่มีงานรอ QC ตอนนี้";
+        if (kinds.includes("qa")) return "ไม่มีงานรอ QC ตอนนี้ · House จะขึ้นที่นี่เมื่อทีม WH ติดแท็กและเก็บเข้า Location แล้ว (House ที่คุณติดแท็กเองจะไม่ขึ้น ต้องให้คนอื่นตรวจ)";
         return `ไม่มี House รอสแกนคู่ House + Master ตอนนี้ · บัญชี ${r} ไม่ได้ติดแท็กหรือตรวจ QC ถ้าจะติดแท็กหรือ QC ให้เข้าระบบด้วยบัญชีตำแหน่ง QC หรือ WH`;
     }
     async function loadWaiting() {
@@ -183,7 +183,7 @@
                 for (const j of data.jobs || []) if (j.tagInspection?.taggedBy !== mine && !rows.some(x => x.j.houseNumber === j.houseNumber)) coming.push(j);
             }
             const comingHtml = coming.length
-                ? `<p class="mq-wait-h">ติดแท็กแล้ว รอเก็บเข้า Location (${coming.length}) · ยังตรวจไม่ได้ จะขึ้นด้านบนเมื่อเก็บเข้า Location แล้ว</p>` +
+                ? `<p class="mq-wait-h">ติดแท็กแล้ว รอทีม WH เก็บเข้า Location (${coming.length}) · QC ยังตรวจไม่ได้ เมื่อเก็บเข้า Location แล้ว งานจะย้ายขึ้นไปด้านบนให้กดตรวจ</p>` +
                   coming.map(j => `<div class="mq-wait-item mq-wait-soon" role="listitem" aria-disabled="true"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>รอเก็บเข้า Location</em></div>`).join("")
                 : "";
             waitLoadedAt = Date.now();

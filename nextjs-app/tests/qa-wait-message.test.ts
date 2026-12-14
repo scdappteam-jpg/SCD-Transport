@@ -12,7 +12,7 @@ test('empty QC list says what the account can do', () => {
     vm.runInContext(src.slice(start, end) + '\nthis.emptyWaitText = emptyWaitText;', ctx);
     const text = ctx.emptyWaitText as (kinds: string[], role: string) => string;
     assert.equal(text([ 'tag', 'qa', 'pair' ], 'WH_Staff'), 'ไม่มี House รอติดแท็กหรือรอ QC ตอนนี้');
-    assert.equal(text([ 'qa', 'pair' ], 'QA_Inspector'), 'ไม่มีงานรอ QC ตอนนี้');
+    assert.match(text([ 'qa', 'pair' ], 'QA_Inspector'), /^ไม่มีงานรอ QC ตอนนี้ · House จะขึ้นที่นี่เมื่อทีม WH ติดแท็กและเก็บเข้า Location แล้ว/);
     const admin = text([ 'pair' ], 'Admin');
     assert.match(admin, /บัญชี Admin ไม่ได้ติดแท็กหรือตรวจ QC/);
     assert.match(admin, /บัญชีตำแหน่ง QC หรือ WH/);
