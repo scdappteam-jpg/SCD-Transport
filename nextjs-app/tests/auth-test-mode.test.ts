@@ -24,3 +24,18 @@ test('Frontend sends the scoped grant only to the switching endpoint, expires it
  vm.runInContext(readFileSync(new URL('../public/legacy/test-user-mode.js',import.meta.url),'utf8'),c);const api=c.window.SCDTestUserMode;assert.equal(api.available(),false);await assert.rejects(api.switchUser('A'));await api.start('admin-token');assert.equal(api.available(),true);await api.switchUser('A');assert.equal(calls[1].headers.Authorization,'Bearer scoped-token');assert.equal(calls[1].url,'/api/auth/test-mode');assert.equal(JSON.parse(calls[1].body).userId,'A');await api.stop();assert.equal(api.available(),false);
 });
 
+test('Only a SIT account opened from Admin test mode skips the first-PIN step',()=>{
+ const db:any=fixture();
+ db.users.push({id:'sit',code:'SIT003',role:'CS',status:'Active',initialCredentialRequired:true},{id:'staff',code:'SCD101',role:'CS',status:'Active',initialCredentialRequired:true});
+ db.authSessions.push({id:'sit-own',userId:'sit',tokenHash:hash('sit-own-token'),expiresAt:new Date(now+3600e3).toISOString()});
+ const g=mode.handle(db,'admin-token',{action:'start'},now);
+ const sit=mode.handle(db,g.token,{action:'switch',userId:'sit'},now),staff=mode.handle(db,g.token,{action:'switch',userId:'staff'},now);
+ assert.equal(mode.skipsInitialPin(db,sit.token,now),true);
+ assert.equal(mode.skipsInitialPin(db,staff.token,now),false,'real staff from test mode still set a PIN');
+ assert.equal(mode.skipsInitialPin(db,'sit-own-token',now),false,'a normal SIT sign-in still sets a PIN');
+ assert.equal(mode.skipsInitialPin(db,g.token,now),false,'the picker grant itself is not a session');
+ assert.equal(mode.skipsInitialPin(db,'admin-token',now),false);
+ mode.handle(db,g.token,{action:'stop'},now);
+ assert.equal(mode.skipsInitialPin(db,sit.token,now),false,'ends with the grant');
+ assert.match(readFileSync(new URL('../src/server/legacy-api.cjs',import.meta.url),'utf8'),/initialCredentialRequired === true && pathname !== "\/api\/auth\/change-password"\n\s+&& !authTestMode\.skipsInitialPin\(db,/);
+});
