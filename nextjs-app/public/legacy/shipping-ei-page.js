@@ -1,7 +1,6 @@
 // Shipping · EI page: one work queue for the EI / Shipping team.
 // Tabs: documents to prepare, trucks at WH3 waiting to file the permit,
-// permits to check (after the fact, does not block the dock), and outbound
-// EI approval. Uses the legacy globals: api, safeHtml, toast, runAction,
+// and outbound EI approval. (EI no longer re-checks the driver's release document.) Uses the legacy globals: api, safeHtml, toast, runAction,
 // formatBangkok, filesToCompressedBase64, fileToCompressedBase64, currentWebUser, scdPrompt.
 (function () {
     "use strict";
@@ -9,7 +8,6 @@
     const TABS = [
         [ "prep", "เตรียมเอกสาร", "รถออกจากโรงงานแล้ว เอกสารยังไม่เสร็จ" ],
         [ "arrived", "รถถึงแล้ว รอยื่นตรวจปล่อย", "รถถึง WH3 แล้ว เรียงตามไฟล์ทด่วนก่อน" ],
-        [ "permit", "ตรวจใบตรวจปล่อย", "คนขับแนบแล้ว ตรวจย้อนหลังได้ ไม่ขวางคิว Dock" ],
         [ "outbound", "อนุมัติ EI ขาออก", "เบิกสินค้าแล้ว รออนุมัติ EI พร้อมรูปเอกสาร" ]
     ];
     const TAB_KEY = "scdShippingTab";
@@ -47,10 +45,6 @@
               <div class="ei-row-meta"><span>ถึง WH3 ${safeHtml(when(row.arrivedWh3At))}</span></div>
               ${reasonsText(row.shippingDocStatus) ? `<p class="ei-row-note">${safeHtml(reasonsText(row.shippingDocStatus))}</p>` : ""}</div>
               ${row.shippingDocStatus?.state === "Completed" ? "" : `<button type="button" class="ghost-button" data-ei-done="${safeHtml(row.houseNumber)}">เอกสารเสร็จแล้ว</button>`}</div>`).join("");
-        if (key === "permit") return rows.map(row => `<div class="ei-row"><div class="ei-row-body">${head(row)}
-              <div class="ei-row-meta"><span>คนขับแนบ ${safeHtml(when(row.releaseDocumentReceivedAt))}</span>${row.releaseDocumentNumber ? `<span>เลขที่ ${safeHtml(row.releaseDocumentNumber)}</span>` : ""}</div>
-              <div class="ei-permit-files">${row.permitFiles.length ? row.permitFiles.map((file, i) => /pdf/i.test(file.mimeType || file.url) ? `<a href="${safeHtml(file.url)}" target="_blank" rel="noopener">เปิดไฟล์ ${i + 1} (PDF)</a>` : `<a href="${safeHtml(file.url)}" target="_blank" rel="noopener"><img src="${safeHtml(file.url)}" alt="ใบตรวจปล่อย ${safeHtml(row.houseNumber)} ไฟล์ ${i + 1}" loading="lazy"></a>`).join("") : "<small>ไม่พบไฟล์แนบ</small>"}</div></div>
-              ${data.canReview ? `<div class="ei-row-actions"><button type="button" class="primary-button" data-permit="Approved" data-house="${safeHtml(row.houseNumber)}">อนุมัติ</button><button type="button" class="ghost-button danger" data-permit="Rejected" data-house="${safeHtml(row.houseNumber)}">ตีกลับ</button></div>` : ""}</div>`).join("");
         return rows.map(row => `<div class="ei-row"><div class="ei-row-body">${head(row)}
               <div class="ei-row-meta"><span>เบิกสินค้า ${safeHtml(when(row.outboundPickedAt))}</span></div></div>
               ${data.canReview ? `<form class="ei-outbound-form" data-house="${safeHtml(row.houseNumber)}"><label>รูปเอกสาร EI ที่เซ็นแล้ว<input type="file" accept="image/*" capture="environment" required></label><button type="submit" class="primary-button">อนุมัติ EI</button></form>` : ""}</div>`).join("");
@@ -105,19 +99,6 @@
         if (event.target.closest("[data-ei-all]")) { (data[tab] || []).filter(matches).forEach(row => selected.add(row.houseNumber)); draw(); return; }
         const done = event.target.closest("[data-ei-done]");
         if (done) { runAction(done, () => saveDocs([ done.dataset.eiDone ], "Completed", [], "")); return; }
-        const permit = event.target.closest("[data-permit]");
-        if (permit) {
-            runAction(permit, async () => {
-                let reason = "";
-                if (permit.dataset.permit === "Rejected") {
-                    reason = (await scdPrompt({ required: true, title: "ตีกลับใบตรวจปล่อย " + permit.dataset.house, note: "ระบบจะแจ้งหัวหน้าคลังให้พิจารณาพักสินค้า", label: "เหตุผล", okText: "ตีกลับ" }) || "").trim();
-                    if (!reason) return;
-                }
-                await api("/api/shipping/permit-review", { houseNumber: permit.dataset.house, decision: permit.dataset.permit, reason });
-                toast(permit.dataset.permit === "Approved" ? "อนุมัติใบตรวจปล่อยแล้ว" : "ตีกลับแล้ว แจ้งหัวหน้าคลังแล้ว");
-                await load();
-            });
-        }
     });
     document.addEventListener("change", event => {
         const pick = event.target.closest?.(".ei-pick");

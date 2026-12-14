@@ -48,7 +48,6 @@ test('Shipping · EI page lists only linked customers; actions on other customer
     assert.throws(()=>docs.update(d,eiA,{houseNumbers:['B1'],state:'Completed'},'t'),/ไม่ได้ดูแลลูกค้า/);
     assert.equal(docs.update(d,eiA,{houseNumbers:['A1'],state:'Completed'},'t').length,1);
     (d.jobs[1] as Record<string,unknown>).releaseDocumentReceivedAt='t';
-    assert.throws(()=>ei.reviewPermit(d,eiA,{houseNumbers:['B1'],decision:'Approved'},'t'),/ไม่ได้ดูแลลูกค้า/);
 });
 
 test('Admin input: only existing customers can be linked',()=>{
