@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // Look up one employee by name or code and read their history: check-in /
 // check-out, logged work steps, leave and OT.  Only people the viewer may see
-// (hr-security canView: Admin/Executive, themselves, their supervisor).
+// (hr-security canView: Admin/Executive/HR_Manager, themselves, their supervisor).
 const hrSecurity = require('./hr-security.cjs');
 
 const TZ = 'Asia/Bangkok';

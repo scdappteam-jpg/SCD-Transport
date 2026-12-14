@@ -6,8 +6,14 @@ function manages(actor) {
     return !!actor && ['Admin', 'Executive'].includes(actor.role);
 }
 
+// HR managers read every employee's records (attendance, leave, profiles, history).
+// Seeing is not approving: step-1 approval still follows canLead.
+function viewsEveryone(actor) {
+    return manages(actor) || actor?.role === 'HR_Manager';
+}
+
 function canView(db, actor, employeeId) {
-    return !!actor && (manages(actor) || actor.id === employeeId ||
+    return !!actor && (viewsEveryone(actor) || actor.id === employeeId ||
         db.hr?.employeeProfiles?.[employeeId]?.supervisorId === actor.id);
 }
 
@@ -168,4 +174,4 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
 }
 
-module.exports = { manages, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, realSite, personalSite, siteUsableBy, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };
+module.exports = { manages, viewsEveryone, canView, canLead, scoped, profiles, notificationVisible, approvalRecipients, preflight, attendanceLocation, realSite, personalSite, siteUsableBy, activeUser, firstApproverId, firstApproverIds, stepOneLead, stepOneLeads, isApprover };
