@@ -6196,6 +6196,12 @@ async function handleApi(req, res, pathname) {
             ...mutationDashboard(req, db)
         });
     }
+    if (req.method === "GET" && pathname === "/api/admin/open-rounds") {
+        const actor = requireSessionRole(db, req, ["Admin", "Executive", "Team_Transport"]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรอบรถ" });
+        const driverId = String(new URL(req.url, "http://localhost").searchParams.get("driverId") || "");
+        return sendJson(res, 200, { ok: true, rounds: driverId ? cargoIssuePlan.openRoundsFor(db, driverId) : [] });
+    }
     if (req.method === "POST" && ["/api/admin/cargo-issue-plan", "/api/admin/cargo-issue-plan/preview"].includes(pathname)) {
         const actor = requireSessionRole(db, req, ["Admin", "Executive", "Team_Transport"]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์เปิดใบงานแบบกลุ่ม" });

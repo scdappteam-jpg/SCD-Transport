@@ -1025,3 +1025,10 @@ tr.spoof-high .spoof-flag { background: #fee2e2; color: #991b1b; }
 @media (min-width:1101px){.metric-grid.staff-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (min-width:481px) and (max-width:1100px){.metric-grid.staff-metrics>.metric-card:last-child:nth-child(odd){grid-column:1/-1}}
 .metric-card .metric-note{display:block;margin-top:4px;line-height:1.5}
+/* Cargo preview: add the Houses to a truck round that is still on the road */
+.wizard-join-round{display:grid;gap:6px;margin-top:10px;padding:10px 12px;border:1px solid var(--line,#d8e0ea);border-radius:8px;background:#f7f9fc}
+.wizard-join-round label{font-size:13px;font-weight:500;color:var(--muted)}
+.wizard-join-round select{font-size:14px;min-height:38px}
+.wizard-join-round small{font-size:13px;line-height:1.55;color:#4a5568}
+.wizard-join-round.on{border-color:#2f6fd6;background:#eef4ff}
+.wizard-join-round.on small{color:#1d4f9e;font-weight:500}

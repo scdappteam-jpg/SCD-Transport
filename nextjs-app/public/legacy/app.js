@@ -4791,7 +4791,7 @@ function renderGroupWizard() {
         };
         const missingContact = !mergedContact;
         const missingTel = !mergedTel;
-        $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-preview-layout">\n        <div class="wizard-left-panel">\n          <h3>3. ยอดรวมและ Preview</h3>\n          <div class="wizard-summary-grid wizard-summary-grid--3">\n            <article><span>จำนวนใบ Cargo</span><strong>${pageCount} ใบ</strong></article>\n            <article><span>รวม House</span><strong>${selectedJobs.length}</strong></article>\n            <article><span>รวมชิ้น</span><strong>${totalPieces || "-"}</strong></article>\n          </div>\n          <div class="wizard-cargo-meta">\n            <h4>ข้อมูลในใบ Cargo</h4>\n            <div class="wizard-meta-grid">\n              <label class="${missingContact ? "meta-missing" : ""}">\n                ผู้ติดต่อ${missingContact ? " ⚠" : ""}\n                <input id="wizardMetaContact" type="text" value="${safeHtml(mergedContact)}" placeholder="ชื่อผู้ติดต่อ" data-wizard-meta="contact">\n              </label>\n              <label class="${missingTel ? "meta-missing" : ""}">\n                เบอร์โทร${missingTel ? " ⚠" : ""}\n                <input id="wizardMetaTel" type="tel" value="${safeHtml(mergedTel)}" placeholder="เบอร์โทรศัพท์" data-wizard-meta="tel">\n              </label>\n              <label>\n                วันที่รับ\n                <input id="wizardMetaPickupDate" type="date" value="${safeHtml(mergedPickupDate)}" data-wizard-meta="pickupDate">\n              </label>\n              <label>\n                เวลารับ\n                <input id="wizardMetaPickupTime" type="time" value="${safeHtml(mergedPickupTime)}" data-wizard-meta="pickupTime">\n              </label>\n            </div>\n          </div>\n          ${pageCount > 1 ? `\n          <div class="wizard-page-nav">\n            <button type="button" class="wizard-page-btn" data-wizard-page="prev" ${currentPage === 0 ? "disabled" : ""}>‹ ก่อนหน้า</button>\n            <span class="wizard-page-label">ใบที่ <strong>${currentPage + 1}</strong> / ${pageCount}</span>\n            <button type="button" class="wizard-page-btn" data-wizard-page="next" ${currentPage >= pageCount - 1 ? "disabled" : ""}>ถัดไป ›</button>\n          </div>` : ""}\n          <div class="wizard-page-driver-row">\n            <label>คนขับ${pageCount > 1 ? ` — ใบที่ ${currentPage + 1}` : ""}</label>\n            <select id="wizardPageDriverSelect">\n              ${users.map(u => `<option value="${u.id}" ${u.id === pageDriverId ? "selected" : ""}>${safeHtml(u.name)}${u.vehiclePlate ? ` / ${safeHtml(u.vehiclePlate)}` : ""} - ${safeHtml(staffRoleLabel(u.role))}</option>`).join("")}\n            </select>\n          </div>\n          <div class="wizard-house-review">\n            <div class="wizard-review-head">\n              <span>House</span>\n              <span>ลูกค้า / Flight</span>\n              <span>ปลายทาง</span>\n              <span>ชิ้น</span>\n            </div>\n            ${pageJobs.length ? pageJobs.map(job => `\n              <div class="wizard-review-row">\n                <span><strong>${safeHtml(job.houseNumber || "-")}</strong></span>\n                <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.flightNo || "-")} · ${safeHtml(job.pickupDate || toDateInput(job.flightTime) || "-")}</small></span>\n                <span>${safeHtml(job.destination || job.routeType || "WH3")}</span>\n                <span>${safeHtml(job.pieceCount || "-")}</span>\n              </div>`).join("") : `<div class="empty-state compact">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n          ${pageCount > 1 ? `<p class="wizard-page-hint">ใบ Cargo จะถูกพิมพ์ทั้ง ${pageCount} ใบในคราวเดียว</p>` : ""}\n        </div>\n        <aside class="wizard-preview-side">\n          <div class="wizard-preview-toolbar">\n            <strong>Preview ใบ Cargo${pageCount > 1 ? ` (ใบ ${currentPage + 1}/${pageCount})` : ""}</strong>\n            <div class="wizard-zoom-controls">\n              <button type="button" data-wizard-zoom="out">-</button>\n              <span>${previewPercent}%</span>\n              <button type="button" data-wizard-zoom="in">+</button>\n              <button type="button" data-wizard-zoom="reset">พอดี</button>\n            </div>\n          </div>\n          <div class="wizard-paper-preview wizard-paper-preview-side" style="--wizard-preview-zoom:${previewZoom}">\n            ${pageJobs.length ? `<div class="wizard-paper-canvas">${cargoSheetHtml(previewData)}</div>` : `<div class="empty-state">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n        </aside>\n      </section>`;
+        $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-preview-layout">\n        <div class="wizard-left-panel">\n          <h3>3. ยอดรวมและ Preview</h3>\n          <div class="wizard-summary-grid wizard-summary-grid--3">\n            <article><span>จำนวนใบ Cargo</span><strong>${pageCount} ใบ</strong></article>\n            <article><span>รวม House</span><strong>${selectedJobs.length}</strong></article>\n            <article><span>รวมชิ้น</span><strong>${totalPieces || "-"}</strong></article>\n          </div>\n          <div class="wizard-cargo-meta">\n            <h4>ข้อมูลในใบ Cargo</h4>\n            <div class="wizard-meta-grid">\n              <label class="${missingContact ? "meta-missing" : ""}">\n                ผู้ติดต่อ${missingContact ? " ⚠" : ""}\n                <input id="wizardMetaContact" type="text" value="${safeHtml(mergedContact)}" placeholder="ชื่อผู้ติดต่อ" data-wizard-meta="contact">\n              </label>\n              <label class="${missingTel ? "meta-missing" : ""}">\n                เบอร์โทร${missingTel ? " ⚠" : ""}\n                <input id="wizardMetaTel" type="tel" value="${safeHtml(mergedTel)}" placeholder="เบอร์โทรศัพท์" data-wizard-meta="tel">\n              </label>\n              <label>\n                วันที่รับ\n                <input id="wizardMetaPickupDate" type="date" value="${safeHtml(mergedPickupDate)}" data-wizard-meta="pickupDate">\n              </label>\n              <label>\n                เวลารับ\n                <input id="wizardMetaPickupTime" type="time" value="${safeHtml(mergedPickupTime)}" data-wizard-meta="pickupTime">\n              </label>\n            </div>\n          </div>\n          ${pageCount > 1 ? `\n          <div class="wizard-page-nav">\n            <button type="button" class="wizard-page-btn" data-wizard-page="prev" ${currentPage === 0 ? "disabled" : ""}>‹ ก่อนหน้า</button>\n            <span class="wizard-page-label">ใบที่ <strong>${currentPage + 1}</strong> / ${pageCount}</span>\n            <button type="button" class="wizard-page-btn" data-wizard-page="next" ${currentPage >= pageCount - 1 ? "disabled" : ""}>ถัดไป ›</button>\n          </div>` : ""}\n          <div class="wizard-page-driver-row">\n            <label>คนขับ${pageCount > 1 ? ` — ใบที่ ${currentPage + 1}` : ""}</label>\n            <select id="wizardPageDriverSelect">\n              ${users.map(u => `<option value="${u.id}" ${u.id === pageDriverId ? "selected" : ""}>${safeHtml(u.name)}${u.vehiclePlate ? ` / ${safeHtml(u.vehiclePlate)}` : ""} - ${safeHtml(staffRoleLabel(u.role))}</option>`).join("")}\n            </select>\n          </div>\n          ${wizardJoinRoundHtml(pageDriver, pageJobs)}\n          <div class="wizard-house-review">\n            <div class="wizard-review-head">\n              <span>House</span>\n              <span>ลูกค้า / Flight</span>\n              <span>ปลายทาง</span>\n              <span>ชิ้น</span>\n            </div>\n            ${pageJobs.length ? pageJobs.map(job => `\n              <div class="wizard-review-row">\n                <span><strong>${safeHtml(job.houseNumber || "-")}</strong></span>\n                <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.flightNo || "-")} · ${safeHtml(job.pickupDate || toDateInput(job.flightTime) || "-")}</small></span>\n                <span>${safeHtml(job.destination || job.routeType || "WH3")}</span>\n                <span>${safeHtml(job.pieceCount || "-")}</span>\n              </div>`).join("") : `<div class="empty-state compact">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n          ${pageCount > 1 ? `<p class="wizard-page-hint">ใบ Cargo จะถูกพิมพ์ทั้ง ${pageCount} ใบในคราวเดียว</p>` : ""}\n        </div>\n        <aside class="wizard-preview-side">\n          <div class="wizard-preview-toolbar">\n            <strong>Preview ใบ Cargo${pageCount > 1 ? ` (ใบ ${currentPage + 1}/${pageCount})` : ""}</strong>\n            <div class="wizard-zoom-controls">\n              <button type="button" data-wizard-zoom="out">-</button>\n              <span>${previewPercent}%</span>\n              <button type="button" data-wizard-zoom="in">+</button>\n              <button type="button" data-wizard-zoom="reset">พอดี</button>\n            </div>\n          </div>\n          <div class="wizard-paper-preview wizard-paper-preview-side" style="--wizard-preview-zoom:${previewZoom}">\n            ${pageJobs.length ? `<div class="wizard-paper-canvas">${cargoSheetHtml(previewData)}</div>` : `<div class="empty-state">เลือก House ก่อนออกใบ Cargo</div>`}\n          </div>\n        </aside>\n      </section>`;
     }
     $("#editAutoGroupBtn").textContent = "ย้อนกลับ";
     // Step 1 has nothing to go back to; the Cancel button is already there.
@@ -4873,7 +4873,8 @@ async function groupWizardNextOrIssue() {
     const planPages = pages.map(page => ({
         driverId: page.driver.id,
         driverName: page.driver.name || "", vehiclePlate: page.driver.vehiclePlate || "",
-        jobs: page.jobs.map(job => ({ houseNumber: job.houseNumber, updatedAt: job.updatedAt || "", ...(job.splitPieces ? { splitPieces: job.splitPieces } : {}) }))
+        jobs: page.jobs.map(job => ({ houseNumber: job.houseNumber, updatedAt: job.updatedAt || "", ...(job.splitPieces ? { splitPieces: job.splitPieces } : {}) })),
+        ...(state.groupWizard.joinRounds?.[page.driver.id] && !page.jobs.some(job => job.splitPieces) ? { joinBatchId: state.groupWizard.joinRounds[page.driver.id] } : {})
     }));
     const cargoHeader = { ...meta };
     if (JSON.stringify(state.groupWizard.issuePlan?.pages) !== JSON.stringify(planPages) || JSON.stringify(state.groupWizard.issuePlan?.cargoHeader) !== JSON.stringify(cargoHeader)) {
@@ -4893,7 +4894,8 @@ async function groupWizardNextOrIssue() {
     state.selectedHistoryHouse = createdJobs[0]?.houseNumber || jobs[0]?.houseNumber || "";
     setView("cargo-history");
     renderCargoHistory();
-    toast(`ออกใบ Cargo แล้ว ${createdJobs.length || jobs.length} งาน (${pages.length} ใบ) และย้ายไปประวัติใบ Cargo`);
+    const joinedCount = planPages.filter(page => page.joinBatchId).length;
+    toast(`ออกใบ Cargo แล้ว ${createdJobs.length || jobs.length} งาน (${pages.length} ใบ)${joinedCount ? ` · เพิ่มเข้ารอบรถเดิม ${joinedCount} ใบ` : ""} และย้ายไปประวัติใบ Cargo`);
 }
 
 function outboundPreparationJobs() {
@@ -7364,6 +7366,43 @@ function chunkArray(arr, n) {
     const chunks = [];
     for (let i = 0; i < arr.length; i += n) chunks.push(arr.slice(i, i + n));
     return chunks;
+}
+
+// Houses can join a truck round that is still on the road (nothing at WH3 yet) instead of opening a new round.
+function loadWizardOpenRounds(driverId) {
+    const cache = state.groupWizard.openRounds ||= {};
+    if (!driverId || cache[driverId]) return;
+    cache[driverId] = "loading";
+    api(`/api/admin/open-rounds?driverId=${encodeURIComponent(driverId)}`, null, "GET")
+        .then(data => { cache[driverId] = Array.isArray(data.rounds) ? data.rounds : []; })
+        .catch(() => { cache[driverId] = []; })
+        .finally(() => { if (state.groupWizard.open && state.groupWizard.step === 3) renderGroupWizard(); });
+}
+
+function wizardJoinRoundHtml(driver, pageJobs) {
+    if (!driver?.id || state.groupWizard.mode === "outbound") return "";
+    loadWizardOpenRounds(driver.id);
+    const rounds = state.groupWizard.openRounds?.[driver.id];
+    if (!Array.isArray(rounds) || !rounds.length) return "";
+    const plate = driver.vehiclePlate || "";
+    const usable = rounds.filter(round => round.vehiclePlate === plate);
+    const joins = state.groupWizard.joinRounds ||= {};
+    if (joins[driver.id] && !usable.some(round => round.batchId === joins[driver.id])) delete joins[driver.id];
+    const split = pageJobs.some(job => job.splitPieces);
+    const chosen = split ? "" : joins[driver.id] || "";
+    const roundText = round => `${round.houses.length} House: ${round.houses.slice(0, 4).join(", ")}${round.houses.length > 4 ? " …" : ""}${round.vehiclePlate ? ` · ${round.vehiclePlate}` : ""}`;
+    const note = split ? "ใบนี้มี House ที่แบ่งหลายคัน จึงเพิ่มเข้ารอบเดิมไม่ได้"
+        : !usable.length ? `คนขับคนนี้มีรอบรถที่ยังวิ่งอยู่ แต่ใช้ทะเบียน ${safeHtml(rounds[0].vehiclePlate || "-")} ถ้าจะเพิ่มเข้ารอบเดิม ให้เลือกรถคันเดิม`
+        : chosen ? "House ในใบนี้จะขึ้นในรอบรถเดิมของคนขับ คนขับไปรับต่อได้เลย ไม่ต้องจบรอบก่อน"
+        : "ถ้าเปิดรอบใหม่ คนขับต้องจบรอบเดิมที่ WH3 ก่อน จึงจะเริ่มงานนี้ได้";
+    return `<div class="wizard-join-round${chosen ? " on" : ""}">
+        <label for="wizardJoinRound">รอบรถ</label>
+        <select id="wizardJoinRound" class="wizard-join-round-select" data-driver-id="${safeHtml(driver.id)}" ${split || !usable.length ? "disabled" : ""}>
+          <option value="">เปิดรอบใหม่</option>
+          ${usable.map(round => `<option value="${safeHtml(round.batchId)}" ${round.batchId === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>`).join("")}
+        </select>
+        <small>${note}</small>
+      </div>`;
 }
 
 function getPageDriver(pageIndex) {
@@ -12240,6 +12279,13 @@ function bindEvents() {
             state.groupWizard.driverId = driverSelect.value;
             state.groupWizard.pageDrivers = {};
             updateGroupWizardPreview();
+            renderGroupWizard();
+            return;
+        }
+        const joinRoundSelect = event.target.closest(".wizard-join-round-select");
+        if (joinRoundSelect) {
+            const joins = state.groupWizard.joinRounds ||= {};
+            if (joinRoundSelect.value) joins[joinRoundSelect.dataset.driverId] = joinRoundSelect.value; else delete joins[joinRoundSelect.dataset.driverId];
             renderGroupWizard();
             return;
         }
