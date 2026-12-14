@@ -47,5 +47,21 @@ test('every live-evidence gate uses the shared rule, and drivers see the flag', 
     const mobile = read('../public/legacy/mobile.js');
     assert.match(mobile, /job\?\.testEvidence === true/);
     assert.equal((mobile.match(/sit=isTestEvidenceHouse\(/g) || []).length, 2);
-    assert.match(read('../public/legacy/mobile.html'), /mobile\.js\?[^"]*testmaster=1"/);
+    assert.match(read('../public/legacy/mobile.html'), /mobile\.js\?[^"]*testmaster=2"/);
+});
+
+test('driver screen: test-evidence rounds use a test location and stamped test images, flagged simulation', () => {
+    const mobile = read('../public/legacy/mobile.js');
+    const fn = (name: string) => mobile.slice(mobile.indexOf(name), mobile.indexOf('\n}\n', mobile.indexOf(name)));
+    assert.match(fn('function pickupUsesTestEvidence'), /houses\.length > 0 && houses\.every\(isTestEvidenceHouse\)/);
+    assert.match(fn('async function requirePickupGps'), /if \(pickupUsesTestEvidence\(\)\) return \{ \.\.\.TEST_EVIDENCE_GPS, simulation: true \};/);
+    assert.match(fn('async function livePhotoUpload'), /if \(pickupUsesTestEvidence\(\)\) return fileToCompressedBase64\(\{ files: \[ await testEvidenceFile\(/);
+    assert.match(fn('async function testEvidenceFile'), /ภาพทดสอบ/);
+    assert.match(fn('async function testEvidenceFile'), /ไม่ใช่ภาพจริง · TEST EVIDENCE/);
+    assert.match(mobile, /simulation: simulation \|\| pickupUsesTestEvidence\(\)/);
+    assert.match(mobile, /isTestEvidenceJob\(job\) \? '<button type="button" class="fo-primary-btn outline release-document-test">/);
+    assert.match(mobile, /isTestEvidenceHouse\(house\)\?await testEvidenceFile\('รูปยืนยันลงสินค้าเสร็จ',house\):await window\.LivePhoto\.capture/);
+    // Real jobs: GPS and camera paths stay in place after the test branch.
+    assert.match(fn('async function requirePickupGps'), /const p = await getGps\(\);/);
+    assert.match(fn('async function livePhotoUpload'), /window\.LivePhoto\.capture\(\{ title \}\)/);
 });
