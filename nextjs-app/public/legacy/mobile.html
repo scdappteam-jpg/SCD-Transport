@@ -76,9 +76,9 @@
             <p>เข้าสู่ระบบ / Sign In</p>
             <h1>ระบบติดตามงานขนส่ง / Logistics System</h1>
             <label for="mobileUserSelect">รหัสพนักงาน / Employee ID</label>
-            <input id="mobileUserSelect" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="กรอกรหัสพนักงาน เช่น SCD001">
+            <input id="mobileUserSelect" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="กรอกรหัสพนักงาน เช่น SCD001" data-required>
             <label>รหัสผ่าน / Password</label>
-            <input id="mobileLoginPassword" type="password" inputmode="numeric" autocomplete="current-password" placeholder="กรอกรหัสผ่าน / Enter password">
+            <input id="mobileLoginPassword" type="password" inputmode="numeric" autocomplete="current-password" placeholder="กรอกรหัสผ่าน / Enter password" data-required>
             <button id="mobileLoginBtn" type="button">เข้าสู่ระบบ / Sign In</button>
             <button id="mobileLogoutBtn" type="button" class="logout-inline" hidden>ออกจากระบบ / Logout</button>
             <div id="mobileLoginStatus" class="login-status" role="status"></div>
@@ -187,7 +187,7 @@
         <input id="driverPickupDate" type="date">
         <label>ใบงาน / Assigned Job</label>
         <input id="driverJobSearch" type="search" placeholder="ค้นหารหัสงาน / House / ลูกค้า เช่น ABC" aria-label="ค้นหาใบงานคนขับ">
-        <select id="driverJobSelect"></select>
+        <select id="driverJobSelect" data-required></select>
         <a class="inline-link-button" href="index.html?view=driver-time-log"><i data-lucide="clock" aria-hidden="true"></i><span>Driver Time Log / รายงานเวลาคนขับ</span></a>
         <div id="driverCsHandoff" class="flow-notice" hidden></div>
         <div id="driverGroupSummary" class="group-summary" hidden></div>
@@ -243,7 +243,7 @@
           <strong>จำนวนรับไม่ตรงกับแผน</strong>
           <ul id="pickupCountMismatchList"></ul>
           <label for="pickupCountMismatchReason">เหตุผลที่จำนวนไม่ตรง (ต้องกรอก)</label>
-          <textarea id="pickupCountMismatchReason" rows="2" placeholder="เช่น ลูกค้าส่งไม่ครบ ขาด 2 กล่อง ส่งรอบหน้า หรือรวมกล่องขึ้นพาเลท"></textarea>
+          <textarea id="pickupCountMismatchReason" data-required minlength="3" rows="2" placeholder="เช่น ลูกค้าส่งไม่ครบ ขาด 2 กล่อง ส่งรอบหน้า หรือรวมกล่องขึ้นพาเลท"></textarea>
         </div>
         </div>
         <div class="mwf-step" data-mstep="3" hidden>
@@ -383,14 +383,14 @@
                   <div id="flightChangeFields" hidden>
                     <p>เปลี่ยนเฉพาะ House ที่เลือก ไม่เปลี่ยน House อื่นใน Master</p>
                     <label for="updatedFlightNo">เลข Flight ใหม่</label>
-                    <input id="updatedFlightNo" autocomplete="off" maxlength="40" placeholder="เลข Flight ใหม่">
+                    <input id="updatedFlightNo" data-required autocomplete="off" maxlength="40" placeholder="เลข Flight ใหม่">
                     <label for="updatedFlightTime">วันเวลาออกบินใหม่ เวลาไทย</label>
-                    <input id="updatedFlightTime" type="datetime-local" step="60">
+                    <input id="updatedFlightTime" data-required type="datetime-local" step="60">
                     <label for="updatedCargoCutoffAt">เวลาปิดรับสินค้าแผนใหม่ เวลาไทย ถ้ามี</label>
                     <input id="updatedCargoCutoffAt" type="datetime-local" step="60">
                     <small>ตรวจ Cutoff ตามแผนใหม่ ช่องว่างหมายถึงไม่มี Cutoff ใช้เกณฑ์จากเวลาออกบิน</small>
                     <label for="flightChangeReason">เหตุผลเปลี่ยน Flight</label>
-                    <textarea id="flightChangeReason" maxlength="1000" rows="2" placeholder="ระบุเหตุผลและเอกสารอ้างอิง"></textarea>
+                    <textarea id="flightChangeReason" data-required maxlength="1000" rows="2" placeholder="ระบุเหตุผลและเอกสารอ้างอิง"></textarea>
                     <button id="previewFlightBtn" type="button">ดูผลจำลอง Flight ไม่บันทึก</button>
                     <div id="flightPreviewResult" role="status"></div>
                   </div>
@@ -432,7 +432,7 @@
           <h3>ย้าย Location / Move Location</h3>
           <p class="step-note">สแกน House ด้านบนก่อน ถ้าระบบพบข้อมูลแล้ว กรอกหรือยิง Location ใหม่แล้วกดย้ายได้เลย</p>
           <label>Location ใหม่ / New Location</label>
-          <input id="moveLocationId" inputmode="text" autocomplete="off" placeholder="เช่น B-02">
+          <input id="moveLocationId" data-required data-required-alt="scanLocation" inputmode="text" autocomplete="off" placeholder="เช่น B-02">
           <button data-no-i18n id="moveFreeBtn" class="fsp-open" type="button">เลือกโซน / ดูความจุ</button>
           <label for="moveCartonCode">ยิงบาร์โค้ดกล่องที่ย้าย (อย่างน้อย 1 กล่อง)</label>
           <input id="moveCartonCode" autocomplete="off" inputmode="text" placeholder="ยิงบาร์โค้ดกล่องแล้วกด Enter">
@@ -1032,7 +1032,7 @@
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
     <script src="lucide.min.js"></script>
-    <script src="busy-indicator.js?v=20261204&amp;popup=3"></script>
+    <script src="busy-indicator.js?v=20261204&amp;popup=3"></script><script src="required-fields.js?v=20261214"></script>
     <script src="browser-guide.js?v=20261210"></script>
     <script src="config.js"></script>
     <script src="live-scan.js?v=20261029-close-camera&amp;walk=1"></script>
