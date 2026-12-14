@@ -7416,9 +7416,12 @@ function wizardJoinRoundHtml(driver, pageJobs) {
     const choice = split ? null : wizardRoundChoice(driver.id);
     const chosen = choice ? `${choice.kind}:${choice.batchId}` : "";
     const roundText = round => `${round.houses.length} House: ${round.houses.slice(0, 4).join(", ")}${round.houses.length > 4 ? " …" : ""}${round.vehiclePlate ? ` · ${round.vehiclePlate}` : ""}`;
-    const late = choice?.kind === "after" ? wizardNextTripRisk(pageJobs) : [];
+    // Joining a next trip that has not started yet delays these Houses just like a next trip.
+    const joinWaiting = choice?.kind === "join" && usable.some(round => round.batchId === choice.batchId && round.waitingAfter);
+    const late = choice?.kind === "after" || joinWaiting ? wizardNextTripRisk(pageJobs) : [];
     const note = split ? "ใบนี้มี House ที่แบ่งหลายคัน จึงเพิ่มเข้ารอบเดิมหรือตั้งเป็นเที่ยวถัดไปไม่ได้"
         : !usable.length ? `คนขับคนนี้มีรอบรถที่ยังวิ่งอยู่ แต่ใช้ทะเบียน ${safeHtml(rounds[0].vehiclePlate || "-")} ถ้าจะเพิ่มเข้ารอบเดิมหรือต่อเที่ยว ให้เลือกทะเบียนเดียวกัน`
+        : joinWaiting ? "House ในใบนี้จะรวมกับเที่ยวถัดไปที่รออยู่ คนขับเริ่มได้หลังรอบก่อนหน้าขนลงที่ WH3 เสร็จ"
         : choice?.kind === "join" ? "House ในใบนี้จะขึ้นในรอบรถเดิมของคนขับ คนขับไปรับต่อได้เลย ไม่ต้องจบรอบก่อน"
         : choice?.kind === "after" ? "เที่ยวถัดไป: คนขับเห็นงานนี้แต่ยังเริ่มไม่ได้ จนกว่ารอบแรกขนลงที่ WH3 เสร็จ คิวเข้าท่าจะดันรถคันนี้ขึ้นให้ทันเที่ยวต่อ"
         : "รอบใหม่: คนขับเริ่มงานนี้ได้ทันที แยกจากรอบที่วิ่งอยู่";
@@ -7427,7 +7430,7 @@ function wizardJoinRoundHtml(driver, pageJobs) {
         <label for="wizardJoinRound">รอบรถ</label>
         <select id="wizardJoinRound" class="wizard-join-round-select" data-driver-id="${safeHtml(driver.id)}" ${split || !usable.length ? "disabled" : ""}>
           <option value="">รอบใหม่ เริ่มได้ทันที</option>
-          ${usable.map(round => `${round.onRoad === false ? "" : `<option value="join:${safeHtml(round.batchId)}" ${`join:${round.batchId}` === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>`}
+          ${usable.map(round => `${round.onRoad === false ? "" : `<option value="join:${safeHtml(round.batchId)}" ${`join:${round.batchId}` === chosen ? "selected" : ""}>${round.waitingAfter ? "เพิ่มเข้าเที่ยวถัดไปที่รออยู่ ยังไม่เริ่ม" : "เพิ่มเข้ารอบที่กำลังวิ่ง"} (${safeHtml(roundText(round))})</option>`}
           <option value="after:${safeHtml(round.batchId)}" ${`after:${round.batchId}` === chosen ? "selected" : ""}>เที่ยวถัดไป หลังรอบนี้ขนลง WH3 เสร็จ (${safeHtml(roundText(round))})</option>`).join("")}
         </select>
         <small>${note}</small>${warn}
