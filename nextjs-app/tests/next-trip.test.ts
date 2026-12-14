@@ -182,3 +182,30 @@ test('driver phone: dock and finish steps point to the next trip', () => {
     assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexthint=1"/);
 });
 
+
+test('joining a next trip that has not started: the new House waits for the same round, and starts with it', async () => {
+    const d = db();
+    const round1 = firstRound(d);
+    issue.apply(d, { requestId: 'sit-trip-two-0010', pages: [page(d, A, ['SIT-T2'], { afterBatchId: round1 })] }, 'sit-cs');
+    const trip2 = String(job(d, 'SIT-T2').batchId);
+    const rows = issue.unfinishedRoundsFor(d, A.id);
+    assert.equal(rows.find((r: { batchId: string }) => r.batchId === round1).waitingAfter, undefined, 'round 1 is not a next trip');
+    assert.equal(rows.find((r: { batchId: string }) => r.batchId === trip2).waitingAfter, round1, 'trip 2 is marked as waiting for round 1');
+
+    issue.apply(d, { requestId: 'sit-trip-two-0011', pages: [page(d, A, ['SIT-T3'], { joinBatchId: trip2 })] }, 'sit-cs');
+    const t3 = job(d, 'SIT-T3');
+    assert.equal(t3.batchId, trip2, 'joined the next trip');
+    assert.equal((t3.nextTripAfter as { batchId: string }).batchId, round1, 'and waits for the same round');
+    assert.equal(issue.nextTripWaiting(d, t3), true);
+    assert.equal((await route(d, 'route-start', at('SIT-T3'), A)).status, 409, 'cannot start before round 1 is unloaded');
+
+    job(d, 'SIT-T1').wh3UnloadCompletedAt = '2026-12-14T06:00:00Z';
+    assert.equal((await route(d, 'route-start', at('SIT-T2'), A)).status, 200);
+    assert.ok(job(d, 'SIT-T3').routeStartedAt, 'the joined House starts with trip 2');
+    assert.equal(issue.waitingAfterOf([job(d, 'SIT-T2'), job(d, 'SIT-T3')]), '', 'a started trip is no longer waiting');
+
+    const app = read('../public/legacy/app.js');
+    assert.match(app, /round\.waitingAfter \? "เพิ่มเข้าเที่ยวถัดไปที่รออยู่ ยังไม่เริ่ม" : "เพิ่มเข้ารอบที่กำลังวิ่ง"/);
+    assert.match(app, /const late = choice\?\.kind === "after" \|\| joinWaiting \?/);
+    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*joinwait=1"/);
+});

@@ -28,7 +28,18 @@ function roundsOf(db, driverId) {
     }
     return [...byBatch];
 }
-const roundRow = (batchId, driverId, jobs) => ({ batchId, driverId, vehiclePlate: jobs[0].vehiclePlate || "", houses: jobs.filter(job => job.status !== "Cancelled").map(job => job.houseNumber) });
+// A round that is itself a next trip still waiting for the round before it (no House started):
+// returns the batch it waits for, else "". Houses joining it must wait for the same round.
+function waitingAfterOf(jobs) {
+    const live = jobs.filter(job => job.status !== "Cancelled");
+    if (!live.length || live.some(job => job.routeStartedAt || !job.nextTripAfter?.batchId)) return "";
+    const ids = new Set(live.map(job => job.nextTripAfter.batchId));
+    return ids.size === 1 ? [...ids][0] : "";
+}
+const roundRow = (batchId, driverId, jobs) => {
+    const waitingAfter = waitingAfterOf(jobs);
+    return { batchId, driverId, vehiclePlate: jobs[0].vehiclePlate || "", houses: jobs.filter(job => job.status !== "Cancelled").map(job => job.houseNumber), ...(waitingAfter ? { waitingAfter } : {}) };
+};
 
 // Rounds still on the road (nothing at WH3 yet): Houses can join them.
 function openRoundsFor(db, driverId) {
@@ -115,6 +126,8 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
             if (!round) fail("รอบรถที่เลือกถึง WH3 แล้วหรือไม่ใช่ของคนขับคนนี้ กรุณาโหลดข้อมูลใหม่");
             if (round.vehiclePlate !== plate) fail(`รอบรถที่เลือกใช้ทะเบียน ${round.vehiclePlate || "-"} ไม่ตรงกับใบนี้`);
             batchId = round.batchId;
+            // Joining a next trip that has not started: the new Houses wait for the same round.
+            if (round.waitingAfter) after = round.waitingAfter;
         }
         const onPage = new Set();
         for (const expected of page.jobs) {
@@ -190,4 +203,4 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
     return { jobs, pageCount: pages.length, replayed: false, preview, persisted: !preview };
 }
 
-module.exports = { apply, openRoundsFor, unfinishedRoundsFor, roundIsOpen, roundUnloaded, nextTripWaiting, nextTripJobsFor };
+module.exports = { apply, waitingAfterOf, openRoundsFor, unfinishedRoundsFor, roundIsOpen, roundUnloaded, nextTripWaiting, nextTripJobsFor };
