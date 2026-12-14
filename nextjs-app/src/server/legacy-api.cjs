@@ -2102,7 +2102,12 @@ function buildDashboard(db) {
     db.importHistory ||= [];
     db.alerts ||= [];
     db.customers ||= [];
-    const jobs = (db.jobs || []).map(job => normalizeJob(job));
+    // A waiting next trip says which truck it waits for, so boards can show why it has not moved.
+    const jobs = (db.jobs || []).map(job => {
+        const normalized = normalizeJob(job);
+        const wait = job.nextTripAfter ? cargoIssuePlan.nextTripWait(db, job) : null;
+        return wait ? { ...normalized, nextTripWait: wait } : normalized;
+    });
     const byFlight = new Map;
     for (const job of jobs) {
         if (!byFlight.has(job.flightNo)) byFlight.set(job.flightNo, []);

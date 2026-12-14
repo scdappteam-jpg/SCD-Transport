@@ -63,6 +63,19 @@ function nextTripWaiting(db, job) {
     return !roundUnloaded(round);
 }
 
+// For boards: why a next trip has not moved yet. null when it is not waiting.
+// vehiclePlate: the truck; atWh3: round 1 has reached WH3; bay: the bay it is unloading at, if any.
+function nextTripWait(db, job) {
+    if (!nextTripWaiting(db, job)) return null;
+    const round = (db.jobs || []).filter(item => item.batchId === job.nextTripAfter.batchId && item.driverId === job.driverId && !splitLegs.isSplit(item) && item.status !== "Cancelled");
+    const atBay = round.find(item => item.dockBayId && !item.wh3UnloadCompletedAt);
+    return {
+        vehiclePlate: job.vehiclePlate || round[0]?.vehiclePlate || "",
+        atWh3: round.some(item => item.arrivedWh3At),
+        bay: atBay ? String(atBay.dockBayName || atBay.dockBayId) : ""
+    };
+}
+
 // Houses waiting as the next trip of any of these rounds (not started, not cancelled).
 function nextTripJobsFor(db, batchIds) {
     const ids = new Set([...batchIds].filter(Boolean));
@@ -203,4 +216,4 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
     return { jobs, pageCount: pages.length, replayed: false, preview, persisted: !preview };
 }
 
-module.exports = { apply, waitingAfterOf, openRoundsFor, unfinishedRoundsFor, roundIsOpen, roundUnloaded, nextTripWaiting, nextTripJobsFor };
+module.exports = { apply, waitingAfterOf, nextTripWait, openRoundsFor, unfinishedRoundsFor, roundIsOpen, roundUnloaded, nextTripWaiting, nextTripJobsFor };
