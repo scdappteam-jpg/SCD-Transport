@@ -230,6 +230,41 @@ function quickMobileLogin(userId) {
 
 let pendingMobileCredential = null;
 
+// Field sign-in is its own screen, like check-in: the portal shows only the two cards, and the
+// "งานภาคสนาม" card opens a sign-in screen (#mobileFieldLogin) with a way back. Most staff only check in,
+// and a form under the cards confused them. The phone's back button also returns to the cards.
+let fieldLoginFromPortal = false;
+function showMobileFieldLoginScreen(open, focus) {
+    const form = $("#mobileFieldLogin"), hub = document.querySelector(".employee-mobile-hub");
+    if (!form || !hub || $("#mobileFirstCredential:not([hidden])")) return;
+    form.toggleAttribute("hidden", !open);
+    hub.toggleAttribute("hidden", open);
+    document.body.classList.toggle("field-login-screen", open);
+    window.scrollTo(0, 0);
+    if (open && focus) setTimeout(() => $("#mobileUserSelect")?.focus(), 200);
+}
+function openMobileFieldLogin(focus) {
+    if (location.hash !== "#mobileFieldLogin") history.replaceState(null, "", "#mobileFieldLogin");
+    showMobileFieldLoginScreen(true, focus);
+}
+
+function setupMobileFieldLoginToggle() {
+    const toggle = $("#mobileFieldLoginToggle");
+    if (!toggle || toggle.dataset.ready) return;
+    toggle.dataset.ready = "1";
+    toggle.addEventListener("click", () => { fieldLoginFromPortal = true; }); // the link itself changes the hash
+    $("#mobileFieldLoginBack")?.addEventListener("click", event => {
+        event.preventDefault();
+        if (fieldLoginFromPortal) history.back();
+        else { history.replaceState(null, "", location.pathname + location.search); showMobileFieldLoginScreen(false); }
+    });
+    window.addEventListener("hashchange", () => showMobileFieldLoginScreen(location.hash === "#mobileFieldLogin", true));
+    // Links that already point at the sign-in screen open it straight away.
+    if (location.hash === "#mobileFieldLogin") showMobileFieldLoginScreen(true, false);
+}
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupMobileFieldLoginToggle);
+else setupMobileFieldLoginToggle();
+
 function requestMobileCredentialChange(data, fallbackUserId) {
     pendingMobileCredential = { token: data.token, userId: data.user?.id || fallbackUserId };
     localStorage.setItem(MOBILE_SESSION_TOKEN_KEY, data.token);
@@ -523,9 +558,16 @@ async function refresh() {
         toast("Demo mode: แสดงข้อมูลงานตัวอย่าง 10 งาน");
     }
     state.meetingSafety = data.meetingSafety || {enabled:false};
+    const wasLimited = state.hrOnly === true;
     state.hrOnly = data.hrOnly === true;
     state.dashboard = data.dashboard;
     state.users = data.users || [];
+    // An account without field-work access (attendance-only) gets only check-in, leave/OT and profile,
+    // even when it signed in through the field-work screen and the data arrived after the first screen.
+    if (state.hrOnly && !document.body.classList.contains("attendance-entry")) {
+        openRequestedMobileView();
+        if (!wasLimited) toast("บัญชีนี้ยังไม่ได้เปิดสิทธิ์งานภาคสนาม ใช้ได้เฉพาะลงเวลา ลา/โอที และข้อมูลของฉัน");
+    }
     const signedInUser = state.users.find(user => user.id === state.currentUserId);
     if (signedInUser) localStorage.setItem("smartLogisticsMobileUserProfile", JSON.stringify(signedInUser));
     renderMobileHeaderUser();
@@ -5216,6 +5258,7 @@ function initQuickStartVisibilityMobile() {
     var demo = params.get("demo") === "1";
     localStorage.removeItem("scdDemoLogin");
     wrap.hidden = !demo;
+    if (demo && typeof openMobileFieldLogin === "function") openMobileFieldLogin(false);
 }
 document.addEventListener("DOMContentLoaded", initQuickStartVisibilityMobile);
 setTimeout(initQuickStartVisibilityMobile, 300);

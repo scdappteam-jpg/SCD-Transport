@@ -22,7 +22,7 @@
     <script>try{if(/\bLine\//i.test(navigator.userAgent)&&!/[?&]openExternalBrowser=1/.test(location.href)){var u=new URL(location.href);u.searchParams.set("openExternalBrowser","1");location.replace(u.toString())}}catch(e){}</script>
     <script>try{if(localStorage.getItem("scdTransportMobileAuth")==="ok")document.documentElement.classList.add("mobile-auth-pending")}catch(e){}</script>
     <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
-    <link rel="stylesheet" href="mobile.css?v=20261121-unified-credential&amp;ux=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;gridfit=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;tabrow=20261203&amp;staffhr=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;forgot=20261204&amp;approve=20261204&amp;simple=1&amp;walk=1">
+    <link rel="stylesheet" href="mobile.css?v=20261121-unified-credential&amp;ux=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;gridfit=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;tabrow=20261203&amp;staffhr=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;forgot=20261204&amp;approve=20261204&amp;simple=1&amp;walk=1&amp;signinfold=2">
     <style>[hidden]{display:none!important}html.mobile-auth-pending .login-card{visibility:hidden}#foPinForm{display:grid;gap:8px}#foPinForm .fo-primary-btn{margin-top:8px}</style>
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="mobile-header.css?v=20261126">
@@ -58,26 +58,42 @@
           <div class="login-panel">
             <div class="employee-mobile-hub" aria-labelledby="employeeMobileHubTitle">
               <p>ศูนย์รวมพนักงาน / Employee Portal</p>
-              <h1 id="employeeMobileHubTitle">เลือกเมนูที่ต้องการใช้งาน</h1>
+              <h1 id="employeeMobileHubTitle">วันนี้ต้องการทำอะไร?</h1>
+              <span class="hub-lead">แตะการ์ดที่ตรงกับงานของคุณ</span>
               <div class="employee-mobile-hub-grid">
                 <a href="/attendance-auth" class="employee-hub-card attendance">
-                  <span class="employee-hub-icon" aria-hidden="true">✓</span>
-                  <b>ลงเวลาและเปิด GPS</b>
-                  <small>ใช้รหัสพนักงานและ PIN 6 หลัก</small>
+                  <span class="employee-hub-icon" aria-hidden="true"><i data-lucide="fingerprint"></i></span>
+                  <span class="hub-text">
+                    <b>ลงเวลาและเปิด GPS</b>
+                    <small>เช็คอิน · เช็คเอาต์ · ลา/โอที</small>
+                    <em class="hub-tag"><i data-lucide="users" aria-hidden="true"></i>พนักงานทุกคน · PIN 6 หลัก</em>
+                  </span>
+                  <i class="hub-go" data-lucide="chevron-right" aria-hidden="true"></i>
                 </a>
-                <a href="#mobileFieldLogin" class="employee-hub-card operations">
-                  <span class="employee-hub-icon" aria-hidden="true">→</span>
-                  <b>งานภาคสนาม</b>
-                  <small>Pickup · WH3 · Terminal · Billing</small>
+                <a href="#mobileFieldLogin" class="employee-hub-card operations" id="mobileFieldLoginToggle">
+                  <span class="employee-hub-icon" aria-hidden="true"><i data-lucide="truck"></i></span>
+                  <span class="hub-text">
+                    <b>งานภาคสนาม</b>
+                    <small>Pickup · WH3 · Terminal · Billing</small>
+                    <em class="hub-tag"><i data-lucide="shield-check" aria-hidden="true"></i>สำหรับแอดมิน / ทีม WH ที่ได้รับสิทธิ์</em>
+                  </span>
+                  <i class="hub-go" data-lucide="chevron-right" aria-hidden="true"></i>
                 </a>
               </div>
             </div>
-            <div id="mobileFieldLogin" class="mobile-field-login">
-            <p>เข้าสู่ระบบ / Sign In</p>
-            <h1>ระบบติดตามงานขนส่ง / Logistics System</h1>
-            <label for="mobileUserSelect">รหัสพนักงาน / Employee ID</label>
+            <div id="mobileFieldLogin" class="mobile-field-login" hidden>
+            <a href="mobile.html" id="mobileFieldLoginBack" class="field-login-back"><i data-lucide="arrow-left" aria-hidden="true"></i>กลับศูนย์รวมพนักงาน</a>
+            <div class="field-login-head">
+              <span class="field-login-badge" aria-hidden="true"><i data-lucide="truck"></i></span>
+              <div>
+                <p>ระบบติดตามงานขนส่ง · Logistics System</p>
+                <h1>เข้าสู่ระบบงานภาคสนาม</h1>
+              </div>
+            </div>
+            <div class="field-login-note" role="note"><i data-lucide="info" aria-hidden="true"></i><span>หน้านี้สำหรับแอดมินและทีม WH ถ้าจะลงเวลา ให้กลับไปกด "ลงเวลาและเปิด GPS"</span></div>
+            <label for="mobileUserSelect" class="field-label"><i data-lucide="id-card" aria-hidden="true"></i>รหัสพนักงาน / Employee ID</label>
             <input id="mobileUserSelect" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="กรอกรหัสพนักงาน เช่น SCD001" data-required>
-            <label>รหัสผ่าน / Password</label>
+            <label for="mobileLoginPassword" class="field-label"><i data-lucide="lock" aria-hidden="true"></i>รหัสผ่าน / Password</label>
             <input id="mobileLoginPassword" type="password" inputmode="numeric" autocomplete="current-password" placeholder="กรอกรหัสผ่าน / Enter password" data-required>
             <button id="mobileLoginBtn" type="button">เข้าสู่ระบบ / Sign In</button>
             <button id="mobileLogoutBtn" type="button" class="logout-inline" hidden>ออกจากระบบ / Logout</button>
@@ -832,7 +848,7 @@
         <button type="button" class="att-forgot-link" onclick="mhrOpenFix()">ลืมลงเวลาเข้า-ออกงาน? ขออนุมัติแก้เวลา</button>
 
         
-        <div style="margin-top:16px">
+        <div class="att-my-tasks-block" style="margin-top:16px">
           <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:var(--text-primary,#1e293b)">งานที่ได้รับมอบหมาย</div>
           <div id="attMyTasks"></div>
         </div>
@@ -1052,7 +1068,7 @@
   <script src="new-badge.js?v=20261204"></script>
   <script src="pin-eye.js?v=20261204b"></script>
   <script src="wait-popup.js?v=20261204"></script>
-  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1&amp;qc=20261214&amp;qcfirst=1"></script>
+  <script src="mobile.js?v=20261121-unified-credential&amp;roles=20261122b&amp;dock-round=1&amp;terminal-queue=3&amp;dispatch=20261125-round-completion&amp;header=20261126&amp;screens=20261127&amp;count=20261127&amp;split=20261127&amp;close=20261127&amp;held=20261128&amp;qa=20261128&amp;ux=20261129&amp;mobileonly=20261129&amp;livephoto=20261129&amp;airport=20261129&amp;offline=20261129&amp;dockrel=20261129&amp;osm=20261130&amp;mapempty=20261201&amp;flowwrap=20261201&amp;dirbadge=20261201&amp;dirbadge=20261201&amp;picklist=20261201&amp;wh=20261201&amp;pickcust=20261202&amp;picksearch=20261202&amp;freeslot=20261202b&amp;aotlink=20261202&amp;piecebar=20261203&amp;carton=20261203&amp;move=20261203&amp;relocate=20261203c&amp;tabrow=20261203&amp;billamount=20261203&amp;hronly=20261204&amp;staffhr=20261204&amp;selfie=20261204&amp;myinfo=20261204&amp;sickcert=20261204&amp;back=20261204&amp;forgot=20261204&amp;approve=20261204&amp;newbadge=20261204&amp;photostamp=20261204&amp;absence=20261204&amp;drivercheckin=20261204&amp;wizard=20261204&amp;noeagle=20261204&amp;daydone=20261204b&amp;waitpopup=20261204&amp;staysigned=20261206&amp;nosign=20261207&amp;fixe2e=20261207&amp;gpsfallback=20261208&amp;pickupunits=20261208b&amp;rcorr=20261208&amp;sitephoto=20261208&amp;shift=20261209&amp;teams=20261209&amp;wh3approve=1&amp;qcwait=9&amp;camhelp=1&amp;attfail=1&amp;simple=1&amp;lochelp=1&amp;postqa=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;stampgps=2&amp;waitpop=1&amp;movetab=1&amp;photos=1&amp;qc=20261214&amp;qcfirst=1&amp;signinfold=2"></script>
   <script src="driver-wizard.js?v=20261208-units&amp;postqa=1&amp;newjobs=1"></script>
   <script src="mobile-quality.js?v=20261128&amp;wh=20261201&amp;insp=20261203&amp;noeagle=20261204&amp;fixe2e=20261207&amp;qcwait=9&amp;postqa=1&amp;qaphoto=1&amp;qawaitmsg=1&amp;putfirst=1&amp;qacoming=1&amp;qaclose=1&amp;qc=20261214&amp;qcfirst=1"></script>
   <script src="wh-receive-wizard.js?v=20261208b&amp;qcret=1&amp;walk=1&amp;f13f4=1&amp;qaphoto=1&amp;putfirst=1&amp;pickupfirst=1&amp;pertruck=1&amp;waitpop=1&amp;qaclose=1&amp;tools=1&amp;closeask=1&amp;nofull=1&amp;qc=20261214"></script>
