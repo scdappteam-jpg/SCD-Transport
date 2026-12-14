@@ -7410,7 +7410,8 @@ function wizardJoinRoundHtml(driver, pageJobs) {
     const usable = rounds.filter(round => round.vehiclePlate === plate);
     const joins = state.groupWizard.joinRounds ||= {};
     const current = wizardRoundChoice(driver.id);
-    if (joins[driver.id] && (!current || !usable.some(round => round.batchId === current.batchId))) delete joins[driver.id];
+    // A truck already at WH3 (onRoad false) can only take a next trip, not a joining House.
+    if (joins[driver.id] && (!current || !usable.some(round => round.batchId === current.batchId && (current.kind === "after" || round.onRoad !== false)))) delete joins[driver.id];
     const split = pageJobs.some(job => job.splitPieces);
     const choice = split ? null : wizardRoundChoice(driver.id);
     const chosen = choice ? `${choice.kind}:${choice.batchId}` : "";
@@ -7419,15 +7420,15 @@ function wizardJoinRoundHtml(driver, pageJobs) {
     const note = split ? "ใบนี้มี House ที่แบ่งหลายคัน จึงเพิ่มเข้ารอบเดิมหรือตั้งเป็นเที่ยวถัดไปไม่ได้"
         : !usable.length ? `คนขับคนนี้มีรอบรถที่ยังวิ่งอยู่ แต่ใช้ทะเบียน ${safeHtml(rounds[0].vehiclePlate || "-")} ถ้าจะเพิ่มเข้ารอบเดิมหรือต่อเที่ยว ให้เลือกทะเบียนเดียวกัน`
         : choice?.kind === "join" ? "House ในใบนี้จะขึ้นในรอบรถเดิมของคนขับ คนขับไปรับต่อได้เลย ไม่ต้องจบรอบก่อน"
-        : choice?.kind === "after" ? "เที่ยวถัดไป: คนขับเห็นงานนี้แต่ยังเริ่มไม่ได้ จนกว่ารอบแรกจะกดถึง WH3"
+        : choice?.kind === "after" ? "เที่ยวถัดไป: คนขับเห็นงานนี้แต่ยังเริ่มไม่ได้ จนกว่ารอบแรกขนลงที่ WH3 เสร็จ คิวเข้าท่าจะดันรถคันนี้ขึ้นให้ทันเที่ยวต่อ"
         : "รอบใหม่: คนขับเริ่มงานนี้ได้ทันที แยกจากรอบที่วิ่งอยู่";
     const warn = late.length ? `<small class="wizard-next-trip-warn" role="alert">เที่ยวถัดไปอาจไม่ทันไฟลท์: ${late.map(job => safeHtml(job.houseNumber)).join(", ")} ต้องถึง WH3 ภายใน 4 ชั่วโมง ควรใช้รถคันอื่น</small>` : "";
     return `<div class="wizard-join-round${chosen ? " on" : ""}${late.length ? " warn" : ""}">
         <label for="wizardJoinRound">รอบรถ</label>
         <select id="wizardJoinRound" class="wizard-join-round-select" data-driver-id="${safeHtml(driver.id)}" ${split || !usable.length ? "disabled" : ""}>
           <option value="">รอบใหม่ เริ่มได้ทันที</option>
-          ${usable.map(round => `<option value="join:${safeHtml(round.batchId)}" ${`join:${round.batchId}` === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>
-          <option value="after:${safeHtml(round.batchId)}" ${`after:${round.batchId}` === chosen ? "selected" : ""}>เที่ยวถัดไป หลังรอบนี้ถึง WH3 (${safeHtml(roundText(round))})</option>`).join("")}
+          ${usable.map(round => `${round.onRoad === false ? "" : `<option value="join:${safeHtml(round.batchId)}" ${`join:${round.batchId}` === chosen ? "selected" : ""}>เพิ่มเข้ารอบที่กำลังวิ่ง (${safeHtml(roundText(round))})</option>`}
+          <option value="after:${safeHtml(round.batchId)}" ${`after:${round.batchId}` === chosen ? "selected" : ""}>เที่ยวถัดไป หลังรอบนี้ขนลง WH3 เสร็จ (${safeHtml(roundText(round))})</option>`).join("")}
         </select>
         <small>${note}</small>${warn}
       </div>${noteBox}`;
@@ -14948,6 +14949,7 @@ function _renderDockHtml() {
               '<div class="dock-q-t"><b>' + safeHtml(q.houseNumber) + ' · ' + safeHtml(q.customerName || "-") + '</b>' +
               '<span>' + safeHtml(q.vehiclePlate || "ไม่ระบุทะเบียน") + (q.driverName ? " · " + safeHtml(q.driverName) : "") +
               (q.suggestedBayId ? " · แนะนำ " + safeHtml(q.suggestedBayId) : "") + '</span>' +
+              dockNextTripHtml(q.nextTrip) +
               ((q.notReadyReasons || []).length ? '<small class="dock-q-why">เรียกเข้าท่าไม่ได้: ' + q.notReadyReasons.map(safeHtml).join(" · ") + '</small>' : "") + '</div>' +
               ((q.notReadyReasons || []).includes("ยังไม่มีทะเบียนรถ") && ['Admin','WH3_TeamLeader','Team_Transport'].includes(currentWebUser()?.role) ? '<button type="button" class="dock-btn ghost" data-house="' + safeHtml(q.houseNumber) + '" onclick="dockSetPlate(this.dataset.house)">ใส่ทะเบียน</button>' : "") +
               '<button type="button" class="dock-btn" onclick="dockAssign(\'' + safeHtml(q.houseNumber) + '\')">จัดช่อง</button>' +
@@ -15079,6 +15081,16 @@ function dockBaysReset() {
     var zones = (document.getElementById("dockResetZones")?.value || "A,B,C").trim();
     if (!window.confirm("สร้างช่องเทียบท่าใหม่ " + count + " ช่อง แทนของเดิมทั้งหมด?")) return;
     dockSendConfig({ action: "reset", count: count, zones: zones }, "สร้างช่องใหม่แล้ว");
+}
+
+// A truck that must go on to a next trip: shown so the WH3 lead knows why it is moved up.
+function dockNextTripHtml(trip) {
+    if (!trip || !Array.isArray(trip.houses) || !trip.houses.length) return "";
+    const clock = value => { const at = value ? new Date(value) : null; return at && !isNaN(at) ? at.toLocaleString("th-TH", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : ""; };
+    const houses = trip.houses.slice(0, 3).join(", ") + (trip.houses.length > 3 ? " …" : "");
+    const by = clock(trip.unloadByAt);
+    return '<small class="dock-q-next"><span class="dock-next-tag">มีเที่ยวต่อ</span> ' + safeHtml(houses) +
+        (trip.flightNo ? ' · ' + safeHtml(trip.flightNo) : '') + (by ? ' · ควรขนลงเสร็จก่อน ' + safeHtml(by) : '') + '</small>';
 }
 
 async function dockAddQueue() {
