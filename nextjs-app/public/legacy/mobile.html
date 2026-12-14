@@ -65,16 +65,18 @@
                   <b>ลงเวลาและเปิด GPS</b>
                   <small>ใช้รหัสพนักงานและ PIN 6 หลัก</small>
                 </a>
-                <a href="#mobileFieldLogin" class="employee-hub-card operations" id="mobileFieldLoginToggle" role="button" aria-expanded="false" aria-controls="mobileFieldLogin">
+                <a href="#mobileFieldLogin" class="employee-hub-card operations" id="mobileFieldLoginToggle">
                   <span class="employee-hub-icon" aria-hidden="true">→</span>
-                  <b>งานภาคสนาม · เข้าสู่ระบบ</b>
-                  <small>Pickup · WH3 · Terminal · Billing<br>แอดมิน / ทีม WH แตะเพื่อกรอกรหัส</small>
+                  <b>งานภาคสนาม</b>
+                  <small>Pickup · WH3 · Terminal · Billing<br>สำหรับแอดมิน / ทีม WH</small>
                 </a>
               </div>
             </div>
             <div id="mobileFieldLogin" class="mobile-field-login" hidden>
-            <p>เข้าสู่ระบบ / Sign In</p>
+            <a href="mobile.html" id="mobileFieldLoginBack" class="field-login-back">← กลับศูนย์รวมพนักงาน</a>
+            <p>งานภาคสนาม · เข้าสู่ระบบ / Sign In</p>
             <h1>ระบบติดตามงานขนส่ง / Logistics System</h1>
+            <small class="field-login-note">สำหรับแอดมินและทีม WH · ถ้าจะลงเวลา ให้กลับไปกด "ลงเวลาและเปิด GPS"</small>
             <label for="mobileUserSelect">รหัสพนักงาน / Employee ID</label>
             <input id="mobileUserSelect" type="text" autocomplete="username" autocapitalize="characters" spellcheck="false" placeholder="กรอกรหัสพนักงาน เช่น SCD001" data-required>
             <label>รหัสผ่าน / Password</label>

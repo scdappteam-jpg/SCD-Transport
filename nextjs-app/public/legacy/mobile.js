@@ -217,30 +217,37 @@ function quickMobileLogin(userId) {
 
 let pendingMobileCredential = null;
 
-// The sign-in form stays folded under the "งานภาคสนาม" card. Most staff only check in (the green card),
-// so the form below confused them; admin and WH testers tap the card first, then type their ID.
+// Field sign-in is its own screen, like check-in: the portal shows only the two cards, and the
+// "งานภาคสนาม" card opens a sign-in screen (#mobileFieldLogin) with a way back. Most staff only check in,
+// and a form under the cards confused them. The phone's back button also returns to the cards.
+let fieldLoginFromPortal = false;
+function showMobileFieldLoginScreen(open, focus) {
+    const form = $("#mobileFieldLogin"), hub = document.querySelector(".employee-mobile-hub");
+    if (!form || !hub || $("#mobileFirstCredential:not([hidden])")) return;
+    form.toggleAttribute("hidden", !open);
+    hub.toggleAttribute("hidden", open);
+    document.body.classList.toggle("field-login-screen", open);
+    window.scrollTo(0, 0);
+    if (open && focus) setTimeout(() => $("#mobileUserSelect")?.focus(), 200);
+}
 function openMobileFieldLogin(focus) {
-    const form = $("#mobileFieldLogin"), toggle = $("#mobileFieldLoginToggle");
-    if (!form || $("#mobileFirstCredential:not([hidden])")) return;
-    form.removeAttribute("hidden");
-    toggle?.setAttribute("aria-expanded", "true");
-    toggle?.classList.add("is-open");
-    if (focus) {
-        form.scrollIntoView({ block: "start", behavior: "smooth" });
-        setTimeout(() => $("#mobileUserSelect")?.focus(), 250);
-    }
+    if (location.hash !== "#mobileFieldLogin") history.replaceState(null, "", "#mobileFieldLogin");
+    showMobileFieldLoginScreen(true, focus);
 }
 
 function setupMobileFieldLoginToggle() {
     const toggle = $("#mobileFieldLoginToggle");
     if (!toggle || toggle.dataset.ready) return;
     toggle.dataset.ready = "1";
-    toggle.addEventListener("click", event => {
+    toggle.addEventListener("click", () => { fieldLoginFromPortal = true; }); // the link itself changes the hash
+    $("#mobileFieldLoginBack")?.addEventListener("click", event => {
         event.preventDefault();
-        openMobileFieldLogin(true);
+        if (fieldLoginFromPortal) history.back();
+        else { history.replaceState(null, "", location.pathname + location.search); showMobileFieldLoginScreen(false); }
     });
-    // Links that already point at the form (or a demo build with quick sign-in) open it straight away.
-    if (location.hash === "#mobileFieldLogin") openMobileFieldLogin(false);
+    window.addEventListener("hashchange", () => showMobileFieldLoginScreen(location.hash === "#mobileFieldLogin", true));
+    // Links that already point at the sign-in screen open it straight away.
+    if (location.hash === "#mobileFieldLogin") showMobileFieldLoginScreen(true, false);
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupMobileFieldLoginToggle);
 else setupMobileFieldLoginToggle();
