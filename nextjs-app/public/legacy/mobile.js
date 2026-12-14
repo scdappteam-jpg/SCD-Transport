@@ -1448,7 +1448,9 @@ function openReleaseDocumentSheet() {
           <input class="release-document-number" autocomplete="off" placeholder="เลขอ้างอิงของ House นี้">
           <label>ภาพหรือไฟล์ใบตรวจปล่อย</label>
           <input class="release-document-file" data-required type="file" accept="image/*,application/pdf" capture="environment" multiple>
+          ${isTestEvidenceJob(job) ? '<button type="button" class="fo-primary-btn outline release-document-test">ใส่ภาพทดสอบ (งานทดสอบเท่านั้น)</button>' : ""}
         `;
+        card.querySelector(".release-document-test")?.addEventListener("click", () => fillTestEvidenceInput(card.querySelector(".release-document-file"), "ใบตรวจปล่อย", job.houseNumber));
         card.querySelector(".release-document-file").addEventListener("change", updateReleaseDocumentProgress);
         list.appendChild(card);
     });
@@ -1751,7 +1753,41 @@ function showOperation(target) {
     });
 }
 
+// Test evidence on the driver's screen: when every House in the round may use test
+// evidence (SIT House, or a registered test Master driven by a SIT account), steps use a
+// test location and generated images stamped "ภาพทดสอบ", sent with simulation:true.
+// The server accepts that only for those Houses; real jobs keep the camera and GPS.
+const TEST_EVIDENCE_GPS = { gpsLat: 13.694, gpsLong: 100.7501 };
+function pickupUsesTestEvidence() {
+    const houses = pickupHouseNumbers();
+    return houses.length > 0 && houses.every(isTestEvidenceHouse);
+}
+async function testEvidenceFile(title, house) {
+    const c = document.createElement("canvas");
+    c.width = 960; c.height = 720;
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff7ed"; g.fillRect(0, 0, 960, 720);
+    g.strokeStyle = "#ea580c"; g.lineWidth = 16; g.setLineDash([ 36, 22 ]); g.strokeRect(24, 24, 912, 672);
+    g.fillStyle = "#9a3412"; g.textAlign = "center";
+    g.font = "700 76px Tahoma, sans-serif"; g.fillText("ภาพทดสอบ", 480, 250);
+    g.font = "600 40px Tahoma, sans-serif"; g.fillText("ไม่ใช่ภาพจริง · TEST EVIDENCE", 480, 320);
+    g.font = "500 34px Tahoma, sans-serif";
+    g.fillText(String(title || "").slice(0, 48), 480, 420);
+    g.fillText("House " + (house || "-"), 480, 480);
+    g.fillText(new Date().toLocaleString("th-TH", { timeZone: "Asia/Bangkok" }), 480, 540);
+    const blob = await new Promise(resolve => c.toBlob(resolve, "image/jpeg", .85));
+    return new File([ blob ], "test-evidence-" + Date.now() + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
+}
+async function fillTestEvidenceInput(input, title, house) {
+    if (!input) return;
+    const box = new DataTransfer();
+    box.items.add(await testEvidenceFile(title, house));
+    input.files = box.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
 async function requirePickupGps() {
+    if (pickupUsesTestEvidence()) return { ...TEST_EVIDENCE_GPS, simulation: true };
     const p = await getGps();
     const valid = v => v !== null && v !== undefined && String(v).trim() !== "" && Number.isFinite(Number(v));
     if (!valid(p.gpsLat) || !valid(p.gpsLong) || Math.abs(Number(p.gpsLat)) > 90 || Math.abs(Number(p.gpsLong)) > 180)
@@ -1879,6 +1915,7 @@ function fileToCompressedBase64(input, maxWidth = 1280, quality = .72) {
 
 // Take one photo with the in-app live camera and prepare it for upload.
 async function livePhotoUpload(title) {
+    if (pickupUsesTestEvidence()) return fileToCompressedBase64({ files: [ await testEvidenceFile(title, primaryHouseNumber()) ] }, 1600, .85);
     if (!window.LivePhoto) throw new Error("โหลดกล้องในแอปไม่สำเร็จ กรุณารีเฟรชหน้า");
     const file = await window.LivePhoto.capture({ title });
     return fileToCompressedBase64({ files: [ file ] }, 1600, .85);
@@ -2278,7 +2315,16 @@ function bindEvents() {
         showMobileActionModal("โหลดสินค้าขึ้นรถแล้ว", `บันทึกปลายทาง ${computedEndPlace()} แล้ว เก็บ Checklist และรูปครบแล้ว กดจบรับจุดนี้ แล้วตรวจว่ารับครบทุกจุดในรอบรถก่อนกลับ WH3`);
         toast("โหลดสินค้าขึ้นรถแล้ว / Cargo loaded");
     }));
-    $("#simulatePickupEvidenceBtn")?.addEventListener("click", () => {
+    $("#simulatePickupEvidenceBtn")?.addEventListener("click", async () => {
+        if (pickupUsesTestEvidence()) {
+            const house = primaryHouseNumber();
+            await fillTestEvidenceInput($("#productImages"), "รูปสินค้า/ฉลาก", house);
+            await fillTestEvidenceInput($("#cargoImages"), "ใบ Cargo ลงชื่อแล้ว", house);
+            await fillTestEvidenceInput($("#doorClosedImages"), "รูปปิดตู้/ท้ายรถ", house);
+            $("#simulatePickupEvidenceBtn").textContent = "ใส่ภาพทดสอบแล้ว";
+            updatePickupSafetyButtons();
+            return toast("ใส่ภาพทดสอบครบ 3 ช่องแล้ว");
+        }
         if (!isSimulatedPickupEvidenceEligible()) return toast("หลักฐานจำลองใช้ได้เฉพาะ House SIT ที่มอบหมายให้คนขับเท่านั้น");
         state.simulatedPickupEvidenceHouse = primaryHouseNumber();
         $("#simulatePickupEvidenceBtn").textContent = "สร้างหลักฐานจำลองแล้ว";
@@ -2313,7 +2359,7 @@ function bindEvents() {
             receiverName: $("#driverReceiverName").value.trim(),
             endPlace: computedEndPlace(),
             countMismatchReason: pickupCountMismatches().length ? ($("#pickupCountMismatchReason")?.value || "").trim() : "",
-            simulation: simulation
+            simulation: simulation || pickupUsesTestEvidence()
         });
         await refresh();
         const remaining = pickupRoundJobsForMobile().filter(job => !job.completedAt);
@@ -3843,7 +3889,8 @@ async function driverDockCaptureProof(){
     if(mobileDockProof.files.length>=MOBILE_DOCK_PROOF_MAX)return;
     const key=mobileDockProof.key;
     try{
-        const file=await window.LivePhoto.capture({title:'รูปยืนยันลงสินค้าเสร็จ'});
+        const house=decodeURIComponent(String(key||'').split('|')[0]||'');
+        const file=isTestEvidenceHouse(house)?await testEvidenceFile('รูปยืนยันลงสินค้าเสร็จ',house):await window.LivePhoto.capture({title:'รูปยืนยันลงสินค้าเสร็จ'});
         if(mobileDockProof.key!==key)return;
         mobileDockProof.files.push({file,url:URL.createObjectURL(file)});
     }catch(e){if(!e?.cancelled)toast(e?.message||'ถ่ายรูปไม่สำเร็จ');return;}
