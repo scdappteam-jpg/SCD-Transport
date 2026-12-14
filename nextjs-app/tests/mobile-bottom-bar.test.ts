@@ -31,9 +31,19 @@ test("the Location tab shows goods to WH, staff to HR, and both to Admin", () =>
     assert.deepEqual(mapViewsFor("HR_Manager"), [ "staff" ]);
     assert.deepEqual(mapViewsFor("Admin"), [ "wh", "staff" ]);
     assert.deepEqual(mapViewsFor("Executive"), [ "wh", "staff" ]);
-    for (const role of [ "Driver", "CS", "Terminal", "QA_Inspector", "Billing", "Team_Transport" ]) assert.deepEqual(mapViewsFor(role), [], role);
+    // QC and tagging staff look up where goods sit (goods view only).
+    assert.deepEqual(mapViewsFor("QA_Inspector"), [ "wh" ]);
+    assert.deepEqual(mapViewsFor("Tagging_Staff"), [ "wh" ]);
+    for (const role of [ "Driver", "CS", "Terminal", "Billing", "Team_Transport" ]) assert.deepEqual(mapViewsFor(role), [], role);
     assert.match(js, /function applyRoleVisibility\(\) \{\n    applyMapNavVisibility\(\);/);
     assert.match(js, /api\("\/api\/warehouse\/free-slots", null, "GET"\)/);
     assert.match(html, /id="foStaffPick"/);
     assert.match(html, /data-map-view="wh"[^>]*>.*ของในคลัง/);
+});
+
+test('server lets QC and tagging staff read goods locations', () => {
+    const api = readFileSync(new URL('../src/server/legacy-api.cjs', import.meta.url), 'utf8');
+    const route = api.slice(api.indexOf('pathname === "/api/warehouse/free-slots"'), api.indexOf('pathname === "/api/warehouse/reservations"'));
+    for (const role of ['QA_Inspector', 'Tagging_Staff', 'WH_Staff', 'WH3_TeamLeader']) assert.match(route, new RegExp(`"${role}"`), role);
+    assert.doesNotMatch(route, /"Driver"/);
 });

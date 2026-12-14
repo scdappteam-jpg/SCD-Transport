@@ -42,11 +42,11 @@ test('every slot shown as free or partial is accepted by the putaway check',()=>
   }
 });
 
-test('the route needs a warehouse or transport login',()=>{
+test('the route needs a warehouse, transport, QC or tagging login',()=>{
   const api=read('../src/server/legacy-api.cjs');
   const i=api.indexOf('pathname === "/api/warehouse/free-slots")');
   assert.ok(i>0);
-  assert.match(api.slice(i,i+400),/requireSessionRole\(db, req, \[ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport" \]\)/);
+  assert.match(api.slice(i,i+400),/requireSessionRole\(db, req, \[ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport", "QA_Inspector", "Tagging_Staff" \]\)/);
 });
 
 test('putaway on mobile and web opens the picker, and mobile no longer pre-fills A-01',()=>{

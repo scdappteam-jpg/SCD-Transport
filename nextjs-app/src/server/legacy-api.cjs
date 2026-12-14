@@ -9191,7 +9191,7 @@ async function handleApi(req, res, pathname) {
     }
     if ((req.method === "GET" || req.method === "POST") && pathname === "/api/warehouse/free-slots") {
         // Free-slot picker for putaway (mobile + web inbound) and zone reservation.
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport" ]);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport", "QA_Inspector", "Tagging_Staff" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูช่องว่างในคลัง" });
         const payload = req.method === "POST" ? await parseBody(req) : {};
         const houseNumber = String(payload.houseNumber || new URL(req.url, "http://localhost").searchParams.get("houseNumber") || "").trim();
