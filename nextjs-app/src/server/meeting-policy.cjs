@@ -13,9 +13,4 @@ function scoped(db) {
     if(db.meetingSafety?.enabled)return db;
     return {...db,jobs:db.jobs.filter(j=>active(db,[j])),dock:{...db.dock,queue:(db.dock?.queue||[]).filter(e=>active(db,[db.jobs.find(j=>j.houseNumber===e.houseNumber)]))}};
 }
-function queue(db,planner) {
-    if(db.meetingSafety?.enabled)return planner(db);
-    const planned=new Map(planner(scoped(db)).map(e=>[e.houseNumber,e]));
-    return (db.dock?.queue||[]).map(e=>planned.get(e.houseNumber)||e);
-}
-module.exports={active,jobs,scoped,queue};
+module.exports={active,jobs,scoped};
