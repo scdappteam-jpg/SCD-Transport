@@ -63,11 +63,23 @@
   }
 
   // Other jobs the driver could switch to: not this selection and not finished.
+  // rows: [{value, jobs}] from the job list; round: jobs of the round on the truck now.
+  // Returns the row whose every House was issued as the next trip after this round and has not started.
+  function findNextTrip(rows, round, current) {
+    var batches = {};
+    (round || []).forEach(function (j) { if (j && j.batchId) batches[j.batchId] = true; });
+    for (var i = 0; i < (rows || []).length; i++) {
+      var r = rows[i], js = r.jobs || [];
+      if (!r.value || r.value === 'manual' || r.value === current || !js.length) continue;
+      if (js.every(function (x) { return x.nextTripAfter && batches[x.nextTripAfter.batchId] && !x.routeStartedAt && x.status !== 'Cancelled'; })) return r;
+    }
+    return null;
+  }
   function switchTargets(rows, current) {
     return (rows || []).filter(function (r) { return r.value && r.value !== 'manual' && r.value !== current && !r.fin; });
   }
 
-  var api = { STEPS: STEPS, SWITCHABLE: SWITCHABLE, stepFor: stepFor, indexOf: indexOf, started: started, switchTargets: switchTargets };
+  var api = { STEPS: STEPS, SWITCHABLE: SWITCHABLE, stepFor: stepFor, indexOf: indexOf, started: started, switchTargets: switchTargets, findNextTrip: findNextTrip };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.DriverWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -75,7 +87,7 @@
   // ---------- screen ----------
   var $ = function (id) { return document.getElementById(id); };
   var built = false, current = '', pickSig = '', armed = false, dockTimer = 0, chosen = '';
-  var showDone = false;
+  var showDone = false, dockNextSig = '';
   var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
   var user = function () { try { return currentUser(); } catch (e) { return null; } };
   var isDriver = function () { var u = user(); return Boolean(u && u.role === 'Driver'); };
@@ -137,6 +149,7 @@
     '#dwRoot .dw-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px}' +
     '#dwRoot .dw-go:disabled{opacity:.5}#dwRoot .dw-why{margin:10px 0 0;color:#b45309;font-size:14px}' +
     '#dwRoot .dw-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#dwRoot .dw-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
+    '#dwRoot .dw-card.dw-next{border:2px solid #1e40af;background:#eff6ff}#dwRoot .dw-next b{color:#1e3a8a}#dwRoot .dw-next small{display:block;margin-top:4px;line-height:1.6}#dwRoot .dw-next .dw-next-tail{color:#1e3a8a;font-weight:600}' +
     '#dwRoot .dw-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;text-align:left;width:100%;display:block;color:#0f172a}' +
     '#dwRoot button.dw-card{font:inherit;font-size:15px;box-shadow:none}#dwRoot .dw-card.sel{border:2px solid #0b4ea2;background:#eef4fb}#dwRoot .dw-card.fin{opacity:.6}' +
     // New job: amber edge and badge; started: blue badge. Finished jobs hide behind a toggle.
@@ -234,6 +247,7 @@
     var dock = step('dock');
     take(dock, 'foDockCard');
     dock.appendChild(el('div', { id: 'dwDockWait', class: 'dw-card' }, '<b>รอระบบเรียกช่องเทียบท่า</b><small>เมื่อได้ช่องแล้ว ปุ่มจะขึ้นในการ์ดนี้</small>'));
+    dock.appendChild(el('div', { id: 'dwDockNext' }));
     step('done').appendChild(el('div', { id: 'dwDone' }));
 
     // KPI pause stays available while at the customer, folded away.
@@ -279,6 +293,21 @@
 
   function noteLine(j) {
     return j && j.driverNote ? '<small class="dw-note">หมายเหตุจาก CS: ' + esc(j.driverNote) + '</small>' : '';
+  }
+
+  // The next trip CS set to follow this round (same truck), while it has not started yet.
+  function nextTrip() {
+    var select = $('driverJobSelect');
+    if (!select) return null;
+    var rows = Array.prototype.map.call(select.options, function (o) { var js = []; try { if (o.value && o.value !== 'manual') js = jobsFromSelection(o.value); } catch (e) {} return { value: o.value, jobs: js }; });
+    return findNextTrip(rows, selectedJobs().concat(roundJobs()), select.value);
+  }
+  function nextTripHtml(t, tail) {
+    if (!t) return '';
+    var j = t.jobs[0] || {};
+    var where = [j.pickupLocation, j.flightNo ? 'เที่ยวบิน ' + j.flightNo : ''].filter(Boolean).join(' · ');
+    return '<div class="dw-card dw-next"><b>มีเที่ยวต่อ: ' + esc(t.jobs.map(function (x) { return x.houseNumber; }).join(', ')) + '</b>' +
+      (where ? '<small>' + esc(where) + '</small>' : '') + noteLine(j) + '<small class="dw-next-tail">' + tail + '</small></div>';
   }
 
   function renderJobs() {
@@ -371,7 +400,11 @@
       case 'wh3': return ['📷 ถึง WH3 แล้ว · ถ่ายรูป', 'arriveWh3Btn'];
       case 'release': return ['แนบใบตรวจปล่อย', 'releaseDocumentBtn'];
       case 'dock': return [null];
-      case 'done': return ['เช็คเอาท์ออกงาน', function () { showTab('attendance'); }];
+      case 'done': {
+        var t = nextTrip();
+        if (t) return ['ไปเที่ยวต่อ ' + t.jobs.map(function (x) { return x.houseNumber; }).join(', ') + ' →', function () { openNextTrip(t.value); }];
+        return ['เช็คเอาท์ออกงาน', function () { showTab('attendance'); }];
+      }
     }
     return [null];
   }
@@ -411,15 +444,19 @@
   function onSkip() {
     why('');
     if (current === 'airport') return setFlag('airportSkipped', true);
-    if (current === 'done') {
-      setFlag('closed', true); // a finished job is not reopened by itself again
-      var select = $('driverJobSelect');
-      try { state.pickupUnlockedSelection = ''; } catch (e) {}
-      if (select) { select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); }
-      pickSig = '';
-      render();
-    }
+    if (current === 'done') closeAndSelect('');
   }
+  // Close the finished round (it is not reopened by itself again) and select the next job, or none.
+  function closeAndSelect(value) {
+    setFlag('closed', true);
+    var select = $('driverJobSelect');
+    try { state.pickupUnlockedSelection = ''; } catch (e) {}
+    if (select) { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); }
+    pickSig = '';
+    render();
+  }
+  // From the finish screen straight to the next trip: it is selected on the job list, ready for "เริ่มงานนี้".
+  function openNextTrip(value) { closeAndSelect(value); }
 
   function render() {
     if (!built) return;
@@ -440,7 +477,8 @@
       if ($('dwPause')) $('dwPause').hidden = ['arrive', 'count', 'check', 'photos', 'confirm'].indexOf(key) < 0;
       if (key === 'depart') $('dwPlace').innerHTML = placeCard(job());
       if (key === 'arrive') $('dwArrivePlace').innerHTML = placeCard(job());
-      if (key === 'done') $('dwDone').innerHTML = '<div class="dw-card"><b>งานรอบนี้เสร็จแล้ว ✓</b><small>House: ' + esc(selectedJobs().map(function (x) { return x.houseNumber; }).join(', ')) + '</small></div>';
+      if (key === 'done') $('dwDone').innerHTML = '<div class="dw-card"><b>งานรอบนี้เสร็จแล้ว ✓</b><small>House: ' + esc(selectedJobs().map(function (x) { return x.houseNumber; }).join(', ')) + '</small></div>' +
+        nextTripHtml(nextTrip(), 'กดปุ่มด้านล่างเพื่อไปเที่ยวต่อ ยังไม่ต้องเช็คเอาท์');
       clearInterval(dockTimer);
       if (key === 'dock') { try { renderMDock(); } catch (e) {} dockTimer = setInterval(function () { try { renderMDock(); } catch (e) {} }, 20000); }
       try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
@@ -466,7 +504,11 @@
     }
     if (key === 'confirm') summary();
     if (key === 'photos') document.querySelectorAll('#dwBody .dw-photo').forEach(function (c) { c.classList.toggle('ok', simulated() || hasFiles(c.getAttribute('data-photo'))); });
-    if (key === 'dock') $('dwDockWait').hidden = !($('foDockCard') || {}).hidden;
+    if (key === 'dock') {
+      $('dwDockWait').hidden = !($('foDockCard') || {}).hidden;
+      var nextHtml = nextTripHtml(nextTrip(), 'ลงสินค้าเสร็จแล้วอย่าเพิ่งเช็คเอาท์ ไปเที่ยวต่อได้ทันที');
+      if (dockNextSig !== nextHtml) { dockNextSig = nextHtml; $('dwDockNext').innerHTML = nextHtml; }
+    }
     var a = action(key), go = $('dwGo');
     go.hidden = !a[0];
     if (a[0]) {

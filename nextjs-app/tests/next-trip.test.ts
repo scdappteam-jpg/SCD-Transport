@@ -90,7 +90,7 @@ test('driver phone: a waiting next trip stays on the list, locked, below current
     assert.match(src, /ขนของรอบแรกลงที่ WH3 ให้เสร็จก่อน แล้วงานนี้จะเริ่มได้/);
     assert.match(src, /a\.fin - b\.fin \|\| a\.wait - b\.wait \|\| b\.fresh - a\.fresh/);
     assert.match(src, /หมายเหตุจาก CS: /);
-    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexttrip=1[^"]*unload=1"/);
+    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexttrip=1[^"]*unload=1[^"]*"/);
 });
 
 test('server marks waiting next trips only in the driver feed', () => {
@@ -163,3 +163,22 @@ test('dock board tags a truck with a next trip; CS offers join only while the tr
     assert.match(app, /round\.onRoad === false \? "" : `<option value="join:/);
     assert.match(app, /เที่ยวถัดไป หลังรอบนี้ขนลง WH3 เสร็จ/);
 });
+
+test('driver phone: dock and finish steps point to the next trip', () => {
+    const round = [{ houseNumber: 'R1', batchId: 'B1' }, { houseNumber: 'R2', batchId: 'B1' }];
+    const next = { value: 'N1', jobs: [{ houseNumber: 'N1', nextTripAfter: { batchId: 'B1' } }] };
+    const other = { value: 'O1', jobs: [{ houseNumber: 'O1', nextTripAfter: { batchId: 'B9' } }] };
+    assert.equal(wizard.findNextTrip([other, next], round, 'R1')?.value, 'N1');
+    assert.equal(wizard.findNextTrip([other], round, 'R1'), null, 'a next trip after another truck is not this one');
+    assert.equal(wizard.findNextTrip([{ value: 'N1', jobs: [{ ...next.jobs[0], routeStartedAt: 'x' }] }], round, 'R1'), null, 'already started');
+    assert.equal(wizard.findNextTrip([{ value: 'N1', jobs: [{ ...next.jobs[0], status: 'Cancelled' }] }], round, 'R1'), null, 'cancelled');
+    assert.equal(wizard.findNextTrip([next], round, 'N1'), null, 'not the job on screen');
+    assert.equal(wizard.findNextTrip([{ value: 'M', jobs: [next.jobs[0], { houseNumber: 'X' }] }], round, 'R1'), null, 'every House must be the next trip');
+    const src = read('../public/legacy/driver-wizard.js');
+    assert.match(src, /id: 'dwDockNext'/);
+    assert.match(src, /ลงสินค้าเสร็จแล้วอย่าเพิ่งเช็คเอาท์ ไปเที่ยวต่อได้ทันที/);
+    assert.match(src, /'ไปเที่ยวต่อ ' \+ t\.jobs/);
+    assert.match(src, /return \['เช็คเอาท์ออกงาน'/, 'check-out stays the main button when there is no next trip');
+    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexthint=1"/);
+});
+
