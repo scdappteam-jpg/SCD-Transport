@@ -47,8 +47,11 @@ function modeEnabled(db) {
     return db?.hr?.settings?.staffAccess?.hrOnly === true;
 }
 
+// SIT test accounts keep their work menus while HR-only mode is on, so the system can be rehearsed
+// on live before the work menus open to real staff. Real codes are SCDxxx, so a SIT code prefix is safe.
 function isLimited(db, actor) {
     if (!actor || EXEMPT_ROLES.has(actor.role)) return false;
+    if (actor.role !== 'Employee' && isTestAccount(actor)) return false;
     return actor.role === 'Employee' || modeEnabled(db);
 }
 
@@ -81,7 +84,7 @@ function setMode(db, { actor, hrOnly, at }) {
 
 const SIT_CODE = /^SIT\d{3}$/i;
 function isTestAccount(user) {
-    return user.isTestAccount === true || SIT_CODE.test(String(user.code || '')) || /^SIT\b/.test(String(user.name || ''));
+    return user.isTestAccount === true || SIT_CODE.test(String(user.code || '')) || /^SIT[_-]/i.test(String(user.code || '')) || /^SIT\b/.test(String(user.name || ''));
 }
 
 // none: cannot sign in yet. issued: has a temporary PIN not yet replaced. ready: set their own PIN.

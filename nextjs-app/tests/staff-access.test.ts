@@ -144,3 +144,14 @@ test('attendance-only phones can open leave/OT and the check-in zone list is all
   assert.match(mobile,/tabs\[0\] === "attendance" && nav !== "hr"/);
   assert.match(html,/id="attEntrySwitch"[\s\S]{0,300}showMnav\('hr'\)/);
 });
+
+test('HR-only mode keeps SIT test accounts on their work menus; real staff and SIT Employee stay limited',()=>{
+  const db=sampleDb();
+  db.users.push({id:'u_team_transport_1',code:'SIT_TRANSPORT_02',name:'SIT_Transport_02',role:'Team_Transport',status:'Active'});
+  db.users.push({id:'u_sit_term',code:'SIT010',name:'SIT ทดสอบ Terminal',role:'Terminal',status:'Active'});
+  db.users.push({id:'u_term',code:'SCD003',name:'เทอร์มินัล',role:'Terminal',status:'Active'});
+  db.users.push({id:'u_sit_emp',code:'SIT020',name:'SIT พนักงาน',role:'Employee',status:'Active'});
+  staffAccess.setMode(db,{actor:admin,hrOnly:true,at:'2026-12-15T04:00:00Z'});
+  for(const id of ['sit-role-driver','u_team_transport_1','u_sit_term'])assert.equal(staffAccess.isLimited(db,by(db,id)),false,id);
+  for(const id of ['u_term','u_wh','u_drv','u_sit_emp'])assert.equal(staffAccess.isLimited(db,by(db,id)),true,id);
+});
