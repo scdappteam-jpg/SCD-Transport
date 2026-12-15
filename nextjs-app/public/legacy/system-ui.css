@@ -468,7 +468,8 @@
   grid-template-areas:
     "house house dest dest"
     "carton date edit remove"
-    "driver driver driver driver";
+    "driver driver driver driver"
+    "units units units units";
   gap: 8px !important;
   width: 100% !important;
   min-width: 0 !important;
@@ -1077,3 +1078,18 @@ html.has-open-popup { overflow: hidden; }
 /* Attendance map: a check-in selfie inside a marker stays inside the 38px circle (Leaflet lifts img max-width). */
 .att-map-marker span{width:100%;height:100%;display:grid;place-items:center;border-radius:50%;overflow:hidden}
 .att-map-marker span img{width:100%!important;height:100%!important;max-width:100%!important;object-fit:cover;display:block;border-radius:50%}
+
+/* เปิดใบงาน: one menu, choose 1 House or several Houses (grouping) */
+.open-mode-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
+.open-mode-switch button { display: grid; gap: 2px; text-align: left; padding: 12px 16px; min-height: 64px; border: 1.5px solid var(--line, #e3eaf3); border-radius: 12px; background: #fff; color: var(--ink, #172033); cursor: pointer; font: inherit; }
+.open-mode-switch button strong { font-size: 16px; }
+.open-mode-switch button small { font-size: 13px; color: var(--muted, #6c7a92); line-height: 1.5; }
+.open-mode-switch button:hover { border-color: #9db7e0; }
+.open-mode-switch button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.open-mode-switch button.active { border-color: var(--blue, #0b4ea2); background: var(--blue-soft, #eaf2ff); }
+.open-mode-switch button.active strong { color: var(--blue, #0b4ea2); }
+@media (max-width: 640px) { .open-mode-switch { grid-template-columns: 1fr; } }
+.approved-job-selector .queue-count { font-size: 13px; font-weight: 500; color: var(--muted, #6c7a92); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.admin-units-note { margin: 6px 0 0; font-size: 14px; color: var(--muted, #6c7a92); }
+.admin-units-note b { color: var(--ink, #172033); }
+.workspace #adminPickupItemRows .admin-row-units, #adminPickupItemRows .admin-row-units { grid-area: units; font-size: 13px; color: #4b5a73; }

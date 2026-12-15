@@ -78,6 +78,7 @@ const state = {
     selectedHouse: "",
     adminQueueGroups: [],
     autoGroupSearch: "",
+    adminQueueSearch: "",
     outboundGroupSearch: "",
     groupingTab: "inbound",
     alertSearch: "",
@@ -648,8 +649,8 @@ const pageCopy = {
         title: "งานปฏิบัติการ / Operations"
     },
     admin: {
-        breadcrumb: "เปิดใบงาน / Job Opening",
-        title: "เปิดใบงาน / งานที่ CS อนุมัติแล้ว"
+        breadcrumb: "เปิดใบงาน · 1 House / Job Opening",
+        title: "เปิดใบงาน · 1 House / งานที่ CS อนุมัติแล้ว"
     },
     warehouse: {
         breadcrumb: "แผนที่คลัง / Warehouse",
@@ -664,8 +665,8 @@ const pageCopy = {
         title: "WH · จองพื้นที่ล่วงหน้า"
     },
     grouping: {
-        breadcrumb: "จัดกลุ่มงาน / Cargo Grouping",
-        title: "จัดกลุ่มงาน / Cargo Grouping"
+        breadcrumb: "เปิดใบงาน · หลาย House / Cargo Grouping",
+        title: "เปิดใบงาน · หลาย House (จัดกลุ่ม)"
     },
     "cargo-history": {
         breadcrumb: "ประวัติใบ Cargo / Cargo History",
@@ -1130,6 +1131,19 @@ function jobPackingLabel(job) {
     return packages.length ? packages.map(([unit, qty]) => `${qty} ${unit}`).join(" / ") : `${job.pieceCount || "-"} ${job.packageType || "ชิ้น"}`;
 }
 
+// The units CS already set on a House ("90 CTN / 6 PLT"), or "" when it has none.
+function houseUnitsLabel(houseNumber) {
+    const job = (state.dashboard?.jobs || []).find(item => item.houseNumber === houseNumber);
+    return job && Object.values(job.packageCounts || {}).some(qty => Number(qty) > 0) ? jobPackingLabel(job) : "";
+}
+
+// Package type that matches the units on a House: two units or more is Mixed.
+function packageTypeFromCounts(job) {
+    const units = Object.entries(job?.packageCounts || {}).filter(([, qty]) => Number(qty) > 0).map(([unit]) => String(unit).toUpperCase());
+    if (units.length > 1) return "Mixed";
+    return ({ CTN: "Carton", PLT: "Pallet", BND: "Bundle" })[units[0]] || "";
+}
+
 let receiptJobs = null;
 let receiptOverview = null;
 function receiptState() {
@@ -1286,7 +1300,8 @@ function setView(view) {
         currentUrl.searchParams.set("view", view);
         window.history.replaceState(null, "", currentUrl);
     }
-    $$("[data-view]").forEach(item => item.classList.toggle("active", item.dataset.view === view));
+    $$("[data-view]").forEach(item => item.classList.toggle("active", item.dataset.view === view || view === "grouping" && item.dataset.view === "admin" && item.classList.contains("nav-item")));
+    $$("[data-open-mode]").forEach(button => { const on = button.dataset.openMode === view; button.classList.toggle("active", on); button.setAttribute("aria-pressed", String(on)); });
     $$(".page").forEach(page => page.classList.toggle("active", page.dataset.page === view));
     const roleTitle = view === "dashboard" ? DASHBOARD_TITLE_BY_ROLE[currentWebUser()?.role || ""] : null;
     $("#breadcrumb").textContent = roleTitle?.breadcrumb || pageCopy[view].breadcrumb;
@@ -1573,6 +1588,13 @@ function addAdminPickupRow(values = {}) {
     row.className = "admin-job-row";
     row.innerHTML = `\n    <input class="admin-row-house" placeholder="House Number" value="${escapeAttr(values.houseNumber || values.house)}">\n    <select class="admin-row-destination">\n      <option value="WH3">WH3 (คลัง)</option>\n      <option value="TG">TG Terminal</option>\n      <option value="TGINT">TG Inter Terminal</option>\n      <option value="BFS">BFS Terminal</option>\n    </select>\n    <input class="admin-row-carton" placeholder="Carton" value="${escapeAttr(values.carton)}">\n    <input class="admin-row-date" type="date" value="${escapeAttr(values.pickupDate || $("#adminPickupDate")?.value)}">\n    <button class="edit-admin-row" type="button">แก้ไข</button>\n    <button class="remove-admin-row" type="button" aria-label="Remove row">×</button>\n    <select class="admin-row-driver" aria-label="คนขับของ House นี้">${adminRowDriverOptions(values.driverId)}</select>\n  `;
     list.appendChild(row);
+    // Show the units CS set on this House under the row (display only).
+    const units = document.createElement("small");
+    units.className = "admin-row-units";
+    const showUnits = () => { const label = houseUnitsLabel(row.querySelector(".admin-row-house").value.trim()); units.textContent = label ? "หน่วย: " + label : ""; units.hidden = !label; };
+    row.appendChild(units);
+    showUnits();
+    row.querySelector(".admin-row-house").addEventListener("input", showUnits);
     row.querySelector(".admin-row-destination").value = values.destination || $("#adminDestination")?.value || "WH3";
     row.querySelector(".edit-admin-row").addEventListener("click", () => openAdminRowModal(row));
     row.querySelector(".remove-admin-row").addEventListener("click", () => {
@@ -1779,13 +1801,19 @@ function cargoSheetHtml(data) {
     const houseValue = row => row.house || row.houseNumber || "";
     const rowCarton = row => row.carton || row.pieceCount || data.pieceCount || "";
     const rowDate = row => row.pickupDate || data.pickupDate || "";
-    const hasPackage = name => packageType.includes(name.toLowerCase());
+    // Units CS set on each House ("90 CTN / 6 PLT") are shown as they are on the form.
+    const unitJob = row => { const house = row.house || row.houseNumber || row.hawb || ""; const job = house && typeof state !== "undefined" ? (state.dashboard?.jobs || []).find(item => item.houseNumber === house) : null; return job && Object.values(job.packageCounts || {}).some(qty => Number(qty) > 0) ? job : null; };
+    const unitRows = visibleRows.filter(row => row.house || row.houseNumber || row.hawb);
+    const unitJobs = unitRows.map(unitJob).filter(Boolean);
+    const allUnits = unitJobs.length && unitJobs.length === unitRows.length;
+    const unitSet = new Set(unitJobs.flatMap(job => Object.entries(job.packageCounts || {}).filter(([, qty]) => Number(qty) > 0).map(([unit]) => String(unit).toUpperCase())));
+    const hasPackage = name => packageType.includes(name.toLowerCase()) || unitSet.has(({ carton: "CTN", pallet: "PLT", bundle: "BND" })[name.toLowerCase()]);
     const shippingYes = String(data.shippingDocument || "").toUpperCase() === "YES";
     const shippingNo = String(data.shippingDocument || "").toUpperCase() === "NO";
     const tick = checked => `<span class="cargo-chk${checked ? " checked" : ""}">${checked ? "&#10003;" : ""}</span>`;
     const show = item => firstValue(item) ? esc(firstValue(item)) : "&nbsp;";
     const rowHouse = row => firstValue(row.house, row.houseNumber, row.house_number, row.hawb, row.HAWB);
-    const rowTotalCarton = row => firstValue(row.carton, row.totalCarton, row.total_carton, row.pieceCount, row.pieces, row.qty, row.QTY, row.amount, data.pieceCount);
+    const rowTotalCarton = row => unitJob(row) ? jobPackingLabel(unitJob(row)) : firstValue(row.carton, row.totalCarton, row.total_carton, row.pieceCount, row.pieces, row.qty, row.QTY, row.amount, data.pieceCount);
     const rowPickupDate = row => firstValue(row.pickupDate, row.pickup_date, row.readyDate, row.READY, data.pickupDate);
     const rowDestCity = row => firstValue(row.dest, row.destCity, row.destinationCity, row.destination_city, row.cityDest, row.airportDest, row.finalDest, row.destAirport, row.DEST, row.destination && ![ "WH3", "TG", "TGINT", "TGINTER", "BFS" ].includes(normalizeRoute(row.destination)) ? row.destination : "", row.flightNo && ![ "TBC" ].includes(row.flightNo) ? row.flightNo : "", data.dest, data.destCity, data.destinationCity, data.destAirport, data.flightNo && ![ "TBC" ].includes(data.flightNo || "") ? data.flightNo : "");
     const rowRouteValue = row => firstValue(row.route, row.routeType, row.route_type, row.terminal, row.destinationRoute, row.destination_route, row.routeDestination, row.route_to_load, row.loadDestination, data.route, data.routeType, data.route_type, data.destination);
@@ -1796,7 +1824,7 @@ function cargoSheetHtml(data) {
     const telValue = firstValue(data.tel, data.phone, data.pickupPhone, primaryRow.tel, primaryRow.phone, primaryRow.PHONE);
     const customerValue = firstValue(data.customer, primaryRow.customer, primaryRow.customerName, primaryRow.customer_name, primaryRow.PICKUP);
     const pickupPlaceValue = firstValue(data.pickupLocation, primaryRow.pickupLocation, primaryRow.pickup_location, primaryRow.placeLoading, primaryRow.place_loading, primaryRow.Address);
-    const totalCartonValue = visibleRows.reduce((sum, row) => sum + (Number(rowTotalCarton(row)) || 0), 0) || firstValue(data.pieceCount, data.amount);
+    const totalCartonValue = allUnits ? csPackingSummary(unitJobs) : visibleRows.reduce((sum, row) => sum + (Number(rowTotalCarton(row)) || 0), 0) || firstValue(data.pieceCount, data.amount);
     return `\n    <div class="cargo-sheet cargo-pickup-a4">\n\n      <div class="cargo-letterhead">\n        <div class="cargo-company-block">\n          <strong>Expeditors (Thailand) Ltd.</strong>\n          <small>Head office : 44th Floor, Empire Tower, Park Wing, No. 1 South Sathorn Road,</small>\n          <small>Yannawa, Sathorn, Bangkok 10120, Thailand</small>\n          <small>Warehouse Office : Free Zone, Suvarnabhumi Airport, Samut Prakarn 10540</small>\n          <small>Tel : (66) 2131-2269-72, (66) 2131-2222 ext. 2269-72 Fax : (66) 2670-1037-8</small>\n        </div>\n        <div class="cargo-logo-col"><div class="cargo-logo-text">Expeditors<sup>&#174;</sup></div>${cargoFlightBlock(data, rawRows)}</div>\n      </div>\n\n      <h2 class="cargo-title">CARGO PICKUP FORM</h2>\n\n      <div class="cargo-form-box">\n\n        <table class="cargo-st cargo-top-table">\n          <tbody>\n            <tr>\n              <td style="width:20%"><span>Pickup Date<br><em>(วันที่รับสินค้า)</em></span><b>${show(data.pickupDate)}</b></td>\n              <td style="width:20%"><span>Pickup Time<br><em>(เวลารับสินค้า)</em></span><b>${show(data.pickupTime || "")}</b></td>\n              <td style="width:35%"><span>Contact<br><em>(ติดต่อ)</em></span><b>${show(contactValue)}</b></td>\n              <td style="width:25%"><span>Tel :<br><em>(โทรศัพท์)</em></span><b>${show(telValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Shipper<br><em>(ชื่อผู้ส่งออก)</em></span><b>${show(customerValue)}</b></td>\n              <td colspan="2"><span>Place Loading<br><em>(สถานที่รับสินค้า)</em></span><b>${show(pickupPlaceValue)}</b></td>\n            </tr>\n            <tr>\n              <td colspan="2"><span>Driver's Name :<br><em>(ชื่อคนขับรถ)</em></span><b>${show(data.driverName)}</b></td>\n              <td><span>Truck License :<br><em>(ทะเบียนรถ)</em></span><b>${show(data.vehiclePlate)}</b></td>\n              <td><span>Type :<br><em>(ประเภทรถ)</em></span><b>${show(data.vehicleType)}</b></td>\n            </tr>\n          </tbody>\n        </table>\n\n        <table class="cargo-dt cargo-house-top">\n          <tbody>\n            ${formRows.map(row => {
         const hasH = !!rowHouse(row);
         return `\n              <tr>\n                <td style="width:22%"><span>HAWB<br><em>(เฮ้าส์แอร์เวย์บิล)</em></span><b>${show(rowHouse(row))}</b></td>\n                <td style="width:18%"><span>Dest<br><em>(เมืองปลายทาง)</em></span><b>${hasH ? show(rowDestCity(row)) : "&nbsp;"}</b></td>\n                <td style="width:20%"><span>Invoice No.<br><em>(เลขที่อินวอยซ์)</em></span><b>${hasH ? show(rowInvoiceNo(row)) : "&nbsp;"}</b></td>\n                <td style="width:15%"><span>Total Carton<br><em>(จำนวนหีบห่อ)</em></span><b>${hasH ? show(rowTotalCarton(row)) : "&nbsp;"}</b></td>\n                <td style="width:12.5%"><span>Booking<br><em>(จำนวนที่จอง)</em></span><b>${hasH ? show(rowBookingNo(row)) : "&nbsp;"}</b></td>\n                <td style="width:12.5%"><span>Actual<br><em>(จำนวนรับจริง)</em></span><b>&nbsp;</b></td>\n              </tr>`;
@@ -1829,7 +1857,11 @@ function updateAdminStepSummaries() {
     const set = (n, text, fallback) => { const el = $("#adminStepSum" + n); if (el) el.textContent = text || fallback; };
     const rows = typeof adminPickupRows === "function" ? adminPickupRows() : [];
     set(1, [ value("adminHouse"), $("#adminCustomer")?.selectedOptions?.[0]?.textContent?.trim() ].filter(Boolean).join(" · "), "House และลูกค้า");
-    set(2, [ rows.length > 1 ? `${rows.length} House` : "", value("adminPieceCount") ? `${value("adminPieceCount")} ชิ้น` : "" ].filter(Boolean).join(" · "), "จำนวนและรายการ House");
+    const unitJobs = rows.map(row => (state.dashboard?.jobs || []).find(job => job.houseNumber === row.houseNumber)).filter(job => job && Object.values(job.packageCounts || {}).some(qty => Number(qty) > 0));
+    const units = unitJobs.length && unitJobs.length === rows.length ? csPackingSummary(unitJobs) : "";
+    set(2, [ rows.length > 1 ? `${rows.length} House` : "", units || (value("adminPieceCount") ? `${value("adminPieceCount")} ชิ้น` : "") ].filter(Boolean).join(" · "), "จำนวนและรายการ House");
+    const note = $("#adminUnitsNote");
+    if (note) { note.hidden = !units; note.innerHTML = units ? `หน่วยจาก CS: <b>${safeHtml(units)}</b>` : ""; }
     set(3, [ value("adminDriverName"), value("adminVehiclePlate"), value("adminVehicleType") ].filter(Boolean).join(" · "), "วันรับ คนขับ ทะเบียน");
     set(4, [ value("adminFlightNo"), value("adminMawb") ? "Master " + value("adminMawb") : "", value("adminFlightTime").replace("T", " ") ].filter(Boolean).join(" · "), "ตรวจแล้วเปิดใบงาน");
     for (let n = 1; n <= ADMIN_STEP_COUNT; n += 1) {
@@ -2234,7 +2266,9 @@ function fillAdminFormFromJob(job) {
     $("#adminPieceCount").value = job.pieceCount || "";
     $("#adminPickupItems").value = pickupItemsToText(job);
     setAdminPickupRows(parsePickupLines($("#adminPickupItems").value));
-    $("#adminPackageType").value = job.packageType || "Carton";
+    const packageSelect = $("#adminPackageType");
+    packageSelect.value = packageTypeFromCounts(job) || job.packageType || "Carton";
+    if (!packageSelect.value) packageSelect.value = "Carton";
     $("#adminDestination").value = job.destination || job.routeType || "WH3";
     $("#adminFlightNo").value = job.flightNo || "";
     if ($("#adminMawb")) $("#adminMawb").value = job.mawbNumber || "";
@@ -12723,6 +12757,28 @@ function bindEvents() {
         state.alertSearch = event.target.value;
         renderAlerts();
     });
+    // Open-job list search: House, Master, customer, Flight, place or units.
+    $("#adminQueueSearch")?.addEventListener("input", event => {
+        state.adminQueueSearch = event.target.value;
+        renderAdminApprovedQueue();
+    });
+    // One menu, two ways: 1 House (admin) or several Houses (grouping). The search carries over.
+    $$("[data-open-mode]").forEach(button => button.addEventListener("click", () => {
+        const mode = button.dataset.openMode;
+        if (mode === "grouping" && state.adminQueueSearch && !state.autoGroupSearch) {
+            state.autoGroupSearch = state.adminQueueSearch;
+            const box = $("#autoGroupSearch");
+            if (box) box.value = state.autoGroupSearch;
+        }
+        if (mode === "admin" && state.autoGroupSearch && !state.adminQueueSearch) {
+            state.adminQueueSearch = state.autoGroupSearch;
+            const box = $("#adminQueueSearch");
+            if (box) box.value = state.adminQueueSearch;
+        }
+        setView(mode);
+        if (mode === "grouping" && typeof renderAdminWorkQueue === "function") renderAdminWorkQueue();
+        if (mode === "admin") renderAdminApprovedQueue();
+    }));
     // The grouping search box filters the auto-group list by customer, date, place, Flight or House.
     $("#autoGroupSearch")?.addEventListener("input", event => {
         state.autoGroupSearch = event.target.value;
@@ -13861,8 +13917,12 @@ function renderAdminApprovedQueue() {
     if (legacyImportPanel) legacyImportPanel.style.setProperty("display", "none", "important");
     const list = $("#adminApprovedQueue");
     if (!list) return;
-    const jobs = adminUnopenedJobs();
-    list.innerHTML = jobs.length ? jobs.map(job => `\n      <button class="queue-job ${state.selectedHouse === job.houseNumber ? "selected" : ""}" type="button" onclick="selectApprovedJobForCargo('${escapeAttr(job.houseNumber)}')">\n        <span class="queue-main"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${safeHtml(job.customerName || "-")} · ${safeHtml(job.flightNo || "ยังไม่มี Flight")} · ${safeHtml(jobPackingLabel(job))}</small></span>\n        <span class="queue-tags"><b class="ok">CS อนุมัติแล้ว</b><b>เลือกเปิดใบ</b></span>\n      </button>`).join("") : `<div class="empty-state compact">ไม่มีงานที่ CS อนุมัติรอเปิดใบ Cargo</div>`;
+    const allJobs = adminUnopenedJobs();
+    const keyword = String(state.adminQueueSearch || "").trim().toLowerCase();
+    const jobs = keyword ? allJobs.filter(job => groupSearchMatches([ job.houseNumber, job.mawbNumber || job.masterNumber, job.customerName, job.flightNo, job.pickupLocation, jobReferenceLabel(job), jobPackingLabel(job) ].join(" "), keyword)) : allJobs;
+    const count = $("#adminQueueCount");
+    if (count) count.textContent = keyword ? `${jobs.length}/${allJobs.length} งาน` : `${allJobs.length} งาน`;
+    list.innerHTML = jobs.length ? jobs.map(job => `\n      <button class="queue-job ${state.selectedHouse === job.houseNumber ? "selected" : ""}" type="button" onclick="selectApprovedJobForCargo('${escapeAttr(job.houseNumber)}')">\n        <span class="queue-main"><strong>${safeHtml(jobReferenceLabel(job))}</strong><small>${safeHtml(job.customerName || "-")} · ${safeHtml(job.flightNo || "ยังไม่มี Flight")} · ${safeHtml(jobPackingLabel(job))}</small></span>\n        <span class="queue-tags"><b class="ok">CS อนุมัติแล้ว</b><b>เลือกเปิดใบ</b></span>\n      </button>`).join("") : (keyword && allJobs.length ? `<div class="empty-state compact">ไม่พบงานที่ตรงกับ "${safeHtml(keyword)}"</div>` : `<div class="empty-state compact">ไม่มีงานที่ CS อนุมัติรอเปิดใบ Cargo</div>`);
 }
 
 // Grouping search: plain text match, or the same text without dashes and spaces so a
