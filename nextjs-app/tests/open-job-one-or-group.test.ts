@@ -89,3 +89,17 @@ test('Cargo Pickup Form shows both units per House and in Grand Total, and ticks
     assert.doesNotMatch(plain, /CTN|PLT/);
     assert.match(plain, /<b>5<\/b>/);
 });
+
+test('the Thai/English label switch keeps unit lists whole ("รวม 5 CTN / 3 PLT")', () => {
+    for (const lang of ['th', 'en']) {
+        const c = vm.createContext({ state: { lang } });
+        vm.runInContext(fn('localizeText'), c);
+        const t = (s: string) => vm.runInContext(`localizeText(${JSON.stringify(s)})`, c);
+        assert.equal(t('รวม 5 CTN / 3 PLT'), 'รวม 5 CTN / 3 PLT');
+        assert.equal(t('2 งาน · 5 CTN / 3 PLT'), '2 งาน · 5 CTN / 3 PLT');
+        assert.equal(t('หน่วย: 90 CTN / 6 PLT'), 'หน่วย: 90 CTN / 6 PLT');
+        // Real Thai / English label pairs still switch.
+        assert.equal(t('จำนวนสินค้า / Piece Count'), lang === 'th' ? 'จำนวนสินค้า' : 'Piece Count');
+        assert.equal(t('รอดำเนินการ / Pending'), lang === 'th' ? 'รอดำเนินการ' : 'Pending');
+    }
+});
