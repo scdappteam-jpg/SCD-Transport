@@ -103,3 +103,32 @@ test('the right PIN works straight after many wrong ones',()=>{
  for(let i=0;i<8;i++)assert.throws(()=>auth.authenticate(db,{login:'EMP001',pin:'000000',deviceToken:tokenA,deviceLabel:'Phone A',at}),(error:any)=>/PIN_WRONG/.test(error.code));
  assert.equal(auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at}).user.id,'EMP-1');
 });
+
+test('"ไม่ใช่ฉัน" ends the session and gives the old phone back; nothing stays tied to the new phone',()=>{
+ const db=fixture();auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at});
+ const later='2026-11-19T05:00:00.000Z',result=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenB,deviceLabel:'Phone B',at:later});
+ assert.equal(result.created,true);assert.equal(result.replacedIds.length,1);
+ const session:any={id:'S1',userId:'EMP-1',authenticationMethod:'PIN+DeviceBinding',expiresAt:'2026-11-20T00:00:00.000Z',newBindingId:result.binding.id,replacedBindingIds:result.replacedIds};
+ const rejectedAt='2026-11-19T05:01:00.000Z';
+ assert.deepEqual(auth.rejectIdentity(db,session,rejectedAt),{ok:true,bindingUndone:true});
+ assert.equal(session.expiresAt,rejectedAt);
+ const active=db.attendanceDeviceBindings.filter((item:any)=>item.status==='Active');
+ assert.equal(active.length,1);assert.equal(active[0].deviceLabel,'Phone A');assert.equal(active[0].replacedAt,undefined);
+ assert.equal(db.attendanceDeviceBindings.find((item:any)=>item.id===result.binding.id).status,'Rejected');
+ assert.equal(db.hr.auditLogs.at(-1).action,'AttendanceIdentityRejected');
+ assert.equal(auth.listDeviceEvents(db,{id:'A',role:'Admin'},{now:Date.parse(rejectedAt)+1000}).events[0].action,'AttendanceIdentityRejected');
+});
+
+test('"ไม่ใช่ฉัน" on a phone that was already bound keeps that binding and only ends the session',()=>{
+ const db=fixture(),first=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at});
+ const again=auth.authenticate(db,{login:'EMP001',pin:'482905',deviceToken:tokenA,deviceLabel:'Phone A',at});
+ assert.equal(again.created,false);
+ const session:any={id:'S2',userId:'EMP-1',authenticationMethod:'PIN+DeviceBinding',expiresAt:'2026-11-20T00:00:00.000Z'};
+ assert.equal(auth.rejectIdentity(db,session,at).bindingUndone,false);
+ assert.equal(db.attendanceDeviceBindings.find((item:any)=>item.id===first.binding.id).status,'Active');
+});
+
+test('the is-this-you card shows code, name, nickname, position and department only',()=>{
+ const db:any={users:[{id:'EMP-1',code:'EMP001',name:'Employee One',nickname:'One',pinHash:'x',role:'Driver'}],hr:{employeeProfiles:{'EMP-1':{position:'Driver',department:'WH3',salary:99999}}}};
+ assert.deepEqual(auth.identityCard(db,db.users[0]),{code:'EMP001',name:'Employee One',nickname:'One',position:'Driver',department:'WH3'});
+});

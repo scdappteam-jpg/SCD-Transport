@@ -265,6 +265,57 @@ function setupMobileFieldLoginToggle() {
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", setupMobileFieldLoginToggle);
 else setupMobileFieldLoginToggle();
 
+// "ใช่คุณหรือไม่" after a right password/PIN: show code, name, nickname and
+// position. Resolves true on "ใช่ ฉันเอง"; on "ไม่ใช่ฉัน" the server ends the
+// session (/api/auth/not-me), the form is cleared and it resolves false.
+function confirmMobileIdentity(data) {
+    const modal = $("#mobileIdentityModal");
+    if (!modal) return Promise.resolve(true);
+    const who = data.identity || { code: data.user?.code || "", name: data.user?.name || "", nickname: data.user?.nickname || "" };
+    const job = [ who.position, who.department ].filter(Boolean).join(" · ");
+    const card = $("#mobileIdentityCard");
+    card.replaceChildren();
+    const row = (label, value, cls) => {
+        if (!value) return;
+        const dt = document.createElement("dt"), dd = document.createElement("dd");
+        dt.textContent = label; dd.textContent = value; if (cls) dd.className = cls;
+        card.append(dt, dd);
+    };
+    row("รหัสพนักงาน", who.code || "-", "id-code");
+    row("ชื่อ-นามสกุล", who.name || "-", "id-name");
+    row("ชื่อเล่น", who.nickname);
+    row("ตำแหน่ง", job);
+    const yes = $("#mobileIdentityYes"), no = $("#mobileIdentityNo");
+    // The busy pop-up of the sign-in must not cover this question.
+    window.SCDWaitPopup?.hide?.();
+    modal.classList.add("show");
+    modal.setAttribute("aria-hidden", "false");
+    yes.focus();
+    return new Promise(resolve => {
+        const close = () => { modal.classList.remove("show"); modal.setAttribute("aria-hidden", "true"); yes.onclick = null; no.onclick = null; };
+        yes.onclick = () => { close(); window.SCDWaitPopup?.show?.("กำลังเข้าสู่ระบบ…"); resolve(true); };
+        no.onclick = async () => {
+            no.disabled = true; no.textContent = "กำลังยกเลิก…";
+            try {
+                const res = await mobileFetch(apiUrl("/api/auth/not-me"), { method: "POST", headers: { Authorization: `Bearer ${data.token}` } });
+                if (!res.ok && res.status !== 401) throw new Error((await res.json().catch(() => ({}))).error || "ยกเลิกไม่สำเร็จ กรุณากดอีกครั้ง");
+            } catch (error) {
+                no.disabled = false; no.textContent = "ไม่ใช่ฉัน · กรอกรหัสใหม่";
+                toast(error.message || "ยกเลิกไม่สำเร็จ");
+                return;
+            }
+            no.disabled = false; no.textContent = "ไม่ใช่ฉัน · กรอกรหัสใหม่";
+            close();
+            localStorage.removeItem(MOBILE_SESSION_TOKEN_KEY);
+            if ($("#mobileUserSelect")) $("#mobileUserSelect").value = "";
+            if ($("#mobileLoginPassword")) $("#mobileLoginPassword").value = "";
+            $("#mobileLoginStatus").textContent = "ยกเลิกแล้ว ยังไม่ได้เข้าระบบ กรอกรหัสพนักงานของตัวเองให้ถูก แล้วใส่ PIN อีกครั้ง";
+            $("#mobileUserSelect")?.focus();
+            resolve(false);
+        };
+    });
+}
+
 function requestMobileCredentialChange(data, fallbackUserId) {
     pendingMobileCredential = { token: data.token, userId: data.user?.id || fallbackUserId };
     localStorage.setItem(MOBILE_SESSION_TOKEN_KEY, data.token);
@@ -354,6 +405,8 @@ async function submitMobileLoginNow() {
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.token) {
+            // Right password: ask "is this you?" first. "Not me" ends the session.
+            if (!(await confirmMobileIdentity(data))) return;
             if (data.user?.mustChangePassword || data.user?.mustChangePin) {
                 requestMobileCredentialChange(data, userId);
                 return;

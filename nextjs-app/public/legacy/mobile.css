@@ -1460,3 +1460,4 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .fo-point-who small{color:#5C6B82;font-size:12px;font-weight:400;overflow-wrap:anywhere}
 .fo-point-row em{flex:none;white-space:nowrap}
 #foMapSearch{margin-bottom:8px;font-size:16px}
+.mobile-identity-modal h2{color:var(--line)}.mobile-identity-card{margin:0 0 16px;padding:12px 14px;border-radius:14px;background:var(--blue-soft);display:grid;gap:0;text-align:left}.mobile-identity-card dt{color:#475569;font-size:13px;margin-top:6px}.mobile-identity-card dt:first-child{margin-top:0}.mobile-identity-card dd{margin:0;font-size:16px;line-height:1.5;overflow-wrap:break-word;word-break:normal;line-break:strict}.mobile-identity-card .id-code{font-size:24px;font-weight:600;letter-spacing:.5px}.mobile-identity-card .id-name{font-size:19px;font-weight:600}.mobile-identity-modal .mobile-identity-no{margin-top:10px;color:#b91c1c;background:#fff;border:2px solid #fca5a5}

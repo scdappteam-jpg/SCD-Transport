@@ -14,7 +14,8 @@ function readReset():ResetRequest|null{
  try{const value=JSON.parse(localStorage.getItem(RESET_KEY)||"null") as ResetRequest|null;if(!value?.token||Date.now()-Date.parse(value.at)>RESET_MAX_AGE_MS){localStorage.removeItem(RESET_KEY);return null;}return value;}catch{return null;}
 }
 const timeOf=(iso:string)=>new Date(iso).toLocaleString("th-TH",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
-type LoginResult={token?:string;sharedDevice?:boolean;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
+type Identity={code:string;name:string;nickname?:string;position?:string;department?:string};
+type LoginResult={token?:string;sharedDevice?:boolean;identity?:Identity;user?:{id:string;code?:string;name:string;nickname?:string;role?:string;status?:string;mustChangePin?:boolean;mustChangePassword?:boolean};error?:string};
 
 function deviceToken(){
  let value=localStorage.getItem(DEVICE_KEY)||"";
@@ -28,7 +29,7 @@ function deviceLabel(){
 }
 
 export default function AttendanceAuthPage(){
- const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);const [sharedWarning,setSharedWarning]=useState<LoginResult|null>(null);const [reset,setReset]=useState<ResetRequest|null>(null);
+ const [login,setLogin]=useState("");const [pin,setPin]=useState("");const [status,setStatus]=useState("");const [busy,setBusy]=useState(false);const [pending,setPending]=useState<LoginResult|null>(null);const [nextPin,setNextPin]=useState("");const [confirmPin,setConfirmPin]=useState("");const [showPin,setShowPin]=useState(false);const [sharedWarning,setSharedWarning]=useState<LoginResult|null>(null);const [reset,setReset]=useState<ResetRequest|null>(null);const [confirmMe,setConfirmMe]=useState<LoginResult|null>(null);
  // Show this phone's open forgot-PIN request, and check it every 20 s until Admin has reset the PIN.
  // Read after the first paint: localStorage does not exist while the page is prerendered.
  useEffect(()=>{const timer=setTimeout(()=>{const saved=readReset();if(saved){setReset(saved);setLogin(current=>current||saved.login);}},0);return()=>clearTimeout(timer);},[]);
@@ -58,10 +59,24 @@ export default function AttendanceAuthPage(){
    finally{clearTimeout(timer);}
    const data=await response.json().catch(()=>({})) as LoginResult;if(!response.ok)throw new Error(data.error||"ยืนยันอุปกรณ์ไม่ได้ กรุณากดอีกครั้ง");
    localStorage.setItem(SESSION_KEY,data.token||"");localStorage.removeItem(RESET_KEY);
-   // This phone is also another employee's attendance device: warn first, then go on.
-   if(data.sharedDevice){setSharedWarning(data);setStatus("");return;}
-   continueAfterLogin(data);
+   // Right PIN: first ask "is this you?" with the code and name, so nobody signs in as someone else by mistake.
+   setStatus("");setConfirmMe(data);
+
   }catch(error){setStatus(error instanceof Error?error.message:"ยืนยันไม่ได้");}finally{setBusy(false);}
+ }
+ // "ใช่ ฉันเอง": go on (shared-phone warning first when this phone is someone else's too).
+ function confirmIdentity(){
+  const data=confirmMe;setConfirmMe(null);if(!data)return;
+  if(data.sharedDevice){setSharedWarning(data);return;}
+  continueAfterLogin(data);
+ }
+ // "ไม่ใช่ฉัน": the server ends this session and undoes the phone binding; back to the empty form.
+ async function rejectIdentity(){
+  const data=confirmMe;if(!data)return;setBusy(true);
+  try{const response=await fetch("/api/auth/not-me",{method:"POST",headers:{Authorization:`Bearer ${data.token||""}`}});if(!response.ok&&response.status!==401){const body=await response.json().catch(()=>({})) as {error?:string};throw new Error(body.error||"ยกเลิกไม่สำเร็จ กรุณากดอีกครั้ง");}
+   localStorage.removeItem(SESSION_KEY);setConfirmMe(null);setLogin("");setPin("");
+   setStatus("ยกเลิกแล้ว ยังไม่ได้ลงเวลา กรอกรหัสพนักงานของตัวเองให้ถูก แล้วใส่ PIN อีกครั้ง");}
+  catch(error){setStatus(error instanceof Error?error.message:"ยกเลิกไม่สำเร็จ");}finally{setBusy(false);}
  }
  function continueAfterLogin(data:LoginResult){
   if(data.user?.mustChangePin||data.user?.mustChangePassword){setPending(data);setStatus("เข้าใช้ครั้งแรก กรุณาตั้ง PIN ใหม่ก่อนใช้งาน");return;}
@@ -84,13 +99,31 @@ export default function AttendanceAuthPage(){
    <button type="button" className={styles.resetCancel} onClick={()=>{localStorage.removeItem(RESET_KEY);setReset(null);}}>{reset.status==="Done"?"ซ่อน":"ยกเลิกการติดตาม"}</button>
   </div>:null}
   {!pending?<form onSubmit={begin} className={styles.form}><label>รหัสพนักงาน / Username<input value={login} onChange={e=>setLogin(e.target.value)} autoComplete="username" required placeholder="สแกนบัตรหรือพิมพ์รหัส"/></label><label>PIN ตัวเลข 6 หลัก<span className={styles.pinWrap}><input value={pin} onChange={e=>setPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="current-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังตรวจสอบ…":"ยืนยัน PIN และเข้าหน้าลงเวลา"}</button><button type="button" className={styles.forgot} onClick={forgotPin} disabled={busy}>ลืมรหัส</button><a href="/legacy/mobile.html">กลับศูนย์รวมพนักงาน</a></form>:<form onSubmit={saveCredential} className={styles.form}><h2>ตั้ง PIN ครั้งแรก</h2><p>PIN ใหม่นี้ใช้ชุดเดียวกันทั้งระบบงาน ทะเบียนบุคลากร และการลงเวลา</p><label>PIN ใหม่ 6 หลัก<span className={styles.pinWrap}><input value={nextPin} onChange={e=>setNextPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><label>ยืนยัน PIN ใหม่<span className={styles.pinWrap}><input value={confirmPin} onChange={e=>setConfirmPin(e.target.value.replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="new-password" type={showPin?"text":"password"} pattern="[0-9]{6}" required placeholder="••••••"/><PinEye shown={showPin} toggle={()=>setShowPin(v=>!v)}/></span></label><button disabled={busy}>{busy?"กำลังบันทึก…":"บันทึก PIN และเข้าใช้งาน"}</button></form>}
-  <p className={styles.status} role="status">{status}</p>{sharedWarning?<div className={styles.overlay} role="alertdialog" aria-modal="true" aria-labelledby="shared-title" aria-describedby="shared-body"><div className={styles.dialog}>
+  <p className={styles.status} role="status">{status}</p>{confirmMe?<IdentityDialog data={confirmMe} busy={busy} onYes={confirmIdentity} onNo={rejectIdentity}/>:null}{sharedWarning?<div className={styles.overlay} role="alertdialog" aria-modal="true" aria-labelledby="shared-title" aria-describedby="shared-body"><div className={styles.dialog}>
    <h2 id="shared-title">เครื่องนี้มีพนักงานคนอื่นใช้ลงเวลาด้วย</h2>
    <p id="shared-body">ไม่ควรใช้โทรศัพท์เครื่องเดียวกันลงเวลาแทนกัน ให้แต่ละคนใช้เครื่องของตัวเอง ระบบบันทึกการใช้เครื่องร่วมกันและแจ้งหัวหน้ากับแอดมินแล้ว</p>
    <button type="button" autoFocus onClick={()=>{const data=sharedWarning;setSharedWarning(null);continueAfterLogin(data);}}>รับทราบ ใช้งานต่อ</button>
   </div></div>:null}
   <small>อุปกรณ์ที่ใช้ยืนยันจะถูกผูกกับบัญชีนี้อัตโนมัติ เปลี่ยนโทรศัพท์ได้เองโดยยืนยัน PIN บนเครื่องใหม่ ระบบบันทึกการเปลี่ยนเครื่องไว้ให้หัวหน้าตรวจ</small>
  </section></main>;
+}
+
+// "ใช่คุณหรือไม่": shown after a right PIN, before anything else happens.
+function IdentityDialog({data,busy,onYes,onNo}:{data:LoginResult;busy:boolean;onYes:()=>void;onNo:()=>void}){
+ const who=data.identity||{code:data.user?.code||"",name:data.user?.name||"",nickname:data.user?.nickname||""};
+ const job=[who.position,who.department].filter(Boolean).join(" · ");
+ return <div className={styles.overlay} role="alertdialog" aria-modal="true" aria-labelledby="me-title" aria-describedby="me-card"><div className={`${styles.dialog} ${styles.meDialog}`}>
+  <h2 id="me-title">ใช่คุณหรือไม่</h2>
+  <p>ตรวจชื่อให้ตรงกับตัวเองก่อนลงเวลา</p>
+  <dl id="me-card" className={styles.meCard}>
+   <dt>รหัสพนักงาน</dt><dd className={styles.meCode}>{who.code||"-"}</dd>
+   <dt>ชื่อ-นามสกุล</dt><dd className={styles.meName}>{who.name||"-"}</dd>
+   {who.nickname?<><dt>ชื่อเล่น</dt><dd>{who.nickname}</dd></>:null}
+   {job?<><dt>ตำแหน่ง</dt><dd>{job}</dd></>:null}
+  </dl>
+  <button type="button" autoFocus onClick={onYes} disabled={busy}>ใช่ ฉันเอง · ไปต่อ</button>
+  <button type="button" className={styles.meNo} onClick={onNo} disabled={busy}>{busy?"กำลังยกเลิก…":"ไม่ใช่ฉัน · กรอกรหัสใหม่"}</button>
+ </div></div>;
 }
 
 // Eye button: show or hide the PIN while typing (all PIN boxes on this page together).

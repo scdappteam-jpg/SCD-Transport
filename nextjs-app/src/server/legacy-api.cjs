@@ -4270,7 +4270,7 @@ async function handleApi(req, res, pathname) {
         const totalMs = Date.now() - signInStarted;
         res.setHeader("Server-Timing", `auth;dur=${authMs}, session;dur=${totalMs - authMs}, total;dur=${totalMs}`);
         if (totalMs > 5000) console.warn(`[auth] slow sign-in: auth ${authMs} ms, session save ${totalMs - authMs} ms`);
-        return sendJson(res, 200, { ok: true, token, expiresInSeconds: Math.round(ttlMs / 1e3), user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true } });
+        return sendJson(res, 200, { ok: true, token, expiresInSeconds: Math.round(ttlMs / 1e3), user: { id: user.id, code: user.code, name: user.name, nickname: user.nickname || "", role: user.role, hrOnly: staffAccess.isLimited(db, user), mustChangePassword: user.mustChangePassword === true, mustChangePin: user.mustChangePin === true }, identity: attendanceDeviceAuth.identityCard(db, user) });
     }
     if (req.method === "POST" && pathname === "/api/auth/device/login") {
         const payload = await parseBody(req);
@@ -4284,7 +4284,7 @@ async function handleApi(req, res, pathname) {
             const token=crypto.randomBytes(32).toString('base64url');
             const ttlMs=sessionPolicy.sessionTtlMs(user,true);
             db.authSessions=sessionPolicy.sessionsBeforeNewLogin(db.authSessions,user.id);
-            db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+ttlMs).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso()});
+            db.authSessions.push({id:`SES-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,userId:user.id,tokenHash:crypto.createHash('sha256').update(token).digest('hex'),createdAt:nowIso(),expiresAt:new Date(Date.now()+ttlMs).toISOString(),authenticationMethod:'PIN+DeviceBinding',deviceBindingId:result.binding.id,deviceVerifiedAt:nowIso(),...(result.created?{newBindingId:result.binding.id,replacedBindingIds:result.replacedIds}:{})});
             writeDb(db);
             if(sharedStateEnabled()){
                 // A new device binding must reach the shared state before the
@@ -4292,7 +4292,7 @@ async function handleApi(req, res, pathname) {
                 try{await Promise.all([result.created?flushMutationPersistence():null,scheduleAuthSessionPersist(db.authSessions)]);}
                 catch(error){return sendJson(res,503,{error:'บันทึกการเข้าสู่ระบบไม่สำเร็จ กรุณากดลองอีกครั้ง',code:'DEVICE_SESSION_SAVE_FAILED'});}
             }
-            return sendJson(res,200,{ok:true,token,sharedDevice:result.sharedWith.length>0,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true}});
+            return sendJson(res,200,{ok:true,token,sharedDevice:result.sharedWith.length>0,expiresInSeconds:Math.round(ttlMs/1e3),user:{id:user.id,code:user.code,name:user.name,nickname:user.nickname||'',role:user.role,hrOnly:staffAccess.isLimited(db,user),mustChangePassword:user.mustChangePassword===true,mustChangePin:user.mustChangePin===true},identity:attendanceDeviceAuth.identityCard(db,user)});
         }catch(error){if(error.code==='PIN_WRONG'||error.code==='INITIAL_PIN_WRONG')notifyPinFailures(db,attendanceDeviceAuth.findUser(db,payload.login));if(error.code!=='AUTH_FAILED'||attendanceDeviceAuth.findUser(db,payload.login))writeDb(db);return sendJson(res,Number(error.statusCode)||400,{error:error.message,code:error.code||'DEVICE_LOGIN_FAILED',requestId:error.requestId});}
     }
     if (req.method === "POST" && pathname === "/api/auth/device/forgot-pin") {
@@ -4330,6 +4330,22 @@ async function handleApi(req, res, pathname) {
         return res.end(mapTiles.script());
     }
     // Sign-out: end this session on the server and drop the file cookie.
+    // "ไม่ใช่ฉัน" on the is-this-you pop-up after sign-in: end the session and
+    // undo the phone binding that sign-in made. Logged for Admin.
+    if (req.method === "POST" && pathname === "/api/auth/not-me") {
+        const token = storageAccess.bearerToken(req);
+        const tokenHash = token ? crypto.createHash("sha256").update(token).digest("hex") : "";
+        const session = tokenHash ? (db.authSessions || []).find(item => item.tokenHash === tokenHash && !item.kind && Date.parse(item.expiresAt) > Date.now()) : null;
+        if (!session) return sendJson(res, 401, { error: "Session หมดอายุ กรุณาเข้าสู่ระบบใหม่", code: "SESSION_EXPIRED" });
+        const result = attendanceDeviceAuth.rejectIdentity(db, session, nowIso());
+        writeDb(db);
+        if (sharedStateEnabled()) {
+            try { await Promise.all([ result.bindingUndone ? flushMutationPersistence() : null, scheduleAuthSessionPersist(db.authSessions) ]); }
+            catch (error) { return sendJson(res, 503, { error: "บันทึกไม่สำเร็จ กรุณากดอีกครั้ง", code: "NOT_ME_SAVE_FAILED" }); }
+        }
+        res.setHeader("Set-Cookie", storageAccess.cookieHeader(req, ""));
+        return sendJson(res, 200, { ok: true });
+    }
     if (req.method === "POST" && pathname === "/api/auth/logout") {
         const token = storageAccess.bearerToken(req);
         if (token) {
