@@ -56,9 +56,9 @@ test('all provisioned roles have explicit mobile access; unknown roles get no op
   for (const role of ['WH_Staff', 'WH3_TeamLeader']) assert.deepEqual(tabs(role), ['inbound', 'quality', 'move', 'photos', 'outbound', 'attendance'], role);
   assert.deepEqual(tabs('Team_Transport'), ['inbound', 'outbound', 'photos', 'attendance']);
   assert.deepEqual(tabs('EI_Customer'), ['outbound']);
-  assert.deepEqual(tabs('Terminal'), ['outbound', 'photos']);
-  assert.deepEqual(tabs('Check_House'), ['outbound', 'quality', 'photos']);
-  assert.deepEqual(tabs('Billing'), ['billing', 'photos']);
+  assert.deepEqual(tabs('Terminal'), ['outbound', 'photos', 'attendance']);
+  assert.deepEqual(tabs('Check_House'), ['outbound', 'quality', 'photos', 'attendance']);
+  assert.deepEqual(tabs('Billing'), ['billing', 'photos', 'attendance']);
   assert.deepEqual(tabs('unrecognised-role'), []);
 });
 

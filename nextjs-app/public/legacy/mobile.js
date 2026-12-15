@@ -706,9 +706,9 @@ function allowedMobileTabs(role) {
     if (role === "WH3_TeamLeader") return [ "inbound", "quality", "move", "photos", "outbound", "attendance" ];
     if (role === "Team_Transport") return [ "inbound", "outbound", "photos", "attendance" ];
     if (role === "EI_Customer") return [ "outbound" ];
-    if (role === "Check_House") return [ "outbound", "quality", "photos" ];
-    if (role === "Terminal") return [ "outbound", "photos" ];
-    if (role === "Billing") return [ "billing", "photos" ];
+    if (role === "Check_House") return [ "outbound", "quality", "photos", "attendance" ];
+    if (role === "Terminal") return [ "outbound", "photos", "attendance" ];
+    if (role === "Billing") return [ "billing", "photos", "attendance" ];
     if ([ "Admin", "Executive" ].includes(role)) return [ "pickup", "inbound", "quality", "move", "photos", "outbound", "billing", "attendance" ];
     return [];
 }
