@@ -341,6 +341,10 @@ body.sidebar-collapsed .app-shell{background:var(--r-navy)!important}
 .scd-ask-a{display:flex;gap:9px;justify-content:flex-end;margin-top:20px}
 .scd-ask-a button{min-height:40px;padding:0 20px;border-radius:9px;font-family:inherit;font-size:13px;
   border:1px solid var(--r-line);background:#fff;color:var(--r-ink2);cursor:pointer}
+.scd-choice{display:grid;gap:8px;margin-top:14px}
+.scd-choice-btn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:52px;padding:10px 14px;border:1px solid #cfdcee;border-radius:10px;background:#f7faff;color:#152033;font-family:inherit;font-size:14px;text-align:left;cursor:pointer}
+.scd-choice-btn:hover,.scd-choice-btn:focus-visible{border-color:#0b4ea2;background:#eaf2ff;outline:2px solid #0b4ea2;outline-offset:1px}
+.scd-choice-btn small{color:#5c6b82;font-size:12px}
 .scd-ask-a .primary{background:var(--r-pri);border-color:var(--r-pri);color:#fff}
 /* Narrower screens keep the status and time left readable. A hidden cell leaves the grid,
    so the column list must drop its column too (an empty column shifted every later cell). */

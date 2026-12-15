@@ -10,7 +10,8 @@ const core = require('../../public/legacy/receipt-core/index.js');
 const UNITS = ['PLT', 'CTN', 'BUNDLE'];
 const OPEN = ['Pending', 'InvoiceRequested'];
 const REQUESTERS = ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff'];
-const REVIEWERS = ['CS', 'Admin', 'Executive'];
+// Transport admins confirm with CS by phone, so they review too.
+const REVIEWERS = ['Team_Transport', 'CS', 'Admin', 'Executive'];
 
 function fail(message, statusCode = 422) { throw Object.assign(new Error(message), { statusCode }); }
 const text = (value, max = 1000) => String(value ?? '').trim().slice(0, max);
@@ -71,7 +72,7 @@ function openCorrection(job) {
 // CS / Admin decision. 'approve' changes the plan; the route then records the
 // WH3 receipt. 'new-invoice' waits for a new invoice from the customer.
 function review(job, payload, actor, at) {
-    if (!REVIEWERS.includes(actor?.role)) fail('เฉพาะ CS หรือ Admin เท่านั้น', 403);
+    if (!REVIEWERS.includes(actor?.role)) fail('เฉพาะทีม Transport หรือ Admin เท่านั้น', 403);
     const item = openCorrection(job);
     if (item.status !== 'Pending') fail('รออินวอยใหม่อยู่ แนบอินวอยใหม่ก่อนตรวจอีกครั้ง', 409);
     const note = text(payload.note);
