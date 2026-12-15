@@ -722,6 +722,8 @@ function localizeText(text) {
     // A slash also separates package units, references, dates and warnings.
     // Only a pair of different-language labels is a translation candidate.
     if (leftHasThai === rightHasThai) return text;
+    // "รวม 5 CTN / 3 PLT": the right side is another count + unit, not English.
+    if (/^\d[\d,.]*\s*[A-Za-z]{2,5}\b/.test(right) && /\d[\d,.]*\s*[A-Za-z]{2,5}$/.test(left)) return text;
     if (state.lang === "th") return leftHasThai || !rightHasThai ? left : right;
     return !leftHasThai || rightHasThai ? left : right;
 }

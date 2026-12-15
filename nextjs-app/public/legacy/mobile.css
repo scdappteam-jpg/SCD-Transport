@@ -1452,3 +1452,11 @@ body.attendance-entry #mnav-profile{padding-bottom:90px}
 .fo-wh-houses{margin:6px 0 12px;padding-left:18px;line-height:1.8}
 .fo-bottomnav button[hidden]{display:none!important}
 #foBottomNav{grid-template-columns:none!important;grid-auto-flow:column!important;grid-auto-columns:minmax(0,1fr)!important}
+
+/* Today's points: buttons default to white text; keep the names readable. */
+.fo-point-row{color:#152033!important}
+.fo-point-who{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.fo-point-who b{color:#152033;font-weight:600;overflow-wrap:anywhere}
+.fo-point-who small{color:#5C6B82;font-size:12px;font-weight:400;overflow-wrap:anywhere}
+.fo-point-row em{flex:none;white-space:nowrap}
+#foMapSearch{margin-bottom:8px;font-size:16px}
