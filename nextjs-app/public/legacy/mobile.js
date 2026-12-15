@@ -4459,9 +4459,45 @@ async function renderStaffMap(force) {
         }).join("");
     }
     foState._mapPoints = points;
-    if (list) {
-        list.innerHTML = points.map((p, i) => `\n      <button type="button" class="fo-point-row" onclick="foOpenMapSheet(${i})">\n        <span class="ct-att-dot ${p.type === "out" ? "out" : "on"}"></span>\n        <b>${p.rec.userName || "-"}</b>\n        <em>${p.type === "out" ? "สิ้นสุด" : "เริ่มงาน"} ${formatBangkokMobile(p.time).slice(-8, -3)}</em>\n      </button>`).join("");
+    foRenderPointList();
+}
+
+// "SCD012 · ต้น" on the first line; the full name (when a nickname is shown) and position below.
+function foPersonLabel(rec) {
+    const main = [ rec.userCode, rec.userNickname || rec.userName ].filter(Boolean).join(" · ") || "-";
+    const sub = [ rec.userNickname && rec.userName ? rec.userName : "", rec.userPosition || "" ].filter(Boolean).join(" · ");
+    return { main, sub };
+}
+
+function foPointMatches(p, q) {
+    if (!q) return true;
+    const r = p.rec;
+    return [ r.userCode, r.userName, r.userNickname, r.userPosition, r.zone, r.checkInLocationName ]
+        .some(v => String(v || "").toLowerCase().includes(q));
+}
+
+function foRenderPointList() {
+    const list = $("#foMapList");
+    if (!list) return;
+    const points = foState._mapPoints || [];
+    const q = String($("#foMapSearch")?.value || "").trim().toLowerCase();
+    const shown = points.map((p, i) => ({ p, i })).filter(({ p }) => foPointMatches(p, q));
+    const sub = $("#foMapListSub");
+    if (sub && points.length) {
+        const people = new Set(shown.map(({ p }) => p.rec.userId)).size;
+        sub.textContent = q ? `พบ ${shown.length}/${points.length} จุด · ${people} คน` : `${points.length} จุด · ${new Set(points.map(p => p.rec.userId)).size} คน`;
     }
+    if (!shown.length) {
+        list.innerHTML = points.length ? `<div class="fo-empty" style="padding:20px 8px">ไม่พบพนักงานที่ตรงกับ "${escapeHtmlMobile(q)}"</div>` : "";
+        return;
+    }
+    list.innerHTML = shown.map(({ p, i }) => {
+        const who = foPersonLabel(p.rec);
+        return `<button type="button" class="fo-point-row" onclick="foOpenMapSheet(${i})">` +
+            `<span class="ct-att-dot ${p.type === "out" ? "out" : "on"}"></span>` +
+            `<span class="fo-point-who"><b>${escapeHtmlMobile(who.main)}</b>${who.sub ? `<small>${escapeHtmlMobile(who.sub)}</small>` : ""}</span>` +
+            `<em>${p.type === "out" ? "สิ้นสุด" : "เริ่มงาน"} ${formatBangkokMobile(p.time).slice(-8, -3)}</em></button>`;
+    }).join("");
 }
 
 function foOpenMapSheet(idx) {
@@ -4470,7 +4506,8 @@ function foOpenMapSheet(idx) {
     const sheet = $("#mapSheet");
     const body = $("#mapSheetBody");
     if (!sheet || !body) return;
-    body.innerHTML = `\n    <strong>${p.rec.userName || "-"} ${foUntaggedBadge(p.rec)}</strong>\n    <p>${p.type === "out" ? "จุดสิ้นสุดงาน" : "จุดเริ่มงาน"} · ${formatBangkokMobile(p.time)}</p>\n    <p>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.rec.zone ? ` · โซน ${p.rec.zone}` : ""}${p.rec.jobType ? ` · ${p.rec.jobType}` : ""}</p>\n    <div class="confirm-sheet-actions">\n      <button type="button" onclick="document.getElementById('mapSheet').hidden=true" style="background:#f1f5f9;border:none;color:#475569">ปิด</button>\n      <button type="button" onclick="window.open('${mapLinkUrl(p.lat, p.lon)}','_blank')" style="background:#0b4ea2;border:none;color:#fff">เปิดแผนที่</button>\n    </div>`;
+    const who = foPersonLabel(p.rec);
+    body.innerHTML = `\n    <strong>${escapeHtmlMobile(who.main)} ${foUntaggedBadge(p.rec)}</strong>${who.sub ? `<p>${escapeHtmlMobile(who.sub)}</p>` : ""}\n    <p>${p.type === "out" ? "จุดสิ้นสุดงาน" : "จุดเริ่มงาน"} · ${formatBangkokMobile(p.time)}</p>\n    <p>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}${p.rec.zone ? ` · โซน ${p.rec.zone}` : ""}${p.rec.jobType ? ` · ${p.rec.jobType}` : ""}</p>\n    <div class="confirm-sheet-actions">\n      <button type="button" onclick="document.getElementById('mapSheet').hidden=true" style="background:#f1f5f9;border:none;color:#475569">ปิด</button>\n      <button type="button" onclick="window.open('${mapLinkUrl(p.lat, p.lon)}','_blank')" style="background:#0b4ea2;border:none;color:#fff">เปิดแผนที่</button>\n    </div>`;
     sheet.hidden = false;
     sheet.onclick = e => {
         if (e.target === sheet) sheet.hidden = true;
