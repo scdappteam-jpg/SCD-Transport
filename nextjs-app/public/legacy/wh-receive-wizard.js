@@ -306,11 +306,25 @@
 
     $('wwGo').addEventListener('click', onGo);
     // The main button sticks to the bottom of the screen: keep the field being filled visible above it.
-    var keepAbove = function (e) {
-      var t = e.target, b = $('wwGo');
-      if (!t || !b || !t.getBoundingClientRect) return;
+    // The mobile page scrolls inside <main>, not the window, so scroll the nearest scrolling box.
+    var scrollBox = function (n) {
+      for (var p = n.parentElement; p; p = p.parentElement) {
+        var o = getComputedStyle(p).overflowY;
+        if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+      }
+      return document.scrollingElement || document.documentElement;
+    };
+    var liftAbove = function (t) {
+      var b = $('wwGo');
+      if (!t || !b || !t.getBoundingClientRect || !t.isConnected) return;
       var r = t.getBoundingClientRect(), top = b.getBoundingClientRect().top;
-      if (r.bottom > top - 8) window.scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
+      if (r.bottom > top - 8) scrollBox(t).scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
+    };
+    var keepAbove = function (e) {
+      var t = e.target;
+      liftAbove(t);
+      // The phone keyboard opens after focus and shrinks the screen: check again once it is up.
+      if (e.type === 'focusin') setTimeout(function () { liftAbove(t); }, 350);
     };
     $('wwRoot').addEventListener('focusin', keepAbove);
     $('wwRoot').addEventListener('change', keepAbove);

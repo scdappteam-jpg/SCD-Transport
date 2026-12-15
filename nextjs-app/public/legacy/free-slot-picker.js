@@ -83,7 +83,7 @@ window.FreeSlotPicker = (() => {
             `<div class="fsp-nums" style="margin-top:8px"><span>เก็บอยู่ <b>${zone.usedPallets}</b> PLT (${zone.houseCount} House)</span></div>`;
         return `<section class="fsp-zone" style="--zc:${esc(zone.color)};--fit:${fit.color}"><div class="fsp-zone-head"><b>${esc(zone.name)}${zone.reserved ? '<span class="fsp-tag">โซนที่จองไว้</span>' : ""}</b></div>${bar}<div class="fsp-fit">${esc(fit.text)}</div><button type="button" class="fsp-pick" data-fsp-code="${esc(zone.floorCode)}" ${fit.pickable ? "" : "disabled"}>เลือกโซนนี้</button>${slotsHtml(zone)}</section>`;
     }
-    async function open({houseNumber = "", needPallets = 0, onPick}) {
+    async function open({houseNumber = "", needPallets = 0, needCartons = 0, onPick}) {
         style();
         document.getElementById("fspOverlay")?.remove();
         const overlay = document.createElement("div");
@@ -104,8 +104,12 @@ window.FreeSlotPicker = (() => {
         }
         const need = Math.max(0, Number(needPallets) || Number(data.needPallets) || 0);
         const head = overlay.querySelector(".fsp-need");
-        head.className = "fsp-need" + (need ? "" : " warn");
-        head.innerHTML = need ? `House นี้ใช้ประมาณ <b>${need} PLT</b> · แถบสีคือที่ House นี้จะใช้` : "ยังไม่ได้ใส่จำนวนพาเลท — ใส่จำนวนพาเลท (ประมาณได้) ในฟอร์มก่อน ระบบจะบอกได้ว่าโซนไหนพอ";
+        // A cartons-only House has no pallets to enter: don't ask for a pallet count.
+        const cartons = need ? 0 : Math.max(0, Number(needCartons) || 0);
+        head.className = "fsp-need" + (need || cartons ? "" : " warn");
+        head.innerHTML = need ? `House นี้ใช้ประมาณ <b>${need} PLT</b> · แถบสีคือที่ House นี้จะใช้`
+            : cartons ? `House นี้มีแต่กล่อง <b>${cartons} CTN</b> · ไม่ต้องใส่พาเลท เลือกโซนได้เลย (ความจุโซนนับเป็นพาเลท ดูพื้นที่หน้างานด้วย)`
+            : "ยังไม่ได้ใส่จำนวนพาเลท — ใส่จำนวนพาเลท (ประมาณได้) ในฟอร์มก่อน ระบบจะบอกได้ว่าโซนไหนพอ";
         const zones = data.zones || [];
         body.innerHTML = zones.length ? zones.map(z => zoneHtml(z, need)).join("") : '<div class="fsp-empty">ยังไม่ได้สร้างโซนในแผนผังคลัง</div>';
         const pick = target => {
