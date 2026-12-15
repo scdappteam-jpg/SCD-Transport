@@ -4756,7 +4756,7 @@ async function handleApi(req, res, pathname) {
             }
             logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: `ReceiptCorrection-${item.status}`, note: item.reason });
             if (kind === "request" || kind === "invoice") {
-                for (const reviewer of (db.users || []).filter(user => [ "CS", "Admin" ].includes(user.role) && user.status !== "Inactive")) {
+                for (const reviewer of (db.users || []).filter(user => [ "Team_Transport", "CS", "Admin" ].includes(user.role) && user.status !== "Inactive")) {
                     createHrNotification(db, { recipientUserId: reviewer.id, title: kind === "request" ? "WH3 แจ้งแก้ยอดรับ รอตรวจอินวอย" : "แนบอินวอยใหม่แล้ว รอตรวจ", body: `House ${job.houseNumber}: ยอดคนขับ ${receiptCorrection.label(item.plannedBefore)} → WH3 ${receiptCorrection.label(item.counts)} ตรวจที่ CS Queue › คำขอแก้ยอดรับ`, kind: "ReceiptCorrection" });
                 }
             }
@@ -9946,7 +9946,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/jobs/cs-confirm") {
         let payload = await parseBody(req);
         const db = readDb();
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "CS" ]);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Team_Transport", "CS" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ยืนยันงานแทน CS" });
         try { payload = csDispatch.validateApproval(db, payload); }
         catch (error) { return sendJson(res, error.statusCode || 422, {error:error.message}); }
@@ -10037,7 +10037,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "POST" && pathname === "/api/jobs/cs-reject") {
         const payload = await parseBody(req);
         const db = readDb();
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "CS" ]);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Team_Transport", "CS" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ปฏิเสธงานแทน CS" });
         payload.rejectedBy = actor.name || actor.id;
         payload.userId = actor.id;

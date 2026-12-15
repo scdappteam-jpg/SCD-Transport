@@ -10193,6 +10193,10 @@ function openStaffEditor(user = null) {
     $("#staffEnglishName").value = user?.englishName || "";
     $("#staffNickname").value = user?.nickname || "";
     $("#staffNationality").value = user?.nationality || "";
+    // CS is retired: Team Transport confirms with CS by phone. The option only
+    // appears while editing someone who still has it, so the form keeps their role.
+    const retiredCs = $("#staffRole option[value='CS']");
+    if (retiredCs) retiredCs.hidden = retiredCs.disabled = user?.role !== "CS";
     $("#staffRole").value = user?.role || "Driver";
     $("#staffVehiclePlate").value = user?.vehiclePlate || "";
     $("#staffPhone").value = user?.phone || "";
@@ -14347,7 +14351,7 @@ function _renderCsQueueHtml() {
 
 // WH3 count corrections waiting for CS/Admin: shown above the CS queue.
 function renderReceiptCorrectionReview(wrap) {
-    if (!window.ReceiptCorrection || ![ "CS", "Admin", "Executive" ].includes(currentWebUser()?.role)) return;
+    if (!window.ReceiptCorrection || ![ "Team_Transport", "CS", "Admin", "Executive" ].includes(currentWebUser()?.role)) return;
     const host = wrap.querySelector(".att-dash-wrap") || wrap;
     const mount = document.createElement("div");
     mount.id = "receiptCorrectionReview";
@@ -14566,6 +14570,55 @@ function onCsJobCheck() {
     });
 }
 
+// After the invoice: one contact for every House, a contact per House, or none.
+// Returns { mode: "same"|"each"|"none", same?: {name, phone}, each?: {house: {name, phone}} } or null when cancelled.
+async function csAskBulkContacts(jobs) {
+    const mode = await scdChoice({
+        title: "ผู้ติดต่อของ " + jobs.length + " House",
+        note: "ชื่อผู้ติดต่อจะแสดงในใบงานให้คนขับโทรหา",
+        options: [
+            { value: "same", label: "ใช้คนเดียวกันทุก House", sub: "กรอกครั้งเดียว ใช้กับทั้ง " + jobs.length + " House" },
+            { value: "each", label: "กรอกแยกทีละ House", sub: "ถามชื่อและเบอร์ของแต่ละ House" },
+            { value: "none", label: "ไม่กรอก", sub: "ใช้ผู้ติดต่อเดิมของงาน (ถ้ามี)" }
+        ]
+    });
+    if (!mode) return null;
+    if (mode === "none") return { mode };
+    const ask = async (title, job) => {
+        const name = await scdPrompt({ title, note: job ? `${job.customerName || ""} · ${jobPackingLabel(job)}` : "", label: "ชื่อผู้ติดต่อ", value: job?.csContactName || job?.contactPerson || "", okText: "ถัดไป" });
+        if (name === null || name === undefined) return null;
+        const phone = await scdPrompt({ title, note: "เว้นว่างได้ถ้าไม่มีเบอร์", label: "เบอร์โทรผู้ติดต่อ", value: job?.csContactPhone || "", okText: "ถัดไป" });
+        if (phone === null || phone === undefined) return null;
+        return { name: String(name).trim(), phone: String(phone).trim() };
+    };
+    if (mode === "same") {
+        const same = await ask("ผู้ติดต่อ (ใช้กับทุก House)");
+        return same ? { mode, same } : null;
+    }
+    const each = {};
+    for (const [i, job] of jobs.entries()) {
+        const c = await ask(`House ${job.houseNumber} (${i + 1}/${jobs.length})`, job);
+        if (!c) return null;
+        each[job.houseNumber] = c;
+    }
+    return { mode, each };
+}
+
+// Groups Houses by contact so each request carries one contact.
+function csContactBatches(jobs, contacts) {
+    const houses = jobs.map(j => j.houseNumber);
+    if (!contacts || contacts.mode === "none") return [ { houseNumbers: houses } ];
+    if (contacts.mode === "same") return [ { houseNumbers: houses, contactName: contacts.same.name, contactPhone: contacts.same.phone } ];
+    const byContact = new Map();
+    for (const house of houses) {
+        const c = contacts.each[house] || { name: "", phone: "" };
+        const key = c.name + "\u0000" + c.phone;
+        if (!byContact.has(key)) byContact.set(key, { houseNumbers: [], contactName: c.name, contactPhone: c.phone });
+        byContact.get(key).houseNumbers.push(house);
+    }
+    return [ ...byContact.values() ].map(b => b.contactName || b.contactPhone ? b : { houseNumbers: b.houseNumbers });
+}
+
 async function csBulkConfirmFiltered() {
     if (_csQueueTab !== "pending") return toast("สลับไปแท็บรอยืนยันก่อน");
     const jobs = _csApplyFilters(_csQueueData, _csJobDate);
@@ -14580,6 +14633,8 @@ async function csBulkConfirmFiltered() {
         value: "BULK-" + new Date().toISOString().slice(0, 10)
     });
     if (!invoiceNo) return;
+    const contacts = await csAskBulkContacts(jobs);
+    if (!contacts) return;
     if (!await showWhConfirm(`ยืนยัน CS แบบกลุ่มทั้งหมด ${jobs.length} งาน ด้วยอ้างอิง "${invoiceNo}"?\n\nลูกค้า ${customerCount} ราย · ${packingSummary}\nตัวอย่าง House: ${sampleHouses}${jobs.length > 8 ? "..." : ""}\n\nหลังยืนยัน งานจะหายจากคิวรอ CS และพร้อมเปิดใบ Cargo ทันที`)) return;
     if (jobs.length >= 50) {
         const typedCount = await scdPrompt({
@@ -14592,14 +14647,20 @@ async function csBulkConfirmFiltered() {
     }
     const user = currentWebUser();
     try {
-        const data = await requestCsConfirmation({
-            houseNumbers: jobs.map(j => j.houseNumber),
-            invoiceNo: invoiceNo,
-            confirmedBy: user?.name || "CS",
-            evidenceChannel: "Bulk",
-            evidenceNote: "ยืนยันแบบกลุ่มจากหน้า CS Queue"
-        });
-        toast(`ยืนยันแบบกลุ่มแล้ว ${data.confirmed} งาน`);
+        // One request per contact, so each House keeps the contact given for it.
+        let confirmedCount = 0;
+        for (const batch of csContactBatches(jobs, contacts)) {
+            const data = await requestCsConfirmation({
+                houseNumbers: batch.houseNumbers,
+                invoiceNo: invoiceNo,
+                confirmedBy: user?.name || "CS",
+                ...(batch.contactName || batch.contactPhone ? { contactName: batch.contactName, contactPhone: batch.contactPhone } : {}),
+                evidenceChannel: "Bulk",
+                evidenceNote: "ยืนยันแบบกลุ่มจากหน้า CS Queue"
+            });
+            confirmedCount += data.confirmed;
+        }
+        toast(`ยืนยันแบบกลุ่มแล้ว ${confirmedCount} งาน`);
         _csHistoryData = [];
         renderCsQueue();
     } catch (e) {
@@ -15715,6 +15776,31 @@ function scdPrompt(options) {
             if (e.key === "Escape") done(null);
         };
         setTimeout(function () { input.focus(); input.select(); }, 30);
+    });
+}
+
+// Pick one of a few options; resolves to the option's value, or null when cancelled.
+function scdChoice(opt) {
+    return new Promise(function (resolve) {
+        var back = document.createElement("div");
+        back.className = "scd-ask";
+        back.innerHTML = '<div class="scd-ask-box" role="dialog" aria-modal="true">' +
+            '<div class="scd-ask-h"><b>' + safeHtml(opt.title || "เลือก") + '</b>' +
+            (opt.note ? '<span>' + safeHtml(opt.note) + '</span>' : "") + '</div>' +
+            '<div class="scd-choice">' + (opt.options || []).map(function (o, i) {
+                return '<button type="button" class="scd-choice-btn" data-i="' + i + '"><b>' + safeHtml(o.label) + '</b>' +
+                    (o.sub ? '<small>' + safeHtml(o.sub) + '</small>' : "") + '</button>';
+            }).join("") + '</div>' +
+            '<div class="scd-ask-a"><button type="button" class="scd-ask-cancel">ยกเลิก</button></div></div>';
+        document.body.appendChild(back);
+        var done = function (value) { back.remove(); resolve(value); };
+        back.querySelector(".scd-ask-cancel").onclick = function () { done(null); };
+        back.querySelectorAll(".scd-choice-btn").forEach(function (b) {
+            b.onclick = function () { done(opt.options[Number(b.dataset.i)].value); };
+        });
+        back.onclick = function (e) { if (e.target === back) done(null); };
+        back.onkeydown = function (e) { if (e.key === "Escape") done(null); };
+        setTimeout(function () { var f = back.querySelector(".scd-choice-btn"); if (f) f.focus(); }, 30);
     });
 }
 
