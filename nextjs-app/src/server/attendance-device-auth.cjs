@@ -165,11 +165,12 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched
     const hash = deviceHash(deviceToken), bindings = activeBindings(db);
     let binding = bindings.find(item => item.userId === user.id && item.deviceHash === hash);
     const previous = binding ? null : bindings.find(item => item.userId === user.id) || null;
-    const created = !binding;
+    const created = !binding, replacedIds = [];
     if (!binding) {
         // New phone for this person: the old one stops working for attendance.
         for (const old of bindings.filter(item => item.userId === user.id)) {
             Object.assign(old, { status: 'Replaced', replacedAt: at, replacedBy: user.id, replacedReason: 'SelfDeviceChange' });
+            replacedIds.push(old.id);
         }
         closeOldRequests(db, user.id, at);
         binding = {
@@ -190,7 +191,7 @@ function authenticate(db, { login, pin, deviceToken, deviceLabel, at, pinMatched
     if (sharedWith.length) audit(db, user.id, 'AttendanceSharedDeviceUsed', { employeeId: user.id, bindingId: binding.id, deviceLabel: binding.deviceLabel, otherEmployeeIds: sharedWith }, at);
     binding.lastUsedAt = at;
     recordAttempt(db, user.id, 'Passed', 'DeviceVerified', at);
-    return { user, binding, created, changedFrom: previous ? { bindingId: previous.id, deviceLabel: previous.deviceLabel || '' } : null, sharedWith };
+    return { user, binding, created, replacedIds, changedFrom: previous ? { bindingId: previous.id, deviceLabel: previous.deviceLabel || '' } : null, sharedWith };
 }
 
 function verifySession(db, session, userId, deviceToken) {
@@ -204,7 +205,7 @@ function verifySession(db, session, userId, deviceToken) {
     return binding;
 }
 
-const DEVICE_EVENTS = new Set(['AttendanceDeviceRegistered', 'AttendanceDeviceChanged', 'AttendanceSharedDeviceUsed', 'AttendanceDeviceBindingReset']);
+const DEVICE_EVENTS = new Set(['AttendanceDeviceRegistered', 'AttendanceDeviceChanged', 'AttendanceSharedDeviceUsed', 'AttendanceDeviceBindingReset', 'AttendanceIdentityRejected']);
 
 // Device log for supervisors and Admin: events of the last `days` days, newest
 // first, and every phone that is currently the active device of 2+ people.
@@ -243,9 +244,45 @@ function resetBinding(db, actor, userId, reason, at) {
     return { ok: true, userId };
 }
 
+// What the "is this you?" pop-up shows after a right PIN: code, name, nickname,
+// position and department from the personnel register. Nothing else.
+function identityCard(db, user) {
+    const profiles = db.hr?.employeeProfiles || {};
+    const profile = profiles[user.id] || profiles[user.employeeId] || profiles[user.code] || {};
+    return {
+        code: user.code || '', name: user.name || '', nickname: user.nickname || '',
+        position: clean(profile.position || user.position || '', 120),
+        department: clean(profile.department || user.department || '', 120)
+    };
+}
+
+// "ไม่ใช่ฉัน": the person who typed the PIN says the account is not theirs.
+// End that session at once and undo what this sign-in did to the phone
+// bindings: drop a binding it created and give back the ones it replaced.
+function rejectIdentity(db, session, at) {
+    if (!session) fail('Session หมดอายุ', 401, 'SESSION_EXPIRED');
+    session.expiresAt = at;
+    session.identityRejectedAt = at;
+    let undone = false;
+    if (session.authenticationMethod === 'PIN+DeviceBinding' && session.newBindingId) {
+        const all = db.attendanceDeviceBindings || [];
+        const binding = all.find(item => item.id === session.newBindingId && item.status === 'Active');
+        if (binding) {
+            Object.assign(binding, { status: 'Rejected', rejectedAt: at, rejectedReason: 'IdentityNotConfirmed' });
+            for (const id of session.replacedBindingIds || []) {
+                const old = all.find(item => item.id === id && item.status === 'Replaced' && item.replacedAt);
+                if (old) { old.status = 'Active'; delete old.replacedAt; delete old.replacedBy; delete old.replacedReason; }
+            }
+            undone = true;
+        }
+    }
+    audit(db, session.userId, 'AttendanceIdentityRejected', { employeeId: session.userId, bindingUndone: undone, method: session.authenticationMethod || '' }, at);
+    return { ok: true, bindingUndone: undone };
+}
+
 function audit(db, actorId, action, detail, at) {
     db.hr ||= {}; db.hr.auditLogs ||= [];
     db.hr.auditLogs.push({ id: `HRAUD-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`, actorId, action, detail, at });
 }
 
-module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listDeviceEvents, resetBinding, deviceHash, DEVICE_LOG_ROLES };
+module.exports = { pinHash, pinMatches, pinHashAsync, pinMatchesAsync, validatePin, setPin, provisionInitialPin, provisionTestPin, rateState, findUser, authenticate, verifySession, listDeviceEvents, resetBinding, deviceHash, identityCard, rejectIdentity, DEVICE_LOG_ROLES };

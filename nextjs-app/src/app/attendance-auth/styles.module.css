@@ -23,3 +23,11 @@
 .stepDone{color:#166534}
 .stepNow{color:#0b4ea2;font-weight:700}
 .resetCancel{margin-top:10px;min-height:44px;padding:0 12px;border:0;background:none;color:#0b4ea2;font-size:14px;text-decoration:underline}
+.meDialog{border-top-color:#0b4ea2}
+.meDialog h2{color:#0b4ea2}
+.meCard{margin:0 0 18px;padding:12px 14px;border-radius:14px;background:#eef4fb;display:grid;gap:0}
+.meCard dt{color:#475569;font-size:13px;margin-top:6px}.meCard dt:first-child{margin-top:0}
+.meCard dd{margin:0;color:#0f172a;font-size:16px;line-height:1.5;overflow-wrap:break-word;word-break:normal;line-break:strict}
+.meCard .meCode{font-size:24px;font-weight:800;letter-spacing:.5px}
+.meCard .meName{font-size:19px;font-weight:700}
+.dialog .meNo{margin-top:10px;color:#b91c1c;background:#fff;border:2px solid #fca5a5}

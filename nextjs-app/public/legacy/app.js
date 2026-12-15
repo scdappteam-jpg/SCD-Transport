@@ -15393,7 +15393,7 @@ async function dockRemoveQueue(house) {
    และแสดงเครื่องที่ใช้ร่วมกันหลายคน (แจ้งเตือนหัวหน้าและ Admin ด้วย) ══════════ */
 // Same roles the server accepts in attendance-device-auth.cjs (DEVICE_LOG_ROLES).
 const DEVICE_LOG_ROLES = new Set(["Admin", "Executive", "HR_Manager", "WH3_TeamLeader", "Team_Transport"]);
-const DEVICE_EVENT_LABEL = { AttendanceDeviceRegistered: "ผูกเครื่องครั้งแรก", AttendanceDeviceChanged: "เปลี่ยนเครื่อง", AttendanceSharedDeviceUsed: "เข้าซ้ำเครื่อง", AttendanceDeviceBindingReset: "Admin ปลดเครื่อง" };
+const DEVICE_EVENT_LABEL = { AttendanceDeviceRegistered: "ผูกเครื่องครั้งแรก", AttendanceDeviceChanged: "เปลี่ยนเครื่อง", AttendanceSharedDeviceUsed: "เข้าซ้ำเครื่อง", AttendanceDeviceBindingReset: "Admin ปลดเครื่อง", AttendanceIdentityRejected: "กด ไม่ใช่ฉัน (กรอกรหัสผิดคน)" };
 
 // Forgot-PIN requests from the attendance sign-in page (Admin only).
 async function loadPinResetRequests() {
@@ -15504,6 +15504,7 @@ function renderDeviceEvents() {
     const rows = events.slice(0, shown).map(item => {
         const detail = item.action === "AttendanceDeviceChanged" ? `${safeHtml(item.previousDeviceLabel || "เครื่องเดิม")} → ${safeHtml(item.deviceLabel)}`
             : item.action === "AttendanceSharedDeviceUsed" ? `${safeHtml(item.deviceLabel)} · ใช้ร่วมกับ ${item.others.map(who).join(", ")}`
+            : item.action === "AttendanceIdentityRejected" ? "มีคนกรอกรหัสนี้แล้วกด ไม่ใช่ฉัน · ยกเลิกการเข้าระบบแล้ว"
             : safeHtml(item.deviceLabel || item.reason || "");
         return `<tr${item.action === "AttendanceSharedDeviceUsed" ? ' class="device-shared"' : ""}><td>${safeHtml(formatBangkok(item.at))}</td><td>${who(item)}</td><td>${safeHtml(item.department || "")}</td><td>${DEVICE_EVENT_LABEL[item.action] || safeHtml(item.action)}</td><td>${detail}</td></tr>`;
     }).join("");
