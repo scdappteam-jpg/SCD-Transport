@@ -3618,6 +3618,7 @@ async function submitAttCheckout() {
         btn.textContent = "กำลังบันทึก...";
     }
     let stage = "gps";
+    const openId = attState.currentRecord?.id || "";
     try {
         // GPS warms up while the person answers the OT question (if any).
         const gpsPending = refreshGpsForAtt();
@@ -3642,6 +3643,9 @@ async function submitAttCheckout() {
         renderAttendanceStatus(null);
         showAttResult("เช็คเอาต์สำเร็จ เวลา " + formatBangkokMobile(res.record.checkOutTime), false);
     } catch (err) {
+        // The server may have saved the check-out although the reply never
+        // arrived (slow network or a busy server).  Ask before showing an error.
+        if (stage === "server" && await attCheckoutLanded(user, openId)) return;
         reportAttFailure("checkout", stage, err);
         showAttResult("✕ " + (err.message || "เกิดข้อผิดพลาด"), true);
         // No open check-in: the message already says what was last recorded; reload the screen state.
@@ -3651,6 +3655,27 @@ async function submitAttCheckout() {
             btn.disabled = false;
             btn.textContent = "ออกงาน · เช็คเอาต์";
         }
+    }
+}
+
+// After a failed check-out reply: if the server shows this check-in already
+// checked out, finish the screen as a success.  Any error here means: unknown.
+async function attCheckoutLanded(user, openId) {
+    if (!openId) return false;
+    try {
+        const res = await api("/api/attendance/today", undefined, "GET");
+        // myLast covers a night shift dated yesterday, which "today" no longer lists once closed.
+        const record = [res.myLast, ...(res.records || [])].find(r => r && r.id === openId && r.checkOutTime && (!r.userId || r.userId === user.id));
+        if (!record) return false;
+        attState.currentRecord = null;
+        attState.todayDone = record;
+        attState.photoBase64 = null;
+        await stopAttendanceLocationTracking("checkout", false);
+        renderAttendanceStatus(null);
+        showAttResult("เช็คเอาต์สำเร็จ เวลา " + formatBangkokMobile(record.checkOutTime) + " (ระบบบันทึกไว้แล้ว แม้สัญญาณตอบกลับช้า)", false);
+        return true;
+    } catch (_) {
+        return false;
     }
 }
 
