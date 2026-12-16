@@ -128,6 +128,24 @@ function shiftForCheckIn(db, shiftId, checkInIso, { simulation = false, role = '
     return { shiftId: shift.id, shiftName: shift.name, shiftStart: shift.start, shiftEnd: shift.end, shiftStartAt: planned.startAt, shiftEndAt: planned.endAt, shiftLateMinutes: planned.lateMinutes };
 }
 
+// Past days this person checked in but never checked out, newest first:
+// the check-out window has passed (or Admin closed the day), and no fix
+// request for that date is waiting or approved.  The phone warns about them
+// because after the window it only offers a new check-in.
+function missedCheckOuts(records, corrections, userId, { nowMs = Date.now(), daysBack = 31, limit = 5 } = {}) {
+    const today = bangkokDate(nowMs);
+    const earliest = bangkokDate(nowMs - daysBack * 864e5);
+    const asked = new Set((corrections || [])
+        .filter(item => item && item.employeeId === userId && !['cancelled', 'rejected'].includes(item.status))
+        .map(item => item.targetDate));
+    return (records || [])
+        .filter(r => r && r.userId === userId && r.isSimulation !== true && r.checkInTime && !r.checkOutTime)
+        .filter(r => String(r.date || '') < today && String(r.date || '') >= earliest && !isCurrent(r, nowMs) && !asked.has(r.date))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+        .slice(0, limit)
+        .map(r => ({ id: r.id, date: r.date, checkInTime: r.checkInTime, closedBySystem: r.missingCheckOut === true }));
+}
+
 // ---- Admin clean-up of check-ins nobody checked out ----
 
 // Plan (preview) or apply: close every real check-in dated before
@@ -163,4 +181,4 @@ function cleanup(db, { closeBefore, removeIds = [], reason = '' } = {}, { actor,
     return result;
 }
 
-module.exports = { OPEN_SHIFT_MAX_MS, bangkokDate, isOpen, isOpenWithinWindow, isCurrent, openShift, todayRecords, shifts, activeShifts, shiftsFor, cleanShifts, schedule, shiftForCheckIn, cleanup };
+module.exports = { OPEN_SHIFT_MAX_MS, missedCheckOuts, bangkokDate, isOpen, isOpenWithinWindow, isCurrent, openShift, todayRecords, shifts, activeShifts, shiftsFor, cleanShifts, schedule, shiftForCheckIn, cleanup };

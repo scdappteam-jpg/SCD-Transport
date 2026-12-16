@@ -2999,6 +2999,47 @@ function renderAttLastLine() {
     if (!line) return;
     line.innerHTML = attLastText(attState.myLast);
     line.hidden = false;
+    renderAttMissedOut(line);
+}
+
+// Matches OPEN_SHIFT_MAX_MS on the server: after 18 hours an open check-in
+// can no longer be checked out, so the phone only offers a new check-in.
+const ATT_OPEN_SHIFT_MAX_MS = 18 * 60 * 60 * 1000;
+
+// A past check-in that will never get a check-out from the phone.
+function attMissedCheckOut(record) {
+    if (!record || record.checkOutTime || !record.checkInTime || record.isSimulation) return false;
+    if (record.missingCheckOut) return true;
+    const age = Date.now() - Date.parse(record.checkInTime);
+    return Number.isFinite(age) && age >= ATT_OPEN_SHIFT_MAX_MS;
+}
+
+// Open the "forgot to clock" form on that date, set to a missed check-out.
+function attFixMissed(date) {
+    mhrFix.missed = "checkOut";
+    mhrFix.record = null;
+    mhrOpenFix(date);
+}
+
+// Warning above check-in: an earlier day has no check-out yet.
+function renderAttMissedOut(anchor) {
+    const list = attState.missedOut || [];
+    let box = $("#attMissedOut");
+    if (!list.length) { if (box) box.hidden = true; return; }
+    if (!box) {
+        box = document.createElement("div");
+        box.id = "attMissedOut";
+        box.className = "att-missed-out";
+        box.setAttribute("role", "alert");
+        anchor.insertAdjacentElement("afterend", box);
+    }
+    const first = list[0];
+    const time = escapeHtmlMobile(formatBangkokMobile(first.checkInTime).replace(/^.*?(\d{1,2}:\d{2}):\d{2}$/, "$1"));
+    const more = list.length > 1 ? `<span>และยังไม่ได้เช็คเอาต์อีก ${list.length - 1} วัน ส่งคำขอทีละวันได้ในเมนู ลา · โอที › ลืมลงเวลา</span>` : "";
+    box.innerHTML = `<strong>ยังไม่ได้เช็คเอาต์ ${escapeHtmlMobile(mhrDateTh(first.date))}</strong>` +
+        `<span>เข้างาน ${time} แต่ไม่มีเวลาออกงาน เช็คเอาต์ย้อนหลังในหน้านี้ไม่ได้แล้ว ส่งคำขอแก้เวลาออกงานให้หัวหน้าอนุมัติ</span>${more}` +
+        `<button type="button" onclick="attFixMissed('${escapeHtmlMobile(first.date)}')">ขอแก้เวลาออกงาน</button>`;
+    box.hidden = false;
 }
 
 function renderAttendanceDayDone(record) {
@@ -3038,6 +3079,7 @@ async function loadAttendanceStatus() {
         attState.currentRecord = record || null;
         attState.shifts = Array.isArray(res.shifts) ? res.shifts : [];
         attState.myLast = res.myLast || null;
+        attState.missedOut = Array.isArray(res.myMissedCheckOut) ? res.myMissedCheckOut : [];
         renderAttShiftPicker();
         // One check-in and one check-out per day: after check-out the day is done.
         attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null;
@@ -5342,7 +5384,7 @@ async function renderMProfile() {
             const res = await fetch(`${API_BASE}/api/attendance/all`);
             const data = await res.json();
             const mine = (data.records || []).filter(r => r.userId === user.id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 7);
-            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : r.missingCheckOut ? "ไม่ได้เช็คเอาต์" : "ทำงานอยู่"}</span>\n          ${r.checkInLat ? `<a href="${mapLinkUrl(r.checkInLat, r.checkInLon)}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
+            hist.innerHTML = mine.length ? mine.map(r => `\n        <div class="fo-att-row">\n          <b>${r.date}</b>\n          <span>${formatBangkokMobile(r.checkInTime).slice(-8, -3)} → ${r.checkOutTime ? formatBangkokMobile(r.checkOutTime).slice(-8, -3) : attMissedCheckOut(r) ? `<em class="fo-att-missed">ไม่ได้เช็คเอาต์</em>` : "ทำงานอยู่"}</span>\n          ${(attState.missedOut || []).some(m => m.date === r.date) ? `<button type="button" class="fo-att-fix" onclick="attFixMissed('${escapeHtmlMobile(r.date)}')">ขอแก้เวลา</button>` : ""}\n          ${r.checkInLat ? `<a href="${mapLinkUrl(r.checkInLat, r.checkInLon)}" target="_blank" rel="noopener"></a>` : ""}\n        </div>`).join("") : `<div class="fo-empty">ยังไม่มีประวัติ</div>`;
         } catch (e) {
             hist.innerHTML = `<div class="fo-empty">โหลดไม่สำเร็จ</div>`;
         }
