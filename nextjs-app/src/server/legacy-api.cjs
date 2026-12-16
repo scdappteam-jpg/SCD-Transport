@@ -10696,6 +10696,7 @@ async function handleApi(req, res, pathname) {
             records: enriched,
             date: today,
             myLast: viewer ? personHistory.lastAttendance(db, viewer.id) : null,
+            myMissedCheckOut: viewer ? attendanceShift.missedCheckOuts(db.attendance, db.hr?.attendanceCorrections, viewer.id) : [],
             workArea: workAreaGeofence.publicSettings(db),
             shifts: attendanceShift.shiftsFor(db, sessionUser(db, req)).map(({ id, name, team, start, end, overnight }) => ({ id, name, team: team || '', start, end, overnight }))
         });
