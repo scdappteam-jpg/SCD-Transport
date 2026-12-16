@@ -1061,6 +1061,24 @@ async function flushSharedStatePersistence() {
     }
 }
 
+// Check-in/out and location pings must not queue behind other people's
+// uploads.  At a shift change dozens of phones save at once, the upload queue
+// never empties, and each check-out waited ~40 s (phones gave up at 45 s
+// although the server saved the check-out).  These requests wait at most a
+// few seconds; the in-memory state is already current, and their own save
+// joins the next upload.
+const ATTENDANCE_QUEUE_FREE_PATHS = new Set(["/api/attendance/checkin", "/api/attendance/checkout", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/client-failure"]);
+const ATTENDANCE_FLUSH_WAIT_MS = 3000;
+
+async function flushSharedStatePersistenceWithin(ms) {
+    let timer;
+    try {
+        await Promise.race([flushSharedStatePersistence(), new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 // A mutation is only acknowledged after its source-of-truth snapshot reaches
 // Supabase.  Keep a stalled retry queue from holding a field screen forever.
 async function flushMutationPersistence() {
@@ -4093,7 +4111,8 @@ async function handleApi(req, res, pathname) {
     if (sharedStateEnabled() && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
         // Sign-in does not need to wait for other people's saves to finish
         // uploading; the version check below skips while our upload runs.
-        if (!SIGN_IN_PATHS.has(pathname) && !handlesSignIn(req.method, pathname)) await flushSharedStatePersistence();
+        if (ATTENDANCE_QUEUE_FREE_PATHS.has(pathname)) await flushSharedStatePersistenceWithin(ATTENDANCE_FLUSH_WAIT_MS);
+        else if (!SIGN_IN_PATHS.has(pathname) && !handlesSignIn(req.method, pathname)) await flushSharedStatePersistence();
         // Queue-free sign-in must not swap the shared state under a queued request.
         if (!handlesSignIn(req.method, pathname)) await refreshDbIfSharedStateChanged(true, true);
         if (!dbCache) return sendJson(res, 503, {error:'กรุณาโหลดข้อมูลล่าสุดก่อนทำรายการใหม่', code:'STATE_WRITE_CONFLICT'});
