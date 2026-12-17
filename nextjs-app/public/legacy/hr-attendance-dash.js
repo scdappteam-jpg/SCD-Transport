@@ -199,12 +199,85 @@
         const sheet = (name, list) => ({ name, title: `${name} · ${asOf()}`, rows: [XL_HEAD, ...list.map(xlRow)], widths: XL_WIDTHS });
         const t = d.cell();
         window.XlsxLite.download(`สรุปเข้างาน-${dash.date}.xlsx`, [
+            { name: "ภาพรวม", title: `ภาพรวมการเข้างาน ${fullDate(dash.date)} · ข้อมูล ณ ${hhmm(dash.data.generatedAt)} น.`, rows: [["หัวข้อ", "จำนวน (คน)", "รายละเอียด"], ...(box._kpis || []).map(k => [k.label, parseInt(k.value, 10) || 0, k.sub])], widths: [22, 12, 60] },
             { name: "สรุปรายวัน", title: `สรุปการเข้างาน ${asOf()}`, rows: summaryRows(d), widths: [16, 12, 10, 8, 10, 10, 10, 8] },
             sheet("รายชื่อทั้งหมด", sorted),
             sheet("มา", t.came), sheet(dash.date === todayBkk() ? "ยังไม่มา" : "ไม่มา", t.absent), sheet("ลาป่วย", t.sick), sheet("ลาอื่น", t.leave),
             sheet("สายเกิน 15 นาที", byId(s.late).map((p, i) => ({ ...p, ...s.late[i], status: "came" }))),
             sheet("ไม่ได้เช็คเอาต์", byId(s.open).map((p, i) => ({ ...p, ...s.open[i], status: "came" }))),
         ]);
+    }
+
+    const fullDate = date => { try { return new Intl.DateTimeFormat("th-TH", { dateStyle: "full", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z")); } catch (_) { return date; } };
+
+    // Picture (.png) of the KPI boxes and the shift summary, ready to send in a chat.
+    function drawImage(canvas, info) {
+        const { kpis, rows, date, asOf, font, isToday } = info;
+        const W = 1200, PAD = 40, GAP = 16, BOX_H = 138, ROW_H = 38;
+        const colW = [210, 170, 123, 123, 123, 123, 123, 125];
+        const H = PAD + 92 + BOX_H + 40 + ROW_H * rows.length + 70;
+        const S = 2;
+        canvas.width = W * S; canvas.height = H * S;
+        const g = canvas.getContext("2d");
+        g.scale(S, S);
+        const ink = "#14213d", muted = "#5b6475", line = "#dde3ee";
+        const tones = { blue: ["#eef4ff", "#1e4fa3"], amber: ["#fff6dc", "#9a4a00"], red: ["#fdecec", "#b42318"], "": ["#ffffff", ink] };
+        const txt = (t, x, y, size, color, weight, align) => { g.font = `${weight || 400} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(String(t), x, y); };
+        const round = (x, y, w, h, r, fill, stroke) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
+        const wrap = (t, maxW, size) => { g.font = `400 ${size}px ${font}`; const out = []; let cur = ""; for (const part of String(t).split(/(?<=[ ·])/)) { if (g.measureText(cur + part).width > maxW && cur) { out.push(cur.trim()); cur = part; } else cur += part; } if (cur.trim()) out.push(cur.trim()); return out.slice(0, 2); };
+
+        g.fillStyle = "#f6f8fb"; g.fillRect(0, 0, W, H);
+        txt("สรุปการเข้างาน", PAD, PAD + 30, 30, ink, 700);
+        txt(`${date} · ข้อมูล ณ ${asOf} น.`, PAD, PAD + 62, 18, muted);
+        txt("S.C.D. TRANSPORT", W - PAD, PAD + 30, 16, muted, 600, "right");
+
+        const boxW = (W - PAD * 2 - GAP * (kpis.length - 1)) / kpis.length;
+        kpis.forEach((k, i) => {
+            const x = PAD + i * (boxW + GAP), y = PAD + 92, [bg, fg] = tones[k.tone || ""] || tones[""];
+            round(x, y, boxW, BOX_H, 14, bg, k.tone === "amber" ? "#f2c94c" : line);
+            txt(k.label, x + 18, y + 30, 16, muted, 500);
+            txt(k.value, x + 18, y + 74, 36, fg, 700);
+            wrap(k.sub, boxW - 36, 14).forEach((l, j) => txt(l, x + 18, y + 104 + j * 19, 14, muted));
+        });
+
+        let y = PAD + 92 + BOX_H + 40;
+        const tableW = colW.reduce((a, b) => a + b, 0), x0 = PAD;
+        round(x0, y - 6, tableW, ROW_H * rows.length + 12, 12, "#ffffff", line);
+        rows.forEach((r, i) => {
+            const head = i === 0, total = r[0] === "รวมทั้งหมด", sub = /รวม$/.test(String(r[0]));
+            if (total) round(x0 + 6, y, tableW - 12, ROW_H, 8, "#e6efff");
+            else if (sub) g.fillStyle = "#f1f5fb", g.fillRect(x0 + 6, y, tableW - 12, ROW_H);
+            let x = x0 + 16;
+            const samePeriod = i > 1 && !sub && !total && rows[i - 1][0] === r[0];
+            r.forEach((cell, c) => {
+                if (c === 0 && samePeriod) { x += colW[0]; return; }
+                const right = c >= 2, w = colW[c];
+                txt(cell, right ? x + w - 32 : x, y + 25, head ? 14 : 16, head ? muted : c === 3 && !head ? "#1e4fa3" : ink, head || total || sub ? 700 : 400, right ? "right" : "left");
+                x += w;
+            });
+            if (!total && i < rows.length - 1) { g.fillStyle = line; g.fillRect(x0 + 12, y + ROW_H, tableW - 24, 1); }
+            y += ROW_H;
+        });
+        txt(`${isToday ? "วันนี้ยังไม่จบ: กะบ่าย/ดึกที่ยังไม่ถึงเวลานับเป็น “ยังไม่มา” · " : ""}คนที่ไม่มาหรือลา นับในกะที่ใช้ประจำ (14 วันก่อนหน้า) · ไม่นับบัญชีทดสอบ`, PAD, y + 40, 14, muted);
+        return canvas;
+    }
+
+    async function exportImage() {
+        const box = document.getElementById("hrAttDash"), s = box?._summary;
+        if (!s) return;
+        try { await document.fonts?.ready; } catch (_) { /* draw with what is loaded */ }
+        const canvas = drawImage(document.createElement("canvas"), {
+            kpis: box._kpis || [], rows: summaryRows(daily(s)), date: fullDate(dash.date), asOf: hhmm(dash.data.generatedAt),
+            font: getComputedStyle(document.body).fontFamily || "Tahoma, sans-serif", isToday: dash.date === todayBkk(),
+        });
+        canvas.toBlob(blob => {
+            if (!blob) return;
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `สรุปเข้างาน-${dash.date}.png`;
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        }, "image/png");
     }
 
     function dailyHtml(s) {
@@ -223,7 +296,7 @@
         const t = d.cell();
         return `<section class="had-daily"><div class="had-list-head"><div><h3>สรุปรายวัน · แยกกะและแผนก</h3>
             <p class="had-hint">${isToday ? "วันนี้ยังไม่จบ: คนกะบ่าย/ดึกที่ยังไม่ถึงเวลาจะนับเป็น “ยังไม่มา” · " : ""}คนที่ไม่มาหรือลา นับในกะที่ใช้ประจำ (14 วันก่อนหน้า)</p></div>
-            <div class="had-list-tools"><button type="button" class="primary-button" data-had="xlsx-all">Export Excel ทั้งหมด</button></div></div>
+            <div class="had-list-tools"><button type="button" class="ghost-button" data-had="png">บันทึกเป็นรูป</button><button type="button" class="primary-button" data-had="xlsx-all">Export Excel ทั้งหมด</button></div></div>
             <div class="had-table-wrap"><table class="had-table had-daily-table"><thead><tr><th>กะ / แผนก</th><th>ทั้งหมด</th><th>มา</th><th>${isToday ? "ยังไม่มา" : "ไม่มา"}</th><th>ลาป่วย</th><th>ลาอื่น</th></tr></thead>
             ${body}<tfoot>${rowHtml("รวมทั้งหมด", "", t, "|", "had-total")}</tfoot></table></div></section>`;
     }
@@ -257,7 +330,8 @@
         const nowMin = minuteOfDay(dash.data.generatedAt);
         const prevSameTime = p && isToday ? new Set(p.rows.filter(r => minuteOfDay(r.checkInTime) <= nowMin).map(r => r.id)).size : null;
         const wrongShift = s.late.filter(r => r.lateMinutes > WRONG_SHIFT_MIN).length;
-        const tile = (key, label, value, sub, tone) => `<button type="button" class="had-tile ${tone || ""}" data-had-list="${key}"><span class="had-tile-label">${label}</span><strong>${value}</strong><span class="had-tile-sub">${sub}</span></button>`;
+        const kpis = [];
+        const tile = (key, label, value, sub, tone) => (kpis.push({ label, value, sub, tone }), `<button type="button" class="had-tile ${tone || ""}" data-had-list="${key}"><span class="had-tile-label">${label}</span><strong>${value}</strong><span class="had-tile-sub">${sub}</span></button>`);
         const tiles = [
             tile("in", "เข้างานแล้ว", s.checkedIn.length + " คน", `${pct(s.checkedIn.length, s.roster.length)} ของ ${s.roster.length} คน` + (prevSameTime != null ? ` · เมื่อวานเวลาเดียวกัน ${prevSameTime}` : p ? ` · วันก่อน ${p.checkedIn.length}` : ""), "blue"),
             tile("notIn", "ยังไม่เข้างาน", s.notIn.length + " คน", isToday ? "รวมคนที่เข้ากะบ่าย/ดึก" : "ไม่มีเช็คอินและไม่ได้ลา", ""),
@@ -271,6 +345,7 @@
             <td class="had-num"><button type="button" class="had-link" data-had-dept="${i}" data-had-part="leave" ${d.leave.length ? "" : "disabled"}>${d.leave.length}</button></td>
             <td class="had-num"><button type="button" class="had-link" data-had-dept="${i}" data-had-part="late" ${d.late.length ? "" : "disabled"}>${d.late.length}</button></td></tr>`).join("");
         const shiftChips = shifts(s).map(([name, people], i) => `<button type="button" class="had-chip" data-had-shift="${i}">${esc(name)} <b>${people.length}</b></button>`).join("");
+        box._kpis = kpis;
         box.innerHTML = head + `<div class="had-tiles">${tiles}</div>
             ${dailyHtml(s)}
             <div class="had-grid">
@@ -316,6 +391,7 @@
         if (act === "close") { dash.list = null; return render(); }
         if (act === "xlsx-list") return exportList();
         if (act === "xlsx-all") return exportAll();
+        if (act === "png") return exportImage();
         if (!s) return;
         const day = thaiDate(dash.date);
         if (btn.dataset.hadList) {

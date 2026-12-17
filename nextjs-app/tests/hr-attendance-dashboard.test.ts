@@ -194,3 +194,13 @@ test('every export on the dashboard is Excel (no CSV left)', () => {
     assert.match(code, /data-had="xlsx-list">Export Excel</);
     assert.ok(html.indexOf('xlsx-lite.js') < html.indexOf('hr-attendance-dash.js'));
 });
+
+test('picture export: button next to Excel, draws KPI boxes, Thai full date and the shift table', () => {
+    const code = readFileSync(new URL('../public/legacy/hr-attendance-dash.js', import.meta.url), 'utf8');
+    assert.match(code, /data-had="png">บันทึกเป็นรูป</);
+    assert.match(code, /if \(act === "png"\) return exportImage\(\);/);
+    assert.match(code, /dateStyle: "full"/);
+    assert.match(code, /rows: summaryRows\(daily\(s\)\)/);
+    assert.match(code, /a\.download = `สรุปเข้างาน-\$\{dash\.date\}\.png`/);
+    assert.match(code, /name: "ภาพรวม"/, 'Excel workbook starts with the KPI sheet');
+});
