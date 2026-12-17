@@ -8382,6 +8382,11 @@ function renderStaff() {
         devicePanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
         if (!devicePanel.hidden && !state.deviceEventsLoaded) loadDeviceEvents();
     }
+    const testPanel = $("#testAccountPanel");
+    if (testPanel) {
+        testPanel.hidden = currentWebUser()?.role !== "Admin";
+        if (!testPanel.hidden) window.TestAccounts?.load();
+    }
     const spoofPanel = $("#spoofPanel");
     if (spoofPanel) {
         spoofPanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
