@@ -211,55 +211,118 @@
     const fullDate = date => { try { return new Intl.DateTimeFormat("th-TH", { dateStyle: "full", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z")); } catch (_) { return date; } };
 
     // Picture (.png) of the KPI boxes and the shift summary, ready to send in a chat.
+    // The whole tab as one picture: header, KPI boxes, shift summary, check-ins
+    // per hour, shifts picked and departments. Drawn twice: once to measure the
+    // height, once for real.
     function drawImage(canvas, info) {
-        const { kpis, rows, date, asOf, font, isToday } = info;
-        const W = 1200, PAD = 40, GAP = 16, BOX_H = 138, ROW_H = 38;
-        const colW = [210, 170, 123, 123, 123, 123, 123, 125];
-        const H = PAD + 92 + BOX_H + 40 + ROW_H * rows.length + 70;
-        const S = 2;
-        canvas.width = W * S; canvas.height = H * S;
+        const W = 1200, PAD = 40, S = 2;
+        const paint = (g, measureOnly) => {
+            const { kpis, rows, date, asOf, font, isToday, hours, shiftList, depts } = info;
+            const ink = "#14213d", muted = "#5b6475", line = "#dde3ee", blue = "#1e4fa3";
+            const tones = { blue: ["#eef4ff", blue], amber: ["#fff6dc", "#9a4a00"], red: ["#fdecec", "#b42318"], "": ["#ffffff", ink] };
+            const txt = (t, x, y, size, color, weight, align) => { g.font = `${weight || 400} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(String(t), x, y); };
+            const width = (t, size, weight) => { g.font = `${weight || 400} ${size}px ${font}`; return g.measureText(String(t)).width; };
+            const round = (x, y, w, h, r, fill, stroke) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
+            const wrap = (t, maxW, size) => { const out = []; let cur = ""; for (const part of String(t).split(/(?<=[ ·])/)) { if (width(cur + part, size) > maxW && cur) { out.push(cur.trim()); cur = part; } else cur += part; } if (cur.trim()) out.push(cur.trim()); return out.slice(0, 2); };
+            const section = (title, note, y) => { txt(title, PAD, y + 22, 20, ink, 700); if (note) txt(note, PAD + width(title, 20, 700) + 12, y + 22, 14, muted); return y + 38; };
+            // A table; style(i, r) → "head" | "sub" | "total" | "" ; numbers from column `firstNum` on are right-aligned.
+            const table = (y, colW, list, style, firstNum, accent) => {
+                const ROW_H = 36, tableW = W - PAD * 2, scale = tableW / colW.reduce((x, z) => x + z, 0);
+                round(PAD, y - 6, tableW, ROW_H * list.length + 12, 12, "#ffffff", line);
+                list.forEach((r, i) => {
+                    const kind = style(i, r);
+                    if (kind === "total") round(PAD + 6, y, tableW - 12, ROW_H, 8, "#e6efff");
+                    else if (kind === "sub") { g.fillStyle = "#f1f5fb"; g.fillRect(PAD + 6, y, tableW - 12, ROW_H); }
+                    let x = PAD + 16;
+                    r.forEach((cell, c) => {
+                        const w = colW[c] * scale, right = c >= firstNum;
+                        if (cell !== "" && cell != null) txt(cell, right ? x + w - 32 : x, y + 24, kind === "head" ? 14 : 16, kind === "head" ? muted : c === accent ? blue : ink, kind ? 700 : 400, right ? "right" : "left");
+                        x += w;
+                    });
+                    if (kind !== "total" && i < list.length - 1) { g.fillStyle = line; g.fillRect(PAD + 12, y + ROW_H, tableW - 24, 1); }
+                    y += ROW_H;
+                });
+                return y + 30;
+            };
+
+            g.fillStyle = "#f6f8fb"; g.fillRect(0, 0, W, 20000);
+            txt("สรุปการเข้างาน", PAD, PAD + 30, 30, ink, 700);
+            txt(`${date} · ข้อมูล ณ ${asOf} น.`, PAD, PAD + 62, 18, muted);
+            txt("S.C.D. TRANSPORT", W - PAD, PAD + 30, 16, muted, 600, "right");
+            let y = PAD + 92;
+
+            // KPI boxes
+            const GAP = 16, BOX_H = 138, boxW = (W - PAD * 2 - GAP * (kpis.length - 1)) / kpis.length;
+            kpis.forEach((k, i) => {
+                const x = PAD + i * (boxW + GAP), [bg, fg] = tones[k.tone || ""] || tones[""];
+                round(x, y, boxW, BOX_H, 14, bg, k.tone === "amber" ? "#f2c94c" : line);
+                txt(k.label, x + 18, y + 30, 16, muted, 500);
+                txt(k.value, x + 18, y + 74, 36, fg, 700);
+                wrap(k.sub, boxW - 36, 14).forEach((l, j) => txt(l, x + 18, y + 104 + j * 19, 14, muted));
+            });
+            y += BOX_H + 36;
+
+            // Shift summary
+            y = section("สรุปรายวัน · แยกกะและแผนก", "", y);
+            const shown = rows.map((r, i) => (i > 1 && rows[i - 1][0] === r[0] && !/รวม/.test(String(r[0])) ? ["", ...r.slice(1)] : r));
+            y = table(y, [210, 170, 123, 123, 123, 123, 123, 125], shown, (i, r) => i === 0 ? "head" : r[0] === "รวมทั้งหมด" ? "total" : / รวม$/.test(String(r[0])) ? "sub" : "", 2, 3);
+
+            // Check-ins per hour
+            y = section("เวลาเช็คอิน", "คนต่อชั่วโมง", y);
+            const CH = 170, chartW = W - PAD * 2, colWd = chartW / 24, max = Math.max(1, ...hours.cur, ...hours.prev);
+            round(PAD, y - 6, chartW, CH + 64, 12, "#ffffff", line);
+            const base = y + CH;
+            for (let h = 0; h < 24; h++) {
+                const x = PAD + h * colWd, bw = Math.min(14, colWd / 2 - 4);
+                const hp = hours.prev[h] / max * (CH - 30), hc = hours.cur[h] / max * (CH - 30);
+                if (hp) round(x + colWd / 2 - bw - 1, base - hp, bw, hp, 3, "#c7d3e6");
+                if (hc) round(x + colWd / 2 + 1, base - hc, bw, hc, 3, blue);
+                if (hours.cur[h]) txt(hours.cur[h], x + colWd / 2 + 1 + bw / 2, base - hc - 6, 12, blue, 700, "center");
+                txt(String(h).padStart(2, "0"), x + colWd / 2, base + 20, 12, muted, 400, "center");
+            }
+            round(PAD + 16, base + 34, 12, 12, 3, blue); txt(hours.curLabel, PAD + 34, base + 45, 13, muted);
+            const lx = PAD + 34 + width(hours.curLabel, 13) + 24;
+            round(lx, base + 34, 12, 12, 3, "#c7d3e6"); txt(hours.prevLabel, lx + 18, base + 45, 13, muted);
+            y = base + 64 + 36;
+
+            // Shifts picked, as chips
+            y = section("กะที่เลือก", "คนที่เช็คอินแล้ว", y);
+            let cx = PAD;
+            if (!shiftList.length) { txt("ยังไม่มีคนเช็คอิน", PAD, y + 20, 15, muted); y += 34; }
+            shiftList.forEach(([name, n]) => {
+                const cw = width(name, 15, 600) + width(n, 15, 700) + 40;
+                if (cx + cw > W - PAD) { cx = PAD; y += 44; }
+                round(cx, y, cw, 34, 17, "#ffffff", line);
+                txt(name, cx + 16, y + 23, 15, ink, 600);
+                txt(n, cx + cw - 16, y + 23, 15, blue, 700, "right");
+                cx += cw + 10;
+            });
+            if (shiftList.length) y += 34 + 36;
+
+            // Departments
+            y = section("แยกตามแผนก", "", y);
+            const tot = depts.reduce((a, d) => ({ roster: a.roster + d.roster, in: a.in + d.in, notIn: a.notIn + d.notIn, leave: a.leave + d.leave, late: a.late + d.late }), { roster: 0, in: 0, notIn: 0, leave: 0, late: 0 });
+            const pc = (n, d) => d ? Math.round(n / d * 100) + "%" : "–";
+            const deptRows = [["แผนก", "คนในระบบ", "เข้างาน", "% เข้า", isToday ? "ยังไม่เข้า" : "ไม่เข้า", "ลา", "สาย"],
+                ...depts.map(d => [d.name, d.roster, d.in, pc(d.in, d.roster), d.notIn, d.leave, d.late]),
+                ["รวม", tot.roster, tot.in, pc(tot.in, tot.roster), tot.notIn, tot.leave, tot.late]];
+            y = table(y, [300, 130, 130, 110, 130, 110, 110], deptRows, (i, r) => i === 0 ? "head" : i === deptRows.length - 1 ? "total" : "", 1, 2);
+
+            txt(`${isToday ? "วันนี้ยังไม่จบ: กะบ่าย/ดึกที่ยังไม่ถึงเวลานับเป็น “ยังไม่มา” · " : ""}คนที่ไม่มาหรือลา นับในกะที่ใช้ประจำ (14 วันก่อนหน้า) · ไม่นับบัญชีทดสอบ`, PAD, y, 14, muted);
+            return y + 30;
+        };
+        canvas.width = W; canvas.height = 10;
+        const height = Math.ceil(paint(canvas.getContext("2d"), true));
+        canvas.width = W * S; canvas.height = height * S;
         const g = canvas.getContext("2d");
         g.scale(S, S);
-        const ink = "#14213d", muted = "#5b6475", line = "#dde3ee";
-        const tones = { blue: ["#eef4ff", "#1e4fa3"], amber: ["#fff6dc", "#9a4a00"], red: ["#fdecec", "#b42318"], "": ["#ffffff", ink] };
-        const txt = (t, x, y, size, color, weight, align) => { g.font = `${weight || 400} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align || "left"; g.fillText(String(t), x, y); };
-        const round = (x, y, w, h, r, fill, stroke) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); g.fillStyle = fill; g.fill(); if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
-        const wrap = (t, maxW, size) => { g.font = `400 ${size}px ${font}`; const out = []; let cur = ""; for (const part of String(t).split(/(?<=[ ·])/)) { if (g.measureText(cur + part).width > maxW && cur) { out.push(cur.trim()); cur = part; } else cur += part; } if (cur.trim()) out.push(cur.trim()); return out.slice(0, 2); };
-
-        g.fillStyle = "#f6f8fb"; g.fillRect(0, 0, W, H);
-        txt("สรุปการเข้างาน", PAD, PAD + 30, 30, ink, 700);
-        txt(`${date} · ข้อมูล ณ ${asOf} น.`, PAD, PAD + 62, 18, muted);
-        txt("S.C.D. TRANSPORT", W - PAD, PAD + 30, 16, muted, 600, "right");
-
-        const boxW = (W - PAD * 2 - GAP * (kpis.length - 1)) / kpis.length;
-        kpis.forEach((k, i) => {
-            const x = PAD + i * (boxW + GAP), y = PAD + 92, [bg, fg] = tones[k.tone || ""] || tones[""];
-            round(x, y, boxW, BOX_H, 14, bg, k.tone === "amber" ? "#f2c94c" : line);
-            txt(k.label, x + 18, y + 30, 16, muted, 500);
-            txt(k.value, x + 18, y + 74, 36, fg, 700);
-            wrap(k.sub, boxW - 36, 14).forEach((l, j) => txt(l, x + 18, y + 104 + j * 19, 14, muted));
-        });
-
-        let y = PAD + 92 + BOX_H + 40;
-        const tableW = colW.reduce((a, b) => a + b, 0), x0 = PAD;
-        round(x0, y - 6, tableW, ROW_H * rows.length + 12, 12, "#ffffff", line);
-        rows.forEach((r, i) => {
-            const head = i === 0, total = r[0] === "รวมทั้งหมด", sub = /รวม$/.test(String(r[0]));
-            if (total) round(x0 + 6, y, tableW - 12, ROW_H, 8, "#e6efff");
-            else if (sub) g.fillStyle = "#f1f5fb", g.fillRect(x0 + 6, y, tableW - 12, ROW_H);
-            let x = x0 + 16;
-            const samePeriod = i > 1 && !sub && !total && rows[i - 1][0] === r[0];
-            r.forEach((cell, c) => {
-                if (c === 0 && samePeriod) { x += colW[0]; return; }
-                const right = c >= 2, w = colW[c];
-                txt(cell, right ? x + w - 32 : x, y + 25, head ? 14 : 16, head ? muted : c === 3 && !head ? "#1e4fa3" : ink, head || total || sub ? 700 : 400, right ? "right" : "left");
-                x += w;
-            });
-            if (!total && i < rows.length - 1) { g.fillStyle = line; g.fillRect(x0 + 12, y + ROW_H, tableW - 24, 1); }
-            y += ROW_H;
-        });
-        txt(`${isToday ? "วันนี้ยังไม่จบ: กะบ่าย/ดึกที่ยังไม่ถึงเวลานับเป็น “ยังไม่มา” · " : ""}คนที่ไม่มาหรือลา นับในกะที่ใช้ประจำ (14 วันก่อนหน้า) · ไม่นับบัญชีทดสอบ`, PAD, y + 40, 14, muted);
+        paint(g);
         return canvas;
+    }
+
+    function hourCounts(s, p) {
+        const count = rows => [...Array(24).keys()].map(h => rows.filter(r => hourOf(r.checkInTime) === h).length);
+        return { cur: count(s.rows), prev: count(p ? p.rows : []), curLabel: thaiDate(dash.date), prevLabel: "วันก่อนหน้า " + thaiDate(shiftDay(dash.date, -1)) };
     }
 
     async function exportImage() {
@@ -268,6 +331,9 @@
         try { await document.fonts?.ready; } catch (_) { /* draw with what is loaded */ }
         const canvas = drawImage(document.createElement("canvas"), {
             kpis: box._kpis || [], rows: summaryRows(daily(s)), date: fullDate(dash.date), asOf: hhmm(dash.data.generatedAt),
+            hours: hourCounts(s, dash.prev ? summarize(dash.prev) : null),
+            shiftList: shifts(s).map(([name, people]) => [name, people.length]),
+            depts: departments(s).map(d => ({ name: d.name, roster: d.roster, in: d.in.length, notIn: d.notIn.length, leave: d.leave.length, late: d.late.length })),
             font: getComputedStyle(document.body).fontFamily || "Tahoma, sans-serif", isToday: dash.date === todayBkk(),
         });
         canvas.toBlob(blob => {

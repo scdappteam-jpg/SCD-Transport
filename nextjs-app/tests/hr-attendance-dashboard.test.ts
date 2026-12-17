@@ -204,3 +204,11 @@ test('picture export: button next to Excel, draws KPI boxes, Thai full date and 
     assert.match(code, /a\.download = `สรุปเข้างาน-\$\{dash\.date\}\.png`/);
     assert.match(code, /name: "ภาพรวม"/, 'Excel workbook starts with the KPI sheet');
 });
+
+test('picture export covers the whole tab: hours, shifts picked and departments too', () => {
+    const code = readFileSync(new URL('../public/legacy/hr-attendance-dash.js', import.meta.url), 'utf8');
+    for (const title of ['สรุปรายวัน · แยกกะและแผนก', 'เวลาเช็คอิน', 'กะที่เลือก', 'แยกตามแผนก']) assert.ok(code.includes(`section("${title}"`), title);
+    assert.match(code, /hours: hourCounts\(s, /);
+    assert.match(code, /shiftList: shifts\(s\)/);
+    assert.match(code, /depts: departments\(s\)/);
+});
