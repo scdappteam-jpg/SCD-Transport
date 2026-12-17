@@ -8,7 +8,7 @@
     CheckIn: 'เช็คอินหน้างาน', RouteStarted: 'เริ่มออกรถ', PickupComplete: 'รับสินค้าเสร็จ', CargoIssued: 'ออกใบ Cargo', ArrivedWH3: 'ถึง WH3',
     ReleaseDocumentReceived: 'รับใบตรวจปล่อย', DockQueued: 'เข้าคิว Dock', DockAssigned: 'ได้ช่อง Dock', DockReleased: 'ปล่อยช่อง Dock', DockAutoReleased: 'ระบบปล่อยช่อง Dock',
     InboundDocumentCheck: 'ตรวจเอกสารรับเข้า', InboundOpened: 'เปิดรับเข้า', InboundClosed: 'ปิดรับเข้า', TwinScan: 'สแกนคู่', LocationAssigned: 'เก็บเข้า Location', LocationMove: 'ย้าย Location',
-    DocUpload: 'แนบเอกสาร', CSConfirm: 'CS ยืนยัน', CSRejected: 'CS ตีกลับ', EIApproved: 'EI อนุมัติ', OutboundLocationFound: 'หาของส่งออก', OutboundPicking: 'หยิบของส่งออก',
+    DocUpload: 'แนบเอกสาร', CSConfirm: 'CS ยืนยัน', CSRejected: 'CS ตีกลับ', EIApproved: 'แนบเอกสาร EI เซ็น', OutboundLocationFound: 'หาของส่งออก', OutboundPicking: 'หยิบของส่งออก',
     WH3PreDispatchChecked: 'ตรวจก่อนออกจาก WH3', VehiclePlateSet: 'ระบุทะเบียนรถ', ArrivedAirport: 'ถึงสนามบิน', WeighStart: 'เริ่มชั่ง', WeightDimension: 'ชั่ง/วัดขนาด', XRay: 'X-Ray',
     Loading: 'โหลดสินค้า', LoadingDetailClosed: 'ปิดงานโหลด', TerminalDocValidated: 'ตรวจเอกสาร Terminal', PauseTime: 'หยุดเวลา', ResumeTime: 'เริ่มเวลาต่อ',
     ServiceRecorded: 'บันทึกงานบริการ', ServiceBilled: 'วางบิลงานบริการ', JobCancelledByAdmin: 'ยกเลิกงาน', CustomsPermitNoSet: 'ใส่เลขใบขน'

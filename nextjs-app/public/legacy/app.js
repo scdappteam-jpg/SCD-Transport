@@ -332,7 +332,7 @@ function fieldOpsRoleAccess(role) {
         issueTransferBtn:prepare, confirmTransferReturnBtn:prepare,
         saveTransferDetailsBtn:prepare || role === 'Terminal',
         locateGoodsBtn:warehouse, pickingBtn:warehouse,
-        eiApproveBtn:role === 'Executive' || role === 'EI_Customer',
+        eiApproveBtn:role === 'Executive' || role === 'EI_Customer' || warehouse,
         aotBookingBtn:prepare, aotApproveBtn:role === 'Executive' || role === 'WH3_TeamLeader',
         wh3LoadStartBtn:warehouse || terminal || role === 'Team_Transport',
         loadBayBtn:terminal, terminalQueueReceivedBtn:terminal, terminalArrivalBtn:terminal,
@@ -2440,7 +2440,7 @@ const STATUS_META = {
     },
     EIApproved: {
         cls: "st-green",
-        th: "EI อนุมัติแล้ว"
+        th: "แนบเอกสาร EI เซ็นแล้ว"
     },
     AOTQueueBooked: {
         cls: "st-amber",
@@ -8382,6 +8382,11 @@ function renderStaff() {
         devicePanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
         if (!devicePanel.hidden && !state.deviceEventsLoaded) loadDeviceEvents();
     }
+    const testPanel = $("#testAccountPanel");
+    if (testPanel) {
+        testPanel.hidden = currentWebUser()?.role !== "Admin";
+        if (!testPanel.hidden) window.TestAccounts?.load();
+    }
     const spoofPanel = $("#spoofPanel");
     if (spoofPanel) {
         spoofPanel.hidden = !DEVICE_LOG_ROLES.has(currentWebUser()?.role);
@@ -9554,6 +9559,7 @@ async function saveHrAttendanceSettings() {
 // The HR page stacked requests, settings, absences and a full report (16,600px).
 // Its sections are tabs now; sections that are created later get their tab when they appear.
 function hrPaneOf(el) {
+    if (el.id === "hrAttDash") return "dashboard";
     if (el.id === "hrReportBox") return "report";
     if (el.id === "hrAbsenceCard") return "absence";
     if (el.id === "hrCoreSetup" || el.id === "hrOperationsSetup") return "setup";
@@ -9612,6 +9618,7 @@ async function renderHR() {
     loadHrAbsences();
     renderHrNotifications();
     renderHrReport();
+    window.renderHrAttDash?.();
     if (window.lucide) window.lucide.createIcons();
 }
 
@@ -10986,7 +10993,7 @@ function renderImportChanges() {
 function aotBlockReason(job) {
     if (!job) return "ไม่พบ House";
     if (job.aotApprovedAt) return "อนุมัติคิวแล้ว";
-    if (!(job.eiApproved || job.eiApprovedAt)) return "รอ EI อนุมัติ";
+    if (!(job.eiApproved || job.eiApprovedAt)) return "รอแนบเอกสาร EI เซ็น";
     if (!job.wh3PreDispatchReady) return "เอกสาร WH3 ยังไม่ครบ";
     return "";
 }
@@ -13300,7 +13307,7 @@ function bindEvents() {
             imageBase64: proof.base64,
             mimeType: proof.mimeType
         });
-        toast("EI approve แล้ว / EI approved");
+        toast("แนบเอกสาร EI เซ็นแล้ว / EI-signed paper attached");
     }));
     $("#aotBookingBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(false)));
     $("#aotApproveBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(true)));

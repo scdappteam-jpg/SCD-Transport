@@ -18,7 +18,7 @@ const EXEMPT_ROLES = new Set(['Admin', 'Executive', 'People_Viewer']);
 // handlers already check that the data belongs to the caller (hr-security).
 const ALLOWED_PATHS = new Set([
     '/api/bootstrap', '/api/mobile/bootstrap', '/api/auth/me', '/api/auth/set-pin', '/api/auth/change-password',
-    '/api/hr/bootstrap', '/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction', '/api/hr/request-action', '/api/hr/attendance-history',
+    '/api/hr/bootstrap', '/api/hr/leave', '/api/hr/ot', '/api/hr/attendance-correction', '/api/hr/request-action', '/api/hr/attendance-history', '/api/hr/attendance-dashboard',
     // Supervisors compare their team's check-in selfies (scoped by hr-security.canLead).
     '/api/hr/attendance-photos', '/api/hr/attendance-photos/review',
     // Own record: read, fill empty contact fields, report a wrong value.

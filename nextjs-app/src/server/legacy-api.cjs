@@ -15,6 +15,7 @@ const contactDirectory = require('./contact-directory.cjs');
 const fleetDriverImport = require('./fleet-driver-import.cjs');
 const peopleViewer = require('./people-viewer.cjs');
 const userProvisioning = require('./user-provisioning.cjs');
+const testAccounts = require('./test-accounts.cjs');
 const { ZipArchive } = require('archiver');
 const http = require("http");
 
@@ -90,6 +91,7 @@ const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
 const bulkRole = require("./bulk-role.cjs");
 const attendanceFailures = require("./attendance-failures.cjs");
+const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
@@ -7893,7 +7895,8 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "POST" && pathname === "/api/outbound/ei-approve") {
         const payload = await parseBody(req);
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer" ]);
+        // WH3 may finish this step by attaching the paper EI signed (no EI account needed).
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer", "WH3_TeamLeader", "WH_Staff" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์อนุมัติ EI" });
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
@@ -7902,7 +7905,7 @@ async function handleApi(req, res, pathname) {
         });
         try { eiScope.assertJobs(eiScope.scopeFor(actor), [ job ]); } catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
         if (!job.outboundPickedAt) return sendJson(res, 409, {
-            error: "ต้องยืนยันเบิกสินค้าก่อน EI อนุมัติ"
+            error: "ต้องยืนยันเบิกสินค้าก่อนแนบเอกสาร EI เซ็น"
         });
         if (!payload.imageBase64) return sendJson(res, 422, {
             error: "ต้องแนบรูปเอกสารที่ EI เซ็น"
@@ -7915,11 +7918,14 @@ async function handleApi(req, res, pathname) {
         });
         job.eiApproved = true;
         job.eiApprovedAt = nowIso();
+        job.eiApprovedBy = actor.id;
+        job.eiApprovalSource = actor.role === "EI_Customer" ? "ei-account" : "signed-paper";
         job.status = "EIApproved";
         job.updatedAt = nowIso();
         logActivity(db, {
             ...payload,
-            activityType: "EIApproved"
+            activityType: "EIApproved",
+            note: job.eiApprovalSource === "signed-paper" ? "แนบเอกสารที่ EI เซ็นแล้ว" : payload.note
         });
         writeDb(db);
         return sendJson(res, 200, {
@@ -7935,7 +7941,7 @@ async function handleApi(req, res, pathname) {
             error: "ไม่พบงาน House นี้"
         });
         if (!job.eiApproved) return sendJson(res, 409, {
-            error: "ต้องให้ EI อนุมัติก่อนจองคิว AOT"
+            error: "ต้องแนบรูปเอกสารที่ EI เซ็นก่อนจองคิว AOT"
         });
         if (!job.wh3PreDispatchReady) return sendJson(res, 409, {
             error: "ติ๊กเช็กเอกสารตัวจริง WH3 ให้ครบ แล้วกด ยืนยันเอกสาร WH3 ครบ ก่อนจองคิว"
@@ -8672,6 +8678,30 @@ async function handleApi(req, res, pathname) {
             for (const account of accounts) await updateSupabaseAuthPassword(current.users.find(u => u.id === account.id), account.initialPin);
             return sendJson(res,200,{ok:true,accounts:accounts.map(({id,...rest})=>rest)});
         } catch(error) { return sendJson(res,error.statusCode||400,{error:error.message}); }
+    }
+    if (pathname === "/api/admin/test-accounts" || pathname === "/api/admin/test-accounts/create" || pathname === "/api/admin/test-accounts/fixed-pin" || pathname === "/api/admin/test-accounts/close") {
+        // Admin page "บัญชีทดสอบ / ฝึก" (test-accounts.cjs).
+        try {
+            const actor = sessionUser(db, req);
+            if (req.method === "GET" && pathname === "/api/admin/test-accounts") return sendJson(res, 200, { ok: true, ...testAccounts.list(db, { actor }) });
+            if (req.method !== "POST" || pathname === "/api/admin/test-accounts") return sendJson(res, 405, { error: "Method not allowed" });
+            const payload = await parseBody(req);
+            const at = nowIso();
+            let accounts;
+            if (pathname.endsWith("/create")) accounts = testAccounts.create(db, { actor, role: payload.role, label: payload.label, count: payload.count, pin: payload.pin, fixedPin: payload.fixedPin === true, at });
+            else if (pathname.endsWith("/fixed-pin")) {
+                // Check first, then Supabase Auth (an account signed in through it must get the same PIN there), then save.
+                for (const user of testAccounts.prepareFixedPin(db, { actor, ids: payload.ids, pin: payload.pin })) await updateSupabaseAuthPassword(user, String(payload.pin));
+                const users = testAccounts.setFixedPin(db, { actor, ids: payload.ids, pin: payload.pin, at });
+                accounts = testAccounts.list(db, { actor }).accounts.filter(a => users.some(u => u.id === a.id));
+            } else accounts = testAccounts.close(db, { actor, ids: payload.ids, at });
+            writeDb(db);
+            if (sharedStateEnabled()) {
+                dbCache = db;
+                await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
+            }
+            return sendJson(res, 200, { ok: true, accounts });
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
     if (req.method === "POST" && pathname === "/api/users/upsert") {
         const payload = await parseBody(req);
@@ -10340,6 +10370,12 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบ" });
         const rows = attendanceFailures.list(failDb, hrSecurity.scoped(failDb, actor, failDb.attendanceFailures || [], "userId"), { from: query.get("from"), to: query.get("to") });
         return sendJson(res, 200, { rows, reasons: attendanceFailures.REASONS, keepDays: attendanceFailures.KEEP_DAYS });
+    }
+    if (req.method === 'GET' && pathname === '/api/hr/attendance-dashboard') {
+        const db = readDb();
+        const date = new URL(req.url, 'http://localhost').searchParams.get('date');
+        try { return sendJson(res, 200, attendanceDashboard.dayView(db, sessionUser(db, req), date, { canView: hrSecurity.canView, nowIso: nowIso() })); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (req.method === 'GET' && pathname === '/api/hr/attendance-history') {
         const db = readDb();

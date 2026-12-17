@@ -1,0 +1,24 @@
+/* Admin tab "บัญชีทดสอบ / ฝึก" (test-accounts.js) */
+.test-accounts .ta-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px 14px;align-items:end;padding:12px;border:1px solid var(--line,#e2e8f0);border-radius:10px;background:#f8fafc}
+.test-accounts .ta-form label{display:grid;gap:4px;font-size:14px;line-height:1.5}
+.test-accounts .ta-form input,.test-accounts .ta-form select{min-height:40px}
+.test-accounts .ta-hint{grid-column:1/-1;margin:0;font-size:13px;color:#475569;line-height:1.6}
+.test-accounts .ta-form button{min-height:44px}
+.test-accounts .ta-list-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+.test-accounts .ta-closed{display:flex;gap:6px;align-items:center;font-size:14px}
+.test-accounts table{width:100%;border-collapse:collapse;font-size:14px}
+.test-accounts th,.test-accounts td{padding:8px;border-bottom:1px solid var(--line,#e2e8f0);text-align:left;vertical-align:middle;line-height:1.5}
+.test-accounts td code{font-size:14px;font-weight:600}
+.test-accounts .ta-off td{color:#64748b}
+.test-accounts .ta-badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid #cbd5e1;background:#fff}
+.test-accounts .ta-badge.wait{border-color:#e0b483;background:#fbefe2;color:#6b3a06}
+.test-accounts .ta-badge.off{background:#f1f5f9;color:#475569}
+.test-accounts .danger{color:#b42318}
+.test-accounts .ta-new{margin:0 0 8px}
+.test-accounts .ta-check{grid-column:1/-1;display:flex!important;gap:8px;align-items:center;font-size:14px}
+.test-accounts .ta-check input{min-height:auto;width:18px;height:18px}
+.test-accounts .ta-fix{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.test-accounts .ta-fix label{display:grid;gap:4px;font-size:14px;line-height:1.5;flex:1 1 260px}
+.test-accounts .ta-fix input{min-height:40px;max-width:220px}
+.test-accounts .ta-fix button{min-height:40px}
+.test-accounts .ta-badge.fixed{border-color:#9db4d3;background:#e8eff8;color:#0f2747}
