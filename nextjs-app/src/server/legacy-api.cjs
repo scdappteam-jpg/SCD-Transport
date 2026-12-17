@@ -89,6 +89,7 @@ const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
 const bulkRole = require("./bulk-role.cjs");
 const attendanceFailures = require("./attendance-failures.cjs");
+const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
 const livePhoto = require("./live-photo.cjs");
@@ -10269,6 +10270,12 @@ async function handleApi(req, res, pathname) {
         if (!actor) return sendJson(res, 401, { error: "กรุณาเข้าสู่ระบบ" });
         const rows = attendanceFailures.list(failDb, hrSecurity.scoped(failDb, actor, failDb.attendanceFailures || [], "userId"), { from: query.get("from"), to: query.get("to") });
         return sendJson(res, 200, { rows, reasons: attendanceFailures.REASONS, keepDays: attendanceFailures.KEEP_DAYS });
+    }
+    if (req.method === 'GET' && pathname === '/api/hr/attendance-dashboard') {
+        const db = readDb();
+        const date = new URL(req.url, 'http://localhost').searchParams.get('date');
+        try { return sendJson(res, 200, attendanceDashboard.dayView(db, sessionUser(db, req), date, { canView: hrSecurity.canView, nowIso: nowIso() })); }
+        catch (error) { return sendJson(res, error.statusCode || 400, { error: error.message }); }
     }
     if (req.method === 'GET' && pathname === '/api/hr/attendance-history') {
         const db = readDb();
