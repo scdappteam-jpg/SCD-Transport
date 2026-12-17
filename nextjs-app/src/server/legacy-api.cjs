@@ -14,6 +14,7 @@ const contactDirectory = require('./contact-directory.cjs');
 const fleetDriverImport = require('./fleet-driver-import.cjs');
 const peopleViewer = require('./people-viewer.cjs');
 const userProvisioning = require('./user-provisioning.cjs');
+const testAccounts = require('./test-accounts.cjs');
 const { ZipArchive } = require('archiver');
 const http = require("http");
 
@@ -8602,6 +8603,25 @@ async function handleApi(req, res, pathname) {
             for (const account of accounts) await updateSupabaseAuthPassword(current.users.find(u => u.id === account.id), account.initialPin);
             return sendJson(res,200,{ok:true,accounts:accounts.map(({id,...rest})=>rest)});
         } catch(error) { return sendJson(res,error.statusCode||400,{error:error.message}); }
+    }
+    if (pathname === "/api/admin/test-accounts" || pathname === "/api/admin/test-accounts/create" || pathname === "/api/admin/test-accounts/close") {
+        // Admin page "บัญชีทดสอบ / ฝึก" (test-accounts.cjs).
+        try {
+            const actor = sessionUser(db, req);
+            if (req.method === "GET" && pathname === "/api/admin/test-accounts") return sendJson(res, 200, { ok: true, ...testAccounts.list(db, { actor }) });
+            if (req.method !== "POST" || pathname === "/api/admin/test-accounts") return sendJson(res, 405, { error: "Method not allowed" });
+            const payload = await parseBody(req);
+            const at = nowIso();
+            const accounts = pathname.endsWith("/create")
+                ? testAccounts.create(db, { actor, role: payload.role, label: payload.label, count: payload.count, pin: payload.pin, at })
+                : testAccounts.close(db, { actor, ids: payload.ids, at });
+            writeDb(db);
+            if (sharedStateEnabled()) {
+                dbCache = db;
+                await Promise.all([dbPersistPromise, scheduleAuthSessionPersist(db.authSessions)]);
+            }
+            return sendJson(res, 200, { ok: true, accounts });
+        } catch (error) { return sendJson(res, Number(error.statusCode) || 422, { error: error.message, code: error.code }); }
     }
     if (req.method === "POST" && pathname === "/api/users/upsert") {
         const payload = await parseBody(req);
