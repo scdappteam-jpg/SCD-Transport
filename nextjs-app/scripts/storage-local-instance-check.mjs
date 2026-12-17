@@ -89,22 +89,23 @@ async function expectStatus(name, res, status) { const r = await res; check(name
 
 try {
     await start('first start');
+    await expectStatus('anonymous request to job attachment is refused', get(attachment.url), 401);
     // Old files: same URLs as before, bytes come from the object folder (public STORAGE_DIR is empty).
     check('public STORAGE_DIR starts empty (fresh server)', fs.readdirSync(PUBLIC).filter(f => f !== 'invoices').length === 0);
-    await expectFile('old attendance selfie opens at its old URL', `/storage/attendance/${selfieName}`, selfie, 'image/jpeg');
-    await expectFile('old staff photo opens at its old URL', `/storage/profile/${profileName}`, profile, 'image/jpeg');
-    await expectFile('old job attachment PDF opens at its old URL', attachment.url, jobPdf, 'application/pdf');
+    await expectFile('old attendance selfie opens at its old URL', `/storage/attendance/${selfieName}`, selfie, 'image/jpeg', tokens.admin);
+    await expectFile('old staff photo opens at its old URL', `/storage/profile/${profileName}`, profile, 'image/jpeg', tokens.admin);
+    await expectFile('old job attachment PDF opens at its old URL', attachment.url, jobPdf, 'application/pdf', tokens.admin);
     await expectFile('old medical certificate PDF opens for the employee', '/api/hr/leave-certificate?id=LV-OLD', cert, 'application/pdf', tokens.emp);
     await expectFile('old medical certificate PDF opens for Admin', '/api/hr/leave-certificate?id=LV-OLD', cert, 'application/pdf', tokens.admin);
     await expectStatus('medical certificate refused to another employee', get('/api/hr/leave-certificate?id=LV-OLD', tokens.other), 403);
     await expectStatus('medical certificate refused without sign-in', get('/api/hr/leave-certificate?id=LV-OLD'), 401);
-    await expectStatus('medical certificate is not reachable through /storage', get(`/storage/hr-medical/${bkkYm(t0)}/${certName}`), 404);
+    await expectStatus('medical certificate is not reachable through /storage', get(`/storage/hr-medical/${bkkYm(t0)}/${certName}`, tokens.admin), 404);
     await expectStatus('path traversal out of /storage refused', get('/storage/..%2Fobjects%2Fhr-medical'), 403);
-    await expectStatus('unknown file is 404', get(`/storage/attendance/ATT-${t0}-${'0'.repeat(24)}.jpg`), 404);
+    await expectStatus('unknown file is 404', get(`/storage/attendance/ATT-${t0}-${'0'.repeat(24)}.jpg`, tokens.admin), 404);
 
     // Restart, then upload new files.
     await stop(); await start('after restart');
-    await expectFile('old selfie still opens after restart', `/storage/attendance/${selfieName}`, selfie, 'image/jpeg');
+    await expectFile('old selfie still opens after restart', `/storage/attendance/${selfieName}`, selfie, 'image/jpeg', tokens.admin);
     const newCert = pad(Buffer.from('%PDF-1.7\n'), 4096);
     const up = await expectStatus('upload new medical certificate after restart', post('/api/hr/leave-certificate', tokens.emp, {id: 'LV-NEW', fileBase64: `data:application/pdf;base64,${newCert.toString('base64')}`}), 200);
     const newCertFile = (await up.json()).request?.medicalCertificate?.file || '';
@@ -125,8 +126,8 @@ try {
     await start('second restart, local copies removed');
     await expectFile('new certificate opens for the employee after restart', '/api/hr/leave-certificate?id=LV-NEW', newCert, 'application/pdf', tokens.emp);
     await expectStatus('new certificate still refused to another employee', get('/api/hr/leave-certificate?id=LV-NEW', tokens.other), 403);
-    if (photoUrl) await expectFile('new staff photo opens at its URL after restart', photoUrl, newPhoto, 'image/png');
-    await expectFile('old job attachment still opens', attachment.url, jobPdf, 'application/pdf');
+    if (photoUrl) await expectFile('new staff photo opens at its URL after restart', photoUrl, newPhoto, 'image/png', tokens.admin);
+    await expectFile('old job attachment still opens', attachment.url, jobPdf, 'application/pdf', tokens.admin);
 } catch (error) {
     check('script', false, error.message);
 } finally {
