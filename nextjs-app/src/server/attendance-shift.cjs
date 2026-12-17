@@ -60,7 +60,7 @@ function fail(message, statusCode = 422, code = '') {
 // ---- Work shifts (Admin defines them; staff pick one at check-in) ----
 
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
-const MAX_SHIFTS = 20;
+const MAX_SHIFTS = 40;
 const minutesOf = value => { const m = TIME.exec(value); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
 
 function shifts(db) {
