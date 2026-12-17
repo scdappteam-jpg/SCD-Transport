@@ -12,7 +12,7 @@
     { key: 'scan', title: 'สแกน House', hint: 'ยิงบาร์โค้ด หรือกดสแกนด้วยกล้อง หรือแตะงานในรายการ', roles: null },
     { key: 'locate', title: 'หาสินค้าที่ Location', hint: 'ไปที่ Location ตามด้านล่าง แล้วยิงป้าย House ที่ตัวสินค้า', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_locate' },
     { key: 'pick', title: 'เบิกสินค้าออกจากคลัง', hint: 'ถ่ายรูปเอกสารขาออก ใส่หมายเหตุ Cargo Transfer / Permit ถ้ามี แล้วกดเบิก', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_picking' },
-    { key: 'ei', title: 'EI เซ็นอนุมัติ', hint: 'ถ่ายรูปเอกสารที่ EI เซ็นแล้ว แนบ แล้วกดยืนยัน', roles: ['Admin', 'Executive', 'EI_Customer', 'WH3_TeamLeader', 'WH_Staff'], who: 'EI หรือ WH3 (แนบเอกสารที่ EI เซ็น)', stage: 'outbound_picking' },
+    { key: 'ei', title: 'แนบเอกสาร EI เซ็น', hint: 'ถ่ายรูปเอกสารที่ EI เซ็นแล้ว แนบ แล้วกดยืนยัน', roles: ['Admin', 'Executive', 'EI_Customer', 'WH3_TeamLeader', 'WH_Staff'], who: 'EI หรือ WH3 (แนบเอกสารที่ EI เซ็น)', stage: 'outbound_picking' },
     { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กเอกสารตัวจริงให้ครบ แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วใส่ทะเบียนรถและคนขับ', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
     { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive', 'WH3_TeamLeader'], who: 'หัวหน้า WH3 หรือแอดมิน', stage: 'outbound_delivery' },
