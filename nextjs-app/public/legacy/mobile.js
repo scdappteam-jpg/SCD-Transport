@@ -3396,7 +3396,7 @@ async function takeAttSelfie(kind) {
     const title = kind === "checkout" ? "เช็คเอาท์" : "เช็คอิน";
     if (!window.LivePhoto?.capture) throw new Error("เปิดกล้องไม่ได้ กรุณาปิดแล้วเปิดหน้าลงเวลาใหม่");
     try {
-        const file = await window.LivePhoto.capture({ title, facing: "user", extraLines: [ [ user.code, user.name ].filter(Boolean).join(" ") ], hint: attSelfieHint(user, title) });
+        const file = await window.LivePhoto.capture({ title, facing: "user", extraLines: [ [ user.code, user.name ].filter(Boolean).join(" ") ], hint: attSelfieHint(user, title), review: true });
         const photo = await new Promise((resolve, reject) => {
             const reader = new FileReader;
             reader.onload = () => resolve(String(reader.result || ""));
