@@ -68,7 +68,7 @@ test('other Houses on the same vehicle are offered; blocked ones explain why',()
     c.refreshAotSection(jobs[0]);
     assert.equal(list.hidden,false);
     assert.match(list.innerHTML,/value="H2" checked/);
-    assert.match(list.innerHTML,/value="H3" disabled> H3 <small>.*รอ EI อนุมัติ/);
+    assert.match(list.innerHTML,/value="H3" disabled> H3 <small>.*รอแนบเอกสาร EI เซ็น/);
     for (const h of ['H4','H5','H6']) assert.ok(!list.innerHTML.includes(`value="${h}"`),h);
     const group:Job[]=[{houseNumber:'G1',cargoTransferGroup:['G1','G2'],eiApproved:true,wh3PreDispatchReady:true},{houseNumber:'G2',eiApproved:true,wh3PreDispatchReady:true}];
     const g=client(group); g.c.refreshAotSection(group[0]); assert.match(g.list.innerHTML,/value="G2" checked/);

@@ -7834,7 +7834,7 @@ async function handleApi(req, res, pathname) {
         });
         try { eiScope.assertJobs(eiScope.scopeFor(actor), [ job ]); } catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
         if (!job.outboundPickedAt) return sendJson(res, 409, {
-            error: "ต้องยืนยันเบิกสินค้าก่อน EI อนุมัติ"
+            error: "ต้องยืนยันเบิกสินค้าก่อนแนบเอกสาร EI เซ็น"
         });
         if (!payload.imageBase64) return sendJson(res, 422, {
             error: "ต้องแนบรูปเอกสารที่ EI เซ็น"
@@ -7870,7 +7870,7 @@ async function handleApi(req, res, pathname) {
             error: "ไม่พบงาน House นี้"
         });
         if (!job.eiApproved) return sendJson(res, 409, {
-            error: "ต้องให้ EI อนุมัติก่อนจองคิว AOT"
+            error: "ต้องแนบรูปเอกสารที่ EI เซ็นก่อนจองคิว AOT"
         });
         if (!job.wh3PreDispatchReady) return sendJson(res, 409, {
             error: "ติ๊กเช็กเอกสารตัวจริง WH3 ให้ครบ แล้วกด ยืนยันเอกสาร WH3 ครบ ก่อนจองคิว"

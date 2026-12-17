@@ -1,6 +1,6 @@
 'use strict';
 // Outbound (WH3 → Terminal), one step at a time like the driver and WH3 receive screens.
-// Several people work one House: WH3 finds and picks, EI approves, the WH3 lead books the
+// Several people work one House: WH3 finds and picks, attaches the paper EI signed, the WH3 lead books the
 // AOT queue, the WH3 lead or Admin approves it, Terminal unloads, weighs, X-Rays and closes. Each step shows
 // whose turn it is; anyone else sees "รอ …" and nothing to press. It is a guide on top of the
 // existing form: every step presses the same buttons and saves through the same server steps.
