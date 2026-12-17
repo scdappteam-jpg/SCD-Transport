@@ -9554,6 +9554,7 @@ async function saveHrAttendanceSettings() {
 // The HR page stacked requests, settings, absences and a full report (16,600px).
 // Its sections are tabs now; sections that are created later get their tab when they appear.
 function hrPaneOf(el) {
+    if (el.id === "hrAttDash") return "dashboard";
     if (el.id === "hrReportBox") return "report";
     if (el.id === "hrAbsenceCard") return "absence";
     if (el.id === "hrCoreSetup" || el.id === "hrOperationsSetup") return "setup";
@@ -9612,6 +9613,7 @@ async function renderHR() {
     loadHrAbsences();
     renderHrNotifications();
     renderHrReport();
+    window.renderHrAttDash?.();
     if (window.lucide) window.lucide.createIcons();
 }
 

@@ -1,0 +1,79 @@
+.hr-att-dash{margin-bottom:18px}
+.hr-att-dash h3{margin:0 0 10px;font-size:15px;font-weight:600;color:var(--ink)}
+.hr-att-dash h3 small{font-weight:400;color:var(--muted);font-size:12px}
+.hr-att-dash section{margin-top:20px}
+.had-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:12px}
+.had-head p{margin:4px 0 0;color:var(--muted);font-size:13px;line-height:1.6}
+.had-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.had-controls .ghost-button.active{background:var(--blue-soft);color:var(--blue);border-color:var(--blue)}
+.had-controls input[type=date]{width:auto;flex:0 0 auto;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.had-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:16px}
+.had-tile{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left;cursor:pointer;font:inherit;color:var(--ink);min-height:104px;width:auto}
+.had-tile:hover,.had-tile:focus-visible{border-color:var(--blue);outline:none;box-shadow:0 0 0 3px var(--blue-soft)}
+.had-tile-label{font-size:13px;color:var(--muted)}
+.had-tile strong{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.2}
+.had-tile-sub{font-size:12px;color:var(--muted);line-height:1.5}
+.had-tile.blue strong{color:var(--blue)}
+.had-tile.amber{background:var(--amber-soft);border-color:#f8d98b}.had-tile.amber strong{color:#92400e}
+.had-tile.red{background:var(--red-soft);border-color:#f7c1c1}.had-tile.red strong{color:#b91c1c}
+.had-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:20px}
+.had-hours{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;align-items:end;height:150px;padding-bottom:2px;border-bottom:1px solid var(--line)}
+.had-hour{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-end;height:100%;padding:0;border:0;background:none;cursor:pointer;font:inherit;min-height:0;width:auto;min-width:0}
+.had-hour:disabled{cursor:default}
+.had-hour:not(:disabled):hover .cur,.had-hour:focus-visible .cur{background:var(--blue-dark)}
+.had-bars{position:relative;flex:1;display:flex;align-items:flex-end;justify-content:center;gap:1px}
+.had-bars i{display:block;width:45%;max-width:10px;border-radius:3px 3px 0 0;min-height:0}
+.had-bars i.prev,.had-legend i.prev{background:#c7d2e0}
+.had-bars i.cur,.had-legend i.cur{background:var(--blue)}
+.had-hour-n{font-size:11px;color:var(--ink);text-align:center;min-height:15px;font-variant-numeric:tabular-nums}
+.had-hour-l{font-size:11px;color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+.had-legend{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--muted)}
+.had-legend span{display:flex;align-items:center;gap:6px}
+.had-legend i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.had-chips{display:flex;flex-wrap:wrap;gap:8px}
+.had-chip{display:inline-flex;gap:6px;align-items:center;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surface);font:inherit;font-size:13px;cursor:pointer;width:auto;min-height:36px;color:var(--ink)}
+.had-chip b{font-variant-numeric:tabular-nums;color:var(--blue)}
+.had-chip:hover,.had-chip:focus-visible{border-color:var(--blue);outline:none}
+.had-table-wrap{overflow-x:auto}
+.had-table{width:100%;border-collapse:collapse;font-size:13px;line-height:1.6}
+.had-table th{text-align:left;font-weight:500;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.had-table td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+.had-table small{color:var(--muted)}
+.had-table tfoot td{font-weight:600;border-bottom:0}
+.had-dept th:not(:first-child){text-align:right}
+.had-num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.had-code{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:500}
+.had-link{padding:2px 8px;border:0;border-radius:6px;background:var(--blue-soft);color:var(--blue);font:inherit;font-weight:600;cursor:pointer;min-height:28px;width:auto;font-variant-numeric:tabular-nums}
+.had-link:disabled{background:none;color:var(--muted);font-weight:400;cursor:default}
+.had-link:not(:disabled):hover,.had-link:focus-visible{background:var(--blue);color:#fff;outline:none}
+.had-list{border-top:1px solid var(--line);padding-top:16px}
+.had-list-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}
+.had-list-head h3{margin:0}
+.had-count{font-weight:400;color:var(--muted);font-size:13px}
+.had-list-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.had-list-tools input{width:auto;min-height:40px;min-width:220px;padding:0 12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.had-hint{margin:4px 0 0;color:var(--muted);font-size:13px}
+.had-tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;white-space:nowrap}
+.had-tag.amber{background:var(--amber-soft);color:#92400e}
+.had-tag.red{background:var(--red-soft);color:#b91c1c}
+.had-tag.blue{background:var(--blue-soft);color:var(--blue-dark)}
+.had-tag.gray{background:#eef1f5;color:#475569}
+@media (max-width:900px){.had-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:560px){.had-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.had-tile{min-height:96px;padding:12px}.had-tile strong{font-size:22px}.had-hours{height:120px}.had-hour-n{font-size:10px}.had-hour-l{font-size:10px}.had-list-tools input{min-width:0;flex:1 1 100%}}
+.hr-att-dash .had-table td,.hr-att-dash .had-table th{height:auto;line-height:1.6}
+.hr-att-dash .had-table .had-num{white-space:nowrap}
+.hr-att-dash .had-table .had-num small{display:inline;margin-left:4px}
+.hr-att-dash .had-link{display:inline-block!important;min-height:28px!important;height:auto!important;width:auto!important;min-width:32px;padding:2px 8px!important;line-height:1.5!important}
+.hr-att-dash .had-tile,.hr-att-dash .had-chip,.hr-att-dash .had-hour{box-shadow:none}
+.had-tag.green{background:var(--green-soft);color:#047857}
+.had-daily{margin-top:20px;padding:16px;border:1px solid var(--line);border-radius:14px;background:#fbfcfe}
+.hr-att-dash .had-daily-table th:not(:first-child),.hr-att-dash .had-daily-table td:not(:first-child){text-align:right}
+.hr-att-dash .had-daily-table .had-period-head th{text-align:left!important;padding-top:14px;color:var(--ink);font-weight:600;background:none;border-bottom:1px solid var(--line)}
+.hr-att-dash .had-daily-table .had-period-head small{font-weight:400;color:var(--muted);margin-left:6px}
+.hr-att-dash .had-daily-table td:first-child{padding-left:18px}
+.hr-att-dash .had-daily-table .had-subtotal td{font-weight:600;background:#f1f5fb}
+.hr-att-dash .had-daily-table .had-total td{font-weight:700;background:var(--blue-soft);border-bottom:0;padding-left:10px}
+.had-sub{display:block;color:var(--muted)}
+.had-daily .primary-button{width:auto;min-height:40px}
+.hr-att-dash .had-daily-table thead th:not(:first-child),.hr-att-dash .had-dept thead th:not(:first-child){text-align:right!important}
+.hr-att-dash .had-daily-table td,.hr-att-dash .had-daily-table th{padding-top:6px;padding-bottom:6px}
