@@ -7824,7 +7824,8 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "POST" && pathname === "/api/outbound/ei-approve") {
         const payload = await parseBody(req);
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer" ]);
+        // WH3 may finish this step by attaching the paper EI signed (no EI account needed).
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer", "WH3_TeamLeader", "WH_Staff" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์อนุมัติ EI" });
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
@@ -7846,11 +7847,14 @@ async function handleApi(req, res, pathname) {
         });
         job.eiApproved = true;
         job.eiApprovedAt = nowIso();
+        job.eiApprovedBy = actor.id;
+        job.eiApprovalSource = actor.role === "EI_Customer" ? "ei-account" : "signed-paper";
         job.status = "EIApproved";
         job.updatedAt = nowIso();
         logActivity(db, {
             ...payload,
-            activityType: "EIApproved"
+            activityType: "EIApproved",
+            note: job.eiApprovalSource === "signed-paper" ? "แนบเอกสารที่ EI เซ็นแล้ว" : payload.note
         });
         writeDb(db);
         return sendJson(res, 200, {
