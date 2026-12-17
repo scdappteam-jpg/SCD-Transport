@@ -32,8 +32,43 @@
         return node;
     }
 
+    // Brightness of a picture, from a 32x32 copy: mean and spread of luma (0-255).
+    function frameStats(source) {
+        const small = document.createElement("canvas");
+        small.width = 32; small.height = 32;
+        const c = small.getContext("2d", { willReadFrequently: true });
+        c.drawImage(source, 0, 0, 32, 32);
+        const d = c.getImageData(0, 0, 32, 32).data;
+        let sum = 0, sq = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) { const y = .299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]; sum += y; sq += y * y; n++; }
+        const mean = sum / n;
+        return { mean, spread: Math.sqrt(Math.max(0, sq / n - mean * mean)) };
+    }
+    // Black: the camera gave no picture (not started yet, covered, or stalled).
+    // Dark: a real picture, but the face may be hard to see.
+    const isBlack = st => st.mean < 12 && st.spread < 8;
+    const isDark = st => !isBlack(st) && st.mean < 45;
+
+    // Resolves once the video shows real frames: some phones (mostly the front
+    // camera) report ready while the first frames are still black.
+    function framesReady(video, ms = 700) {
+        return new Promise(resolve => {
+            const started = Date.now();
+            let frames = 0;
+            const tick = () => {
+                if (!video.isConnected) return resolve();
+                frames++;
+                if (frames >= 3 && Date.now() - started >= ms && video.videoWidth) return resolve();
+                if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(tick);
+                else setTimeout(tick, 100);
+            };
+            tick();
+        });
+    }
+
     // facing "user" opens the front camera (selfie); extraLines are burned in above the time.
-    function capture({ title = "ถ่ายรูป", facing = "environment", extraLines = [], hint = "" } = {}) {
+    // review: show the photo after the shot with "ถ่ายใหม่" / "ใช้รูปนี้" before it is used.
+    function capture({ title = "ถ่ายรูป", facing = "environment", extraLines = [], hint = "", review = false } = {}) {
         const selfie = facing === "user";
         return new Promise((resolve, reject) => {
             if (!navigator.mediaDevices?.getUserMedia) { window.CameraHelp?.cameraFailed(null); return reject(Object.assign(new Error("อุปกรณ์นี้เปิดกล้องในแอปไม่ได้ กรุณาใช้เบราว์เซอร์ Chrome หรือ Safari บนมือถือ"), { cameraErrorName: "Unsupported" })); }
@@ -44,28 +79,66 @@
             // Mirror the front-camera preview like a mirror; the saved photo is not mirrored.
             const video = el("video", "flex:1;width:100%;min-height:0;object-fit:cover;background:#000" + (selfie ? ";transform:scaleX(-1)" : ""));
             video.setAttribute("playsinline", ""); video.muted = true; video.autoplay = true;
+            const shot = el("img", "flex:1;width:100%;min-height:0;object-fit:contain;background:#000;display:none");
+            shot.alt = "รูปที่เพิ่งถ่าย";
             const bar = el("div", "display:flex;justify-content:space-around;align-items:center;padding:18px 16px 28px;gap:16px");
             const cancel = el("button", "flex:0 0 auto;width:auto;min-height:48px;padding:0 20px;border:1px solid #fff;border-radius:999px;background:transparent;color:#fff;font:500 16px Kanit,sans-serif", "ยกเลิก");
             cancel.type = "button";
             const shutter = el("button", "flex:0 0 76px;width:76px;height:76px;min-width:76px;min-height:76px;max-width:76px;padding:0;border-radius:50%;border:6px solid #fff;background:#ef4444");
             shutter.type = "button"; shutter.setAttribute("aria-label", "ถ่ายรูป"); shutter.disabled = true;
+            const spacer = el("span", "flex:0 0 88px;width:88px");
+            const retake = el("button", "flex:1 1 0;width:auto;min-height:52px;padding:0 16px;border:1px solid #fff;border-radius:999px;background:transparent;color:#fff;font:600 17px Kanit,sans-serif;display:none", "ถ่ายใหม่");
+            retake.type = "button";
+            const use = el("button", "flex:1 1 0;width:auto;min-height:52px;padding:0 16px;border:0;border-radius:999px;background:#16a34a;color:#fff;font:600 17px Kanit,sans-serif;display:none", "ใช้รูปนี้");
+            use.type = "button";
             const status = el("div", "color:#fff;font:15px/1.6 Kanit,sans-serif;text-align:center;padding:10px 16px", "กำลังเปิดกล้อง…");
-            if (/^⚠/.test(hint)) { status.style.background = "#b45309"; status.style.fontWeight = "600"; }
+            const warnBg = "#b45309";
+            if (/^⚠/.test(hint)) { status.style.background = warnBg; status.style.fontWeight = "600"; }
             const readyText = hint || (selfie ? "ให้เห็นหน้าชัด ๆ แล้วกดปุ่มแดง" : "กดปุ่มแดงเพื่อถ่าย");
-            bar.append(cancel, shutter, el("span", "flex:0 0 88px;width:88px"));
-            overlay.append(head, video, status, bar);
+            const say = (text, warn) => {
+                status.textContent = text;
+                status.style.setProperty("background", warn ? warnBg : (/^⚠/.test(hint) && text === readyText ? warnBg : "transparent"), "important");
+                status.style.setProperty("font-weight", warn || (/^⚠/.test(hint) && text === readyText) ? "600" : "400", "important");
+            };
+            bar.append(cancel, shutter, spacer, retake, use);
+            overlay.append(head, video, shot, status, bar);
             document.body.appendChild(overlay);
-            let stream = null, done = false;
+            let stream = null, done = false, blacks = 0, pending = null;
             const position = gps();
-            const close = () => { stream?.getTracks().forEach(t => t.stop()); overlay.remove(); };
-            cancel.onclick = () => { if (done) return; done = true; close(); reject(Object.assign(new Error("ยกเลิกการถ่ายรูป"), { cancelled: true })); };
-            navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: selfie ? "user" : "environment" }, width: { ideal: selfie ? 1280 : 1920 }, height: { ideal: selfie ? 960 : 1440 } }, audio: false })
+            const constraints = { video: { facingMode: { ideal: selfie ? "user" : "environment" }, width: { ideal: selfie ? 1280 : 1920 }, height: { ideal: selfie ? 960 : 1440 } }, audio: false };
+            const stopStream = () => stream?.getTracks().forEach(t => t.stop());
+            const close = () => { stopStream(); if (shot.src) URL.revokeObjectURL(shot.src); overlay.remove(); };
+            const showCamera = () => {
+                video.style.setProperty("display", "block", "important"); shot.style.setProperty("display", "none", "important");
+                [cancel, shutter, spacer].forEach(b => b.style.removeProperty("display"));
+                [retake, use].forEach(b => b.style.setProperty("display", "none", "important"));
+            };
+            const showReview = () => {
+                video.style.setProperty("display", "none", "important"); shot.style.setProperty("display", "block", "important");
+                [shutter, spacer].forEach(b => b.style.setProperty("display", "none", "important"));
+                [retake, use].forEach(b => b.style.setProperty("display", "block", "important"));
+            };
+            const openCamera = () => navigator.mediaDevices.getUserMedia(constraints)
                 .then(s => { stream = s; video.srcObject = s; return video.play(); })
-                .then(() => { shutter.disabled = false; status.textContent = readyText; })
-                .catch(error => { if (done) return; done = true; close(); window.CameraHelp?.cameraFailed(error); reject(Object.assign(new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้เว็บนี้ใช้กล้องในการตั้งค่าเบราว์เซอร์"), { cameraErrorName: error && error.name })); });
+                .then(() => framesReady(video))
+                .then(() => { if (done) return; shutter.disabled = false; say(readyText); });
+            cancel.onclick = () => { if (done) return; done = true; close(); reject(Object.assign(new Error("ยกเลิกการถ่ายรูป"), { cancelled: true })); };
+            openCamera().catch(error => { if (done) return; done = true; close(); window.CameraHelp?.cameraFailed(error); reject(Object.assign(new Error("เปิดกล้องไม่ได้ กรุณาอนุญาตให้เว็บนี้ใช้กล้องในการตั้งค่าเบราว์เซอร์"), { cameraErrorName: error && error.name })); });
+            retake.onclick = () => {
+                if (done) return;
+                pending = null;
+                if (shot.src) { URL.revokeObjectURL(shot.src); shot.removeAttribute("src"); }
+                showCamera(); shutter.disabled = false; say(readyText);
+            };
+            use.onclick = () => {
+                if (done || !pending) return;
+                done = true; close();
+                metaByName.set(pending.file.name, pending.meta);
+                resolve(pending.file);
+            };
             shutter.onclick = async () => {
                 if (done || !video.videoWidth) return;
-                shutter.disabled = true; status.textContent = "กำลังบันทึกรูป…";
+                shutter.disabled = true; say("กำลังบันทึกรูป…");
                 const at = new Date();
                 const scale = Math.min(1, (selfie ? 1080 : 1600) / Math.max(video.videoWidth, video.videoHeight));
                 const canvas = document.createElement("canvas");
@@ -73,6 +146,21 @@
                 canvas.height = Math.round(video.videoHeight * scale);
                 const ctx = canvas.getContext("2d");
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const stats = frameStats(canvas);
+                if (isBlack(stats)) {
+                    // No picture came through: never save it. A second black shot
+                    // restarts the camera, which clears a stalled stream.
+                    blacks++;
+                    if (blacks >= 2) {
+                        say("รูปออกมาดำ กำลังเปิดกล้องใหม่…", true);
+                        stopStream();
+                        try { await openCamera(); } catch (_) { /* the message below still applies */ }
+                    }
+                    if (done) return;
+                    shutter.disabled = false;
+                    say(blacks >= 3 ? "⚠ รูปยังดำอยู่ — ดูว่าไม่มีอะไรบังกล้องหน้า หรือปิดแอปแล้วเปิดใหม่" : "⚠ รูปออกมาดำ ยังไม่ได้บันทึก — รอให้เห็นภาพในจอก่อน แล้วกดถ่ายใหม่", true);
+                    return;
+                }
                 const pos = await Promise.race([ position, new Promise(r => setTimeout(() => r(null), 1500)) ]);
                 const lines = [ ...extraLines.filter(Boolean).map(String), `${bangkok(at)} (เวลาไทย)`, pos ? `GPS ${pos.lat.toFixed(5)}, ${pos.lon.toFixed(5)}` : "GPS: ไม่มีพิกัด", title ];
                 const fs = Math.max(16, Math.round(canvas.width / 42));
@@ -83,12 +171,21 @@
                 ctx.fillStyle = "#fff";
                 lines.forEach((line, i) => ctx.fillText(line, fs * .6, canvas.height - boxH + fs * 1.25 + i * fs * 1.35));
                 canvas.toBlob(blob => {
-                    done = true; close();
-                    if (!blob) return reject(new Error("บันทึกรูปไม่สำเร็จ ลองถ่ายใหม่"));
+                    if (done) return;
+                    if (!blob) { shutter.disabled = false; return say("⚠ บันทึกรูปไม่สำเร็จ กดถ่ายใหม่", true); }
                     const name = `live-${at.getTime()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
                     const file = new File([ blob ], name, { type: "image/jpeg", lastModified: at.getTime() });
-                    metaByName.set(name, { capturedAt: at.toISOString(), lat: pos?.lat ?? null, lon: pos?.lon ?? null });
-                    resolve(file);
+                    const meta = { capturedAt: at.toISOString(), lat: pos?.lat ?? null, lon: pos?.lon ?? null };
+                    if (!review) {
+                        done = true; close();
+                        metaByName.set(name, meta);
+                        return resolve(file);
+                    }
+                    pending = { file, meta };
+                    shot.src = URL.createObjectURL(blob);
+                    showReview();
+                    if (isDark(stats)) say("⚠ รูปค่อนข้างมืด เห็นหน้าชัดไหม? ถ้าไม่ชัด กด \"ถ่ายใหม่\" ในที่สว่างขึ้น", true);
+                    else say(selfie ? "ตรวจรูป: เห็นหน้าชัดไหม? ชัดแล้วกด \"ใช้รูปนี้\"" : "ตรวจรูป: ชัดแล้วกด \"ใช้รูปนี้\"");
                 }, "image/jpeg", .88);
             };
         });
@@ -142,5 +239,5 @@
         setInterval(() => { if (files.length && !input.files?.length) { files = []; render(); } }, 1000);
     }
 
-    window.LivePhoto = { capture, attach, uploadMeta };
+    window.LivePhoto = { capture, attach, uploadMeta, frameStats, isBlack, isDark };
 })();
