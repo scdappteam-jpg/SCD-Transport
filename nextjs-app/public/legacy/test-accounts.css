@@ -15,3 +15,10 @@
 .test-accounts .ta-badge.off{background:#f1f5f9;color:#475569}
 .test-accounts .danger{color:#b42318}
 .test-accounts .ta-new{margin:0 0 8px}
+.test-accounts .ta-check{grid-column:1/-1;display:flex!important;gap:8px;align-items:center;font-size:14px}
+.test-accounts .ta-check input{min-height:auto;width:18px;height:18px}
+.test-accounts .ta-fix{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.test-accounts .ta-fix label{display:grid;gap:4px;font-size:14px;line-height:1.5;flex:1 1 260px}
+.test-accounts .ta-fix input{min-height:40px;max-width:220px}
+.test-accounts .ta-fix button{min-height:40px}
+.test-accounts .ta-badge.fixed{border-color:#9db4d3;background:#e8eff8;color:#0f2747}

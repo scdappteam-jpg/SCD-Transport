@@ -8604,7 +8604,7 @@ async function handleApi(req, res, pathname) {
             return sendJson(res,200,{ok:true,accounts:accounts.map(({id,...rest})=>rest)});
         } catch(error) { return sendJson(res,error.statusCode||400,{error:error.message}); }
     }
-    if (pathname === "/api/admin/test-accounts" || pathname === "/api/admin/test-accounts/create" || pathname === "/api/admin/test-accounts/close") {
+    if (pathname === "/api/admin/test-accounts" || pathname === "/api/admin/test-accounts/create" || pathname === "/api/admin/test-accounts/fixed-pin" || pathname === "/api/admin/test-accounts/close") {
         // Admin page "บัญชีทดสอบ / ฝึก" (test-accounts.cjs).
         try {
             const actor = sessionUser(db, req);
@@ -8612,9 +8612,14 @@ async function handleApi(req, res, pathname) {
             if (req.method !== "POST" || pathname === "/api/admin/test-accounts") return sendJson(res, 405, { error: "Method not allowed" });
             const payload = await parseBody(req);
             const at = nowIso();
-            const accounts = pathname.endsWith("/create")
-                ? testAccounts.create(db, { actor, role: payload.role, label: payload.label, count: payload.count, pin: payload.pin, at })
-                : testAccounts.close(db, { actor, ids: payload.ids, at });
+            let accounts;
+            if (pathname.endsWith("/create")) accounts = testAccounts.create(db, { actor, role: payload.role, label: payload.label, count: payload.count, pin: payload.pin, fixedPin: payload.fixedPin === true, at });
+            else if (pathname.endsWith("/fixed-pin")) {
+                // Check first, then Supabase Auth (an account signed in through it must get the same PIN there), then save.
+                for (const user of testAccounts.prepareFixedPin(db, { actor, ids: payload.ids, pin: payload.pin })) await updateSupabaseAuthPassword(user, String(payload.pin));
+                const users = testAccounts.setFixedPin(db, { actor, ids: payload.ids, pin: payload.pin, at });
+                accounts = testAccounts.list(db, { actor }).accounts.filter(a => users.some(u => u.id === a.id));
+            } else accounts = testAccounts.close(db, { actor, ids: payload.ids, at });
             writeDb(db);
             if (sharedStateEnabled()) {
                 dbCache = db;

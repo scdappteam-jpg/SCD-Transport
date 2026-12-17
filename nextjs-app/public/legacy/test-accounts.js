@@ -56,14 +56,14 @@
         $("#taList").innerHTML = '<table><thead><tr><th><span class="sr-only">เลือก</span></th><th>รหัส</th><th>ชื่อ</th><th>บทบาท</th><th>สถานะ</th></tr></thead><tbody>' +
             rows.map(function (a) {
                 var off = a.status !== "Active";
-                var badge = off ? '<span class="ta-badge off">ปิดแล้ว</span>' : a.firstSignInPending ? '<span class="ta-badge wait">รอเข้าครั้งแรก</span>' : '<span class="ta-badge">ใช้งานแล้ว</span>';
+                var badge = off ? '<span class="ta-badge off">ปิดแล้ว</span>' : a.fixedPin ? '<span class="ta-badge fixed">PIN ถาวร</span>' : a.firstSignInPending ? '<span class="ta-badge wait">รอเข้าครั้งแรก</span>' : '<span class="ta-badge">ใช้งานแล้ว</span>';
                 return '<tr class="' + (off ? "ta-off" : "") + '"><td>' + (off ? "" : '<input type="checkbox" data-ta-id="' + esc(a.id) + '" aria-label="เลือก ' + esc(a.code) + '"' + (selected[a.id] ? " checked" : "") + ">") + "</td><td><code>" + esc(a.code) + "</code></td><td>" + esc(a.name) + "</td><td>" + esc(LABEL[a.role] || a.role) + "</td><td>" + badge + "</td></tr>";
             }).join("") + "</tbody></table>";
         updateButtons();
     }
 
     function picked() { return accounts.filter(function (a) { return selected[a.id] && a.status === "Active"; }); }
-    function updateButtons() { var n = picked().length; $("#taPrintBtn").disabled = !n; $("#taCloseBtn").disabled = !n; $("#taPrintBtn").textContent = "พิมพ์ใบเข้าระบบ (QR)" + (n ? " · " + n : ""); $("#taCloseBtn").textContent = "ปิดบัญชีที่เลือก" + (n ? " · " + n : ""); }
+    function updateButtons() { var n = picked().length; $("#taPrintBtn").disabled = !n; $("#taCloseBtn").disabled = !n; $("#taFixBtn").disabled = !n; $("#taFixBtn").textContent = "ตั้ง PIN ถาวร" + (n ? " · " + n : ""); $("#taPrintBtn").textContent = "พิมพ์ใบเข้าระบบ (QR)" + (n ? " · " + n : ""); $("#taCloseBtn").textContent = "ปิดบัญชีที่เลือก" + (n ? " · " + n : ""); }
 
     async function load() {
         fillRoles();
@@ -78,9 +78,9 @@
             var svg = window.QrLite ? window.QrLite.svg(loginUrl(a.role)) : "";
             return '<section class="card"><div class="qr">' + svg + '<p>สแกนเพื่อเปิดหน้าเข้าระบบ</p></div><div class="info">' +
                 '<p class="k">รหัสพนักงาน</p><p class="code">' + esc(a.code) + "</p>" +
-                '<p class="k">PIN เริ่มต้น</p><p class="pin">' + (pin ? esc(pin) : "ตามที่หัวหน้าแจ้ง") + "</p>" +
+                '<p class="k">' + (a.fixedPin ? "PIN" : "PIN เริ่มต้น") + "</p>" + '<p class="pin">' + (pin ? esc(pin) : "ตามที่หัวหน้าแจ้ง") + "</p>" +
                 '<p class="meta">' + esc(a.name) + "<br>" + esc(LABEL[a.role] || a.role) + "</p></div>" +
-                '<ol><li>สแกน QR แล้วใส่รหัสพนักงานกับ PIN กด "เข้าสู่ระบบ"</li><li>ครั้งแรกระบบให้ตั้ง PIN ใหม่ 6 หลัก หลังตั้งแล้ว PIN เริ่มต้นใช้ไม่ได้อีก</li><li>ในมือถือจะเห็น: ' + esc(MENUS[a.role] || "-") + "</li></ol>" +
+                '<ol><li>สแกน QR แล้วใส่รหัสพนักงานกับ PIN กด "เข้าสู่ระบบ"</li><li>' + (a.fixedPin ? "ใช้ PIN นี้ได้ตลอด ไม่ต้องตั้ง PIN ใหม่ (ห้ามเปลี่ยน PIN เพราะคนอื่นใช้บัญชีนี้ด้วย)" : "ครั้งแรกระบบให้ตั้ง PIN ใหม่ 6 หลัก หลังตั้งแล้ว PIN เริ่มต้นใช้ไม่ได้อีก") + "</li><li>ในมือถือจะเห็น: " + esc(MENUS[a.role] || "-") + "</li></ol>" +
                 '<p class="note">บัญชีฝึก: งานที่บันทึกเป็นงานจริง ฝึกเฉพาะงานที่หัวหน้าทีมกำหนด</p><p class="url">' + esc(loginUrl(a.role)) + "</p></section>";
         }).join("");
         return '<!doctype html><html lang="th"><head><meta charset="utf-8"><title>ใบเข้าระบบบัญชีทดสอบ</title><style>' +
@@ -119,14 +119,14 @@
                 var count = Number($("#taCount").value);
                 if (!/^\d{6}$/.test(pin)) throw new Error("PIN เริ่มต้นต้องเป็นตัวเลข 6 หลัก");
                 if (!(count >= 1 && count <= 10)) throw new Error("จำนวนบัญชีต้องเป็น 1 ถึง 10");
-                var data = await api("/api/admin/test-accounts/create", { role: $("#taRole").value, label: $("#taLabel").value.trim(), count: count, pin: pin });
+                var data = await api("/api/admin/test-accounts/create", { role: $("#taRole").value, label: $("#taLabel").value.trim(), count: count, pin: pin, fixedPin: $("#taFixed").checked });
                 var made = data.accounts || [];
                 lastBatch = { ids: made.map(function (a) { return a.id; }), pin: pin };
                 selected = {}; made.forEach(function (a) { selected[a.id] = true; });
                 $("#taPin").value = "";
                 var box = $("#taResult");
                 box.hidden = false;
-                box.innerHTML = '<p class="ta-new">สร้างแล้ว ' + made.length + " บัญชี: " + made.map(function (a) { return "<code>" + esc(a.code) + "</code>"; }).join(", ") + ' · PIN เริ่มต้นตามที่ใส่ไว้</p><button type="button" id="taPrintNewBtn">พิมพ์ใบเข้าระบบของชุดนี้ (มี PIN)</button>';
+                box.innerHTML = '<p class="ta-new">สร้างแล้ว ' + made.length + " บัญชี: " + made.map(function (a) { return "<code>" + esc(a.code) + "</code>"; }).join(", ") + ' · ' + ($("#taFixed").checked ? "PIN ถาวรตามที่ใส่ไว้ ไม่ต้องเปลี่ยนตอนเข้าครั้งแรก" : "PIN เริ่มต้นตามที่ใส่ไว้") + '</p><button type="button" id="taPrintNewBtn">พิมพ์ใบเข้าระบบของชุดนี้ (มี PIN)</button>';
                 $("#taPrintNewBtn").addEventListener("click", function () { printSheet(made, pin); });
                 toast("สร้างบัญชีทดสอบ " + made.length + " บัญชีแล้ว");
                 await load();
@@ -135,8 +135,22 @@
         $("#taPrintBtn").addEventListener("click", function () {
             var list = picked();
             // The PIN is printed only when every picked account is from the batch just created.
-            var pin = lastBatch && list.every(function (a) { return lastBatch.ids.indexOf(a.id) >= 0 && a.firstSignInPending; }) ? lastBatch.pin : "";
+            var pin = lastBatch && list.every(function (a) { return lastBatch.ids.indexOf(a.id) >= 0 && (a.firstSignInPending || a.fixedPin); }) ? lastBatch.pin : "";
             printSheet(list, pin);
+        });
+        $("#taFixBtn").addEventListener("click", function (e) {
+            var list = picked();
+            var pin = $("#taFixPin").value.trim();
+            if (!list.length) return;
+            runAction(e.currentTarget, async function () {
+                if (!/^\d{6}$/.test(pin)) throw new Error("PIN ต้องเป็นตัวเลข 6 หลัก");
+                if (!window.confirm("ตั้ง PIN ถาวรให้ " + list.length + " บัญชี?\n\n" + list.map(function (a) { return a.code; }).join(", ") + "\n\nPIN เดิมของบัญชีเหล่านี้จะใช้ไม่ได้ และไม่ต้องตั้ง PIN ใหม่ตอนเข้า")) return;
+                await api("/api/admin/test-accounts/fixed-pin", { ids: list.map(function (a) { return a.id; }), pin: pin });
+                lastBatch = { ids: list.map(function (a) { return a.id; }), pin: pin };
+                $("#taFixPin").value = "";
+                toast("ตั้ง PIN ถาวรแล้ว " + list.length + " บัญชี");
+                await load();
+            });
         });
         $("#taCloseBtn").addEventListener("click", function (e) {
             var list = picked();

@@ -28,7 +28,7 @@
       <link rel="stylesheet" href="inbound-receipt-ui.css?v=1-confirmed-counts">
     <link rel="stylesheet" href="vendor/leaflet-1.9.4/leaflet.css">
     <link rel="stylesheet" href="hr-attendance-dash.css?v=2">
-    <link rel="stylesheet" href="test-accounts.css?v=1">
+    <link rel="stylesheet" href="test-accounts.css?v=2">
     <link rel="stylesheet" href="system-ui.css?v=20261201wiz&amp;openmode=1&amp;attmap=20261204&amp;alertcard=20261207&amp;nopermit=1">
   </head>
   <body>
@@ -737,7 +737,7 @@
                 </div>
                 <div id="testAccountPanel" class="staff-access-panel test-accounts" data-staff-pane="test" hidden>
                   <div class="staff-access-head">
-                    <div><h3>บัญชีทดสอบ / ฝึก</h3><p>รหัสขึ้นต้น SIT_ ใช้ฝึกในมือถือได้แม้เปิดโหมด HR และไม่นับในรายงานเข้างาน · เข้าครั้งแรกต้องตั้ง PIN ใหม่</p></div>
+                    <div><h3>บัญชีทดสอบ / ฝึก</h3><p>รหัสขึ้นต้น SIT_ ใช้ฝึกในมือถือได้แม้เปิดโหมด HR และไม่นับในรายงานเข้างาน · ตั้ง PIN ถาวรได้ ไม่ต้องเปลี่ยนตอนเข้าครั้งแรก</p></div>
                     <button id="testAccountRefreshBtn" type="button" class="secondary">รีเฟรช</button>
                   </div>
                   <form id="testAccountForm" class="ta-form" novalidate>
@@ -745,6 +745,7 @@
                     <label for="taLabel">ชื่อเรียก (ไม่ใส่ก็ได้)<input id="taLabel" type="text" maxlength="60" placeholder="เช่น ฝึก WH3"></label>
                     <label for="taCount">จำนวนบัญชี<input id="taCount" type="number" min="1" max="10" value="1" inputmode="numeric"></label>
                     <label for="taPin">PIN เริ่มต้น 6 หลัก (ใช้ร่วมกันทุกบัญชีที่สร้างรอบนี้)<input id="taPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password"></label>
+                    <label class="ta-check" for="taFixed"><input id="taFixed" type="checkbox" checked> ใช้ PIN นี้ตลอด ไม่ต้องตั้ง PIN ใหม่ตอนเข้าครั้งแรก</label>
                     <p id="taRoleHint" class="ta-hint"></p>
                     <button id="taCreateBtn" type="submit">สร้างบัญชีทดสอบ</button>
                   </form>
@@ -753,6 +754,10 @@
                     <strong id="taSummary">กำลังโหลด…</strong>
                     <label class="ta-closed"><input id="taShowClosed" type="checkbox"> แสดงบัญชีที่ปิดแล้ว</label>
                     <div class="button-pair"><button id="taPrintBtn" type="button" class="secondary" disabled>พิมพ์ใบเข้าระบบ (QR)</button><button id="taCloseBtn" type="button" class="secondary danger" disabled>ปิดบัญชีที่เลือก</button></div>
+                  </div>
+                  <div class="ta-fix">
+                    <label for="taFixPin">ตั้ง PIN ถาวรให้บัญชีที่เลือก (ใช้รีเซ็ตเมื่อคนฝึกเปลี่ยนหรือลืม PIN)<input id="taFixPin" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="new-password"></label>
+                    <button id="taFixBtn" type="button" class="secondary" disabled>ตั้ง PIN ถาวร</button>
                   </div>
                   <div id="taList"></div>
                 </div>
@@ -2947,6 +2952,6 @@ H-3002,c_general,TG640,2026-06-15T18:00:00,General,CrossDock,7800,SIN,BK-002,INV
     <script src="xlsx-lite.js?v=1"></script>
     <script src="hr-attendance-dash.js?v=4"></script>
     <script src="qr-lite.js?v=1"></script>
-    <script src="test-accounts.js?v=1"></script>
+    <script src="test-accounts.js?v=2"></script>
   </body>
 </html>

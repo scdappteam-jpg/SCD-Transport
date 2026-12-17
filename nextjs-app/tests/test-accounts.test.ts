@@ -109,3 +109,48 @@ test('printable sheet: one card per account with a QR to the phone sign-in page;
     // The page offers every role the server accepts, and nothing else.
     assert.deepEqual([...ctx.window.TestAccounts.ROLES.map((r: Row) => r[0])].sort(), Object.keys(testAccounts.ROLE_KEYS).sort());
 });
+
+test('fixed PIN: new accounts can skip the first-sign-in change, and existing test accounts can be given one', () => {
+    const data = db();
+    const [kept] = testAccounts.create(data, { actor: admin, role: 'WH_Staff', count: 1, pin: PIN, fixedPin: true, at: AT });
+    const user = data.users.find((u: Row) => u.id === kept.id);
+    assert.equal(user.mustChangePin, false);
+    assert.equal(user.mustChangePassword, false);
+    assert.equal(user.initialCredentialRequired, false);
+    assert.equal(auth.pinMatches(PIN, user.passwordHash), true);
+    assert.equal(kept.fixedPin, true);
+    assert.equal(kept.firstSignInPending, false);
+
+    // A forced-change account (made without the option) gets a fixed PIN later; lockouts are cleared.
+    const [forced] = testAccounts.create(data, { actor: admin, role: 'QA_Inspector', count: 1, pin: PIN, at: AT });
+    const target = data.users.find((u: Row) => u.id === forced.id);
+    Object.assign(target, { pinFailedAttempts: 5, pinLockedUntil: '2026-12-18T00:00:00.000Z' });
+    data.deviceLoginAttempts = [{ userId: forced.id }, { userId: 'u_wh' }];
+    const NEW = '730415';
+    testAccounts.setFixedPin(data, { actor: admin, ids: [forced.id], pin: NEW, at: '2026-12-17T11:00:00.000Z' });
+    assert.equal(auth.pinMatches(NEW, target.pinHash), true);
+    assert.equal(target.mustChangePin, false);
+    assert.equal(target.pinFailedAttempts, 0);
+    assert.equal(target.pinLockedUntil, '');
+    assert.deepEqual(data.deviceLoginAttempts.map((a: Row) => a.userId), ['u_wh']);
+    assert.equal(testAccounts.list(data, { actor: admin }).accounts.find((a: Row) => a.id === forced.id).fixedPin, true);
+
+    // Once the trainee changes the PIN the badge no longer says fixed.
+    target.pinUpdatedAt = '2026-12-17T12:00:00.000Z';
+    assert.equal(testAccounts.list(data, { actor: admin }).accounts.find((a: Row) => a.id === forced.id).fixedPin, false);
+
+    // Real staff, closed accounts, weak PINs and non-admins are refused, changing nothing.
+    const before = JSON.stringify(data);
+    assert.throws(() => testAccounts.setFixedPin(data, { actor: admin, ids: ['u_wh'], pin: NEW, at: AT }), /เฉพาะบัญชีทดสอบ/);
+    assert.throws(() => testAccounts.setFixedPin(data, { actor: admin, ids: ['u_old'], pin: NEW, at: AT }), /ปิดแล้ว/);
+    assert.throws(() => testAccounts.setFixedPin(data, { actor: admin, ids: [forced.id], pin: '000000', at: AT }), /เดาง่าย/);
+    assert.throws(() => testAccounts.setFixedPin(data, { actor: { id: 'x', role: 'WH3_TeamLeader' }, ids: [forced.id], pin: NEW, at: AT }), /เฉพาะ Admin/);
+    assert.equal(JSON.stringify(data), before);
+
+    const api = readFileSync(new URL('../src/server/legacy-api.cjs', import.meta.url), 'utf8');
+    assert.match(api, /fixedPin: payload\.fixedPin === true/);
+    assert.match(api, /prepareFixedPin\([\s\S]{0,200}updateSupabaseAuthPassword[\s\S]{0,200}setFixedPin\(/);
+    const html = readFileSync(new URL('../public/legacy/index.html', import.meta.url), 'utf8');
+    assert.match(html, /id="taFixed" type="checkbox" checked/);
+    assert.match(html, /<label for="taFixPin">/);
+});
