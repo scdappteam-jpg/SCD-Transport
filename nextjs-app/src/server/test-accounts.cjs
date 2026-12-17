@@ -35,6 +35,8 @@ function view(user) {
         id: user.id, code: user.code || '', name: user.name || '', role: user.role, status: user.status === 'Inactive' ? 'Inactive' : 'Active',
         // Waiting for its first sign-in (still on the initial PIN) or already in use.
         firstSignInPending: user.mustChangePin === true || user.initialCredentialRequired === true,
+        // Still on the PIN the Admin fixed (the trainee has not changed it since).
+        fixedPin: Boolean(user.fixedTestPinAt) && user.pinUpdatedAt === user.fixedTestPinAt && user.mustChangePin !== true,
         hasCredential: Boolean(user.passwordHash || user.pinHash),
         createdAt: user.createdAt || '', updatedAt: user.updatedAt || ''
     };
@@ -47,7 +49,15 @@ function list(db, { actor }) {
     return { accounts, roles: Object.keys(ROLE_KEYS) };
 }
 
-function create(db, { actor, role, label, count, pin, at }) {
+// A practice PIN that stays: no first-sign-in change, old failed tries and lockouts cleared.
+function fixCredential(user, pin, at) {
+    user.passwordHash = auth.pinHash(pin);
+    user.pinHash = auth.pinHash(pin);
+    Object.assign(user, { mustChangePassword: false, mustChangePin: false, initialCredentialRequired: false, fixedTestPinAt: at,
+        pinUpdatedAt: at, passwordChangedAt: at, pinFailedAttempts: 0, pinLockedUntil: '' });
+}
+
+function create(db, { actor, role, label, count, pin, fixedPin = false, at }) {
     requireAdmin(actor);
     const key = ROLE_KEYS[role];
     if (!key) fail('เลือกบทบาทของบัญชีทดสอบ');
@@ -77,12 +87,45 @@ function create(db, { actor, role, label, count, pin, at }) {
             role, status: 'Active', isTestAccount: true, createdAt: at, createdBy: actor.id, updatedAt: at
         };
         user.thaiName = user.name;
-        initializeCredential(user, value, at);
+        if (fixedPin === true) fixCredential(user, value, at); else initializeCredential(user, value, at);
         db.users.push(user);
         db.hr.employeeProfiles[user.id] = { employeeId: user.id, position: role, department: 'บัญชีทดสอบ', updatedAt: at };
         db.hr.auditLogs.push({ action: 'TestAccountCreated', actorId: actor.id, employeeId: user.id, at });
         return view(user);
     });
+}
+
+// Give picked test accounts one PIN that needs no change at sign-in (also a
+// reset when a trainee changed or forgot it).  Test accounts only.
+function prepareFixedPin(db, { actor, ids, pin }) {
+    requireAdmin(actor);
+    const users = pickTestAccounts(db, ids);
+    if (users.some(u => u.status === 'Inactive')) fail('บัญชีที่ปิดแล้วตั้ง PIN ไม่ได้');
+    for (const user of users) auth.validatePin(String(pin || ''), user);
+    return users;
+}
+
+function setFixedPin(db, { actor, ids, pin, at }) {
+    const users = prepareFixedPin(db, { actor, ids, pin });
+    const value = String(pin);
+    db.hr ||= {}; db.hr.auditLogs ||= [];
+    const picked = new Set(users.map(u => u.id));
+    db.deviceLoginAttempts = (db.deviceLoginAttempts || []).filter(a => !picked.has(a.userId));
+    for (const user of users) {
+        fixCredential(user, value, at);
+        user.updatedAt = at;
+        db.hr.auditLogs.push({ action: 'TestAccountFixedPin', actorId: actor.id, employeeId: user.id, at });
+    }
+    return users;
+}
+
+function pickTestAccounts(db, ids) {
+    const wanted = new Set(Array.isArray(ids) ? ids.map(String) : []);
+    if (!wanted.size) fail('เลือกบัญชีก่อน');
+    const users = (db.users || []).filter(u => wanted.has(u.id));
+    if (users.length !== wanted.size) fail('ไม่พบบัญชีที่เลือก', 404);
+    if (users.some(u => !isTestAccount(u))) fail('ใช้ได้เฉพาะบัญชีทดสอบ (รหัสขึ้นต้น SIT)', 403);
+    return users;
 }
 
 // Closing keeps the record (and its old check-ins and jobs) but stops sign-in.
@@ -102,4 +145,4 @@ function close(db, { actor, ids, at }) {
     return users.map(view);
 }
 
-module.exports = { ROLE_KEYS, MAX_COUNT, isTestAccount, list, create, close };
+module.exports = { ROLE_KEYS, MAX_COUNT, isTestAccount, list, create, prepareFixedPin, setFixedPin, close };
