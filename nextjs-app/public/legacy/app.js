@@ -332,7 +332,7 @@ function fieldOpsRoleAccess(role) {
         issueTransferBtn:prepare, confirmTransferReturnBtn:prepare,
         saveTransferDetailsBtn:prepare || role === 'Terminal',
         locateGoodsBtn:warehouse, pickingBtn:warehouse,
-        eiApproveBtn:role === 'Executive' || role === 'EI_Customer',
+        eiApproveBtn:role === 'Executive' || role === 'EI_Customer' || warehouse,
         aotBookingBtn:prepare, aotApproveBtn:role === 'Executive' || role === 'WH3_TeamLeader',
         wh3LoadStartBtn:warehouse || terminal || role === 'Team_Transport',
         loadBayBtn:terminal, terminalQueueReceivedBtn:terminal, terminalArrivalBtn:terminal,
@@ -2440,7 +2440,7 @@ const STATUS_META = {
     },
     EIApproved: {
         cls: "st-green",
-        th: "EI อนุมัติแล้ว"
+        th: "แนบเอกสาร EI เซ็นแล้ว"
     },
     AOTQueueBooked: {
         cls: "st-amber",
@@ -10993,7 +10993,7 @@ function renderImportChanges() {
 function aotBlockReason(job) {
     if (!job) return "ไม่พบ House";
     if (job.aotApprovedAt) return "อนุมัติคิวแล้ว";
-    if (!(job.eiApproved || job.eiApprovedAt)) return "รอ EI อนุมัติ";
+    if (!(job.eiApproved || job.eiApprovedAt)) return "รอแนบเอกสาร EI เซ็น";
     if (!job.wh3PreDispatchReady) return "เอกสาร WH3 ยังไม่ครบ";
     return "";
 }
@@ -13307,7 +13307,7 @@ function bindEvents() {
             imageBase64: proof.base64,
             mimeType: proof.mimeType
         });
-        toast("EI approve แล้ว / EI approved");
+        toast("แนบเอกสาร EI เซ็นแล้ว / EI-signed paper attached");
     }));
     $("#aotBookingBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(false)));
     $("#aotApproveBtn").addEventListener("click", event => runAction(event.currentTarget, () => submitAotBooking(true)));

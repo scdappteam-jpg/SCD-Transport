@@ -56,7 +56,7 @@ window.fetch = (input, init = {}) => {
 const i18nOriginalText = new WeakMap;
 
 // Thai labels for job statuses (same wording as STATUS_META in app.js).
-const JOB_STATUS_TH = {"Pending": "รอดำเนินการ", "Assigned": "จ่ายงานแล้ว", "ArrivedAtPickup": "รถถึงจุดรับแล้ว", "Loading": "กำลังรับ/โหลดสินค้า", "PickedUp": "รับสินค้าแล้ว", "ReturningWH3": "สินค้าอยู่ระหว่างกลับ WH3", "AwaitingReleaseDocument": "รอใบตรวจปล่อย", "WaitingForDock": "รอเข้าล็อก", "ReceivedAtWH3": "WH3 รับสินค้าแล้ว", "Pickup": "กำลังรับสินค้า", "PickupStarted": "กำลังรับสินค้า", "CargoLoaded": "ขึ้นสินค้าแล้ว", "Delivered": "ส่งถึงคลัง", "DocumentChecked": "เอกสารผ่าน", "PendingEI": "รอ EI อนุมัติ", "InboundOpened": "เปิดรับเข้า", "HouseIdentified": "สแกน House แล้ว", "Inbound": "รับเข้าคลัง", "Stored": "เก็บเข้าคลังแล้ว", "ReadyForTerminal": "พร้อมส่ง Terminal", "PlanReceived": "รับ Plan Load แล้ว", "ManualExtraEntered": "บันทึกงานเสริม", "PendingCSApproval": "รอ CS อนุมัติ", "ConfirmedByPlan": "ยืนยันโดย Plan", "ManualExtraApproved": "งานเสริมอนุมัติแล้ว", "DocumentReady": "เอกสาร WH3 พร้อม", "BookingRequested": "ส่งคำขอจองรถ", "TerminalConfirmed": "Terminal ยืนยันแล้ว", "LoadedFromWH3": "ออกจาก WH3 แล้ว", "VehicleQueued": "รถเข้าคิว Terminal", "ArrivedAtTerminal": "ถึง Terminal", "UnloadingStarted": "เริ่มลงสินค้า", "UnloadingCompleted": "ลงสินค้าเสร็จ", "OutboundLocated": "กำลังจัดออก", "OutboundPicking": "กำลังหยิบสินค้า", "EIApproved": "EI อนุมัติแล้ว", "AOTQueueBooked": "รอคิว AOT", "AOTQueueApproved": "AOT อนุมัติแล้ว", "GoodsLoaded": "โหลดสินค้าแล้ว", "TerminalArrived": "ถึง Terminal", "WeighingCompleted": "ชั่งน้ำหนักแล้ว", "DimensionCompleted": "วัด Dimension แล้ว", "WeightDimensionRecorded": "ชั่ง/วัดแล้ว", "XRayPassed": "ผ่าน X-Ray", "XRayHold": "X-Ray กักตรวจ", "ReXRayRequired": "ต้อง X-Ray ซ้ำ", "PackingConsolidation": "รวมสินค้า", "LoadingCompleted": "Loading เสร็จ", "LoadingDetailCompleted": "Loading Detail ครบ", "LoadingReady": "พร้อมโหลดขึ้นเครื่อง", "Completed": "เสร็จสิ้น", "PendingBillingReview": "รอตรวจเอกสารบิล", "BillingReviewed": "ตรวจบิลแล้ว", "ReadyForBilling": "พร้อมวางบิล", "InvoiceDrafted": "ร่าง Invoice", "InvoiceSent": "ส่ง Invoice แล้ว", "Billed": "วางบิลแล้ว", "Returned": "คืนสินค้าแล้ว", "ReturnInProgress": "กำลังคืนสินค้า", "Cancelled": "ยกเลิกแล้ว"};
+const JOB_STATUS_TH = {"Pending": "รอดำเนินการ", "Assigned": "จ่ายงานแล้ว", "ArrivedAtPickup": "รถถึงจุดรับแล้ว", "Loading": "กำลังรับ/โหลดสินค้า", "PickedUp": "รับสินค้าแล้ว", "ReturningWH3": "สินค้าอยู่ระหว่างกลับ WH3", "AwaitingReleaseDocument": "รอใบตรวจปล่อย", "WaitingForDock": "รอเข้าล็อก", "ReceivedAtWH3": "WH3 รับสินค้าแล้ว", "Pickup": "กำลังรับสินค้า", "PickupStarted": "กำลังรับสินค้า", "CargoLoaded": "ขึ้นสินค้าแล้ว", "Delivered": "ส่งถึงคลัง", "DocumentChecked": "เอกสารผ่าน", "PendingEI": "รอ EI อนุมัติ", "InboundOpened": "เปิดรับเข้า", "HouseIdentified": "สแกน House แล้ว", "Inbound": "รับเข้าคลัง", "Stored": "เก็บเข้าคลังแล้ว", "ReadyForTerminal": "พร้อมส่ง Terminal", "PlanReceived": "รับ Plan Load แล้ว", "ManualExtraEntered": "บันทึกงานเสริม", "PendingCSApproval": "รอ CS อนุมัติ", "ConfirmedByPlan": "ยืนยันโดย Plan", "ManualExtraApproved": "งานเสริมอนุมัติแล้ว", "DocumentReady": "เอกสาร WH3 พร้อม", "BookingRequested": "ส่งคำขอจองรถ", "TerminalConfirmed": "Terminal ยืนยันแล้ว", "LoadedFromWH3": "ออกจาก WH3 แล้ว", "VehicleQueued": "รถเข้าคิว Terminal", "ArrivedAtTerminal": "ถึง Terminal", "UnloadingStarted": "เริ่มลงสินค้า", "UnloadingCompleted": "ลงสินค้าเสร็จ", "OutboundLocated": "กำลังจัดออก", "OutboundPicking": "กำลังหยิบสินค้า", "EIApproved": "แนบเอกสาร EI เซ็นแล้ว", "AOTQueueBooked": "รอคิว AOT", "AOTQueueApproved": "AOT อนุมัติแล้ว", "GoodsLoaded": "โหลดสินค้าแล้ว", "TerminalArrived": "ถึง Terminal", "WeighingCompleted": "ชั่งน้ำหนักแล้ว", "DimensionCompleted": "วัด Dimension แล้ว", "WeightDimensionRecorded": "ชั่ง/วัดแล้ว", "XRayPassed": "ผ่าน X-Ray", "XRayHold": "X-Ray กักตรวจ", "ReXRayRequired": "ต้อง X-Ray ซ้ำ", "PackingConsolidation": "รวมสินค้า", "LoadingCompleted": "Loading เสร็จ", "LoadingDetailCompleted": "Loading Detail ครบ", "LoadingReady": "พร้อมโหลดขึ้นเครื่อง", "Completed": "เสร็จสิ้น", "PendingBillingReview": "รอตรวจเอกสารบิล", "BillingReviewed": "ตรวจบิลแล้ว", "ReadyForBilling": "พร้อมวางบิล", "InvoiceDrafted": "ร่าง Invoice", "InvoiceSent": "ส่ง Invoice แล้ว", "Billed": "วางบิลแล้ว", "Returned": "คืนสินค้าแล้ว", "ReturnInProgress": "กำลังคืนสินค้า", "Cancelled": "ยกเลิกแล้ว"};
 
 function jobStatusTh(status) {
     return JOB_STATUS_TH[status] || status || "-";
@@ -952,7 +952,7 @@ const OUTBOUND_FLOW_STEPS = [ {
     label: "ค้นหาและยืนยันสินค้า"
 }, {
     key: "outbound_picking",
-    label: "เบิกสินค้าและ EI อนุมัติ"
+    label: "เบิกสินค้าและแนบเอกสาร EI เซ็น"
 }, {
     key: "outbound_delivery",
     label: "จองคิวและนำส่ง"
@@ -968,7 +968,7 @@ const OUTBOUND_FLOW_STEPS = [ {
 // before a stage can be marked finished.
 const OUTBOUND_STEP_MILESTONES = {
     outbound_locate: [ [ job => job.outboundFoundAt, "ยืนยันว่าเจอสินค้า" ] ],
-    outbound_picking: [ [ job => job.outboundPickedAt, "ยืนยันการเบิกสินค้า" ], [ job => job.eiApproved, "EI อนุมัติ" ] ],
+    outbound_picking: [ [ job => job.outboundPickedAt, "ยืนยันการเบิกสินค้า" ], [ job => job.eiApproved, "แนบเอกสาร EI เซ็น" ] ],
     outbound_delivery: [ [ job => job.goodsLoadedAt, "ยืนยันขึ้นของ" ], [ job => job.terminalArrivedAt, "บันทึกถึง Terminal" ] ],
     outbound_terminal: [ [ job => job.weighEndedAt, "บันทึกชั่ง/วัด" ], [ job => job.xrayStatus === "Passed", "X-Ray ผ่าน" ] ],
     outbound_close: [ [ job => job.loadingDetailUploaded, "อัปโหลด Loading Detail" ], [ job => job.terminalClosedAt, "ปิดงาน (Close Complete)" ] ]
@@ -977,7 +977,7 @@ const OUTBOUND_STEP_MILESTONES = {
 // Buttons whose server route only accepts some roles (see legacy-api.cjs and
 // outbound-action-access.cjs). Other roles see who they are waiting for instead.
 const OUTBOUND_ROLE_BUTTONS = [
-    { ids: [ "eiApproveBtn", "eiProofImage" ], roles: [ "Admin", "Executive", "EI_Customer" ], wait: "รอ EI อนุมัติในระบบ" },
+    { ids: [ "eiApproveBtn", "eiProofImage" ], roles: [ "Admin", "Executive", "EI_Customer", "WH3_TeamLeader", "WH_Staff" ], wait: "ให้หัวหน้า WH3 แนบรูปเอกสารที่ EI เซ็น" },
     { ids: [ "aotBookingBtn" ], roles: [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ], wait: "หัวหน้า WH3 หรือทีมขนส่งเป็นผู้จองคิว" },
     { ids: [ "aotApproveBtn" ], roles: [ "Admin", "Executive", "WH3_TeamLeader" ], wait: "รอหัวหน้า WH3 หรือแอดมินอนุมัติคิว" },
     { ids: [ "terminalQueueReceivedBtn", "terminalArrivalBtn" ], roles: [ "Admin", "Executive", "Terminal" ], wait: "ทีม Terminal เป็นผู้บันทึกรับคิวและถึง Terminal" }
@@ -2656,7 +2656,7 @@ function bindEvents() {
             imageBase64: proof.base64,
             mimeType: proof.mimeType
         });
-        toast("EI อนุมัติแล้ว / EI approved");
+        toast("แนบเอกสาร EI เซ็นแล้ว / EI-signed paper attached");
     }));
     $("#wh3DispatchCheckBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const evidenceFiles = await filesToCompressedBase64($("#wh3DispatchEvidence"));

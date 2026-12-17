@@ -7824,7 +7824,8 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "POST" && pathname === "/api/outbound/ei-approve") {
         const payload = await parseBody(req);
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer" ]);
+        // WH3 may finish this step by attaching the paper EI signed (no EI account needed).
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "EI_Customer", "WH3_TeamLeader", "WH_Staff" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์อนุมัติ EI" });
         payload.userId = actor.id;
         const job = findJob(db, payload.houseNumber);
@@ -7833,7 +7834,7 @@ async function handleApi(req, res, pathname) {
         });
         try { eiScope.assertJobs(eiScope.scopeFor(actor), [ job ]); } catch (error) { return sendJson(res, error.statusCode || 403, { error: error.message }); }
         if (!job.outboundPickedAt) return sendJson(res, 409, {
-            error: "ต้องยืนยันเบิกสินค้าก่อน EI อนุมัติ"
+            error: "ต้องยืนยันเบิกสินค้าก่อนแนบเอกสาร EI เซ็น"
         });
         if (!payload.imageBase64) return sendJson(res, 422, {
             error: "ต้องแนบรูปเอกสารที่ EI เซ็น"
@@ -7846,11 +7847,14 @@ async function handleApi(req, res, pathname) {
         });
         job.eiApproved = true;
         job.eiApprovedAt = nowIso();
+        job.eiApprovedBy = actor.id;
+        job.eiApprovalSource = actor.role === "EI_Customer" ? "ei-account" : "signed-paper";
         job.status = "EIApproved";
         job.updatedAt = nowIso();
         logActivity(db, {
             ...payload,
-            activityType: "EIApproved"
+            activityType: "EIApproved",
+            note: job.eiApprovalSource === "signed-paper" ? "แนบเอกสารที่ EI เซ็นแล้ว" : payload.note
         });
         writeDb(db);
         return sendJson(res, 200, {
@@ -7866,7 +7870,7 @@ async function handleApi(req, res, pathname) {
             error: "ไม่พบงาน House นี้"
         });
         if (!job.eiApproved) return sendJson(res, 409, {
-            error: "ต้องให้ EI อนุมัติก่อนจองคิว AOT"
+            error: "ต้องแนบรูปเอกสารที่ EI เซ็นก่อนจองคิว AOT"
         });
         if (!job.wh3PreDispatchReady) return sendJson(res, 409, {
             error: "ติ๊กเช็กเอกสารตัวจริง WH3 ให้ครบ แล้วกด ยืนยันเอกสาร WH3 ครบ ก่อนจองคิว"

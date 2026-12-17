@@ -53,7 +53,7 @@ test('closing needs a Master; cancelled jobs are stopped', () => {
 test('each step is offered only to the roles the server accepts', () => {
     const can = (key: string, role: string) => wizard.canAct(key, role);
     assert.ok(can('pick', 'WH_Staff') && !can('pick', 'Terminal'));
-    assert.ok(can('ei', 'EI_Customer') && !can('ei', 'WH_Staff'));
+    assert.ok(can('ei', 'EI_Customer') && can('ei', 'WH_Staff') && can('ei', 'WH3_TeamLeader') && !can('ei', 'Terminal') && !can('ei', 'Driver'));
     assert.ok(can('book', 'Team_Transport') && !can('book', 'WH_Staff'));
     assert.ok(can('approve', 'Admin') && can('approve', 'WH3_TeamLeader') && !can('approve', 'WH_Staff') && !can('approve', 'Team_Transport'));
     assert.ok(can('arrive', 'Terminal') && !can('arrive', 'WH_Staff'));
