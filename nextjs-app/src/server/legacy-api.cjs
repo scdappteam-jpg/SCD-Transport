@@ -92,6 +92,7 @@ const staffAccess = require("./staff-access.cjs");
 const bulkRole = require("./bulk-role.cjs");
 const attendanceFailures = require("./attendance-failures.cjs");
 const attendancePhotoUpload = require("./attendance-photo-upload.cjs");
+const attendanceRecheckin = require("./attendance-recheckin.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -10905,8 +10906,16 @@ async function handleApi(req, res, pathname) {
         });
         // An overnight shift still open from yesterday also counts: the phone
         // must check it out, not start a second shift.
-        const existing = db.attendance.find(r => r.userId === userId && r.date === today && (isSimulation ? r.isSimulation === true : r.isSimulation !== true))
+        let existing = db.attendance.find(r => r.userId === userId && r.date === today && (isSimulation ? r.isSimulation === true : r.isSimulation !== true))
             || attendanceShift.openShift(db.attendance, userId, { isSimulation });
+        // A same-day record under 30 minutes long was a mis-tap: allow a new
+        // check-in, and void that record once the new one passes every check.
+        let shortRecordToVoid = null, voidedShortRecord = null;
+        if (existing && existing.date === today && attendanceRecheckin.isShort(existing)) {
+            shortRecordToVoid = existing;
+            existing = db.attendance.find(r => r !== shortRecordToVoid && r.userId === userId && r.date === today && r.isSimulation !== true)
+                || attendanceShift.openShift(db.attendance.filter(r => r !== shortRecordToVoid), userId, { isSimulation });
+        }
         if (existing) return sendJson(res, 409, {
             error: existing.checkOutTime ? "ลงเวลาเข้างานสำหรับวันนี้ครบแล้ว" : "เช็คอินไปแล้ว กรุณาเช็คเอาต์ตามเวลา",
             code: existing.checkOutTime ? "ATTENDANCE_ALREADY_COMPLETED" : "ATTENDANCE_ALREADY_CHECKED_IN",
@@ -10971,6 +10980,10 @@ async function handleApi(req, res, pathname) {
         record.locationTrackingStoppedAt = null;
         record.locationTrackingStopReason = "";
         record.spoofFlags = isSimulation ? [] : attendanceSpoof.forNewCheckIn(db, record);
+        if (shortRecordToVoid) {
+            voidedShortRecord = attendanceRecheckin.voidForRecheckin(db, shortRecordToVoid, { by: sessionUser(db, req)?.id || userId, at: checkInAt });
+            if (voidedShortRecord) hrWorkflows.audit(db, sessionUser(db, req), "/api/attendance/checkin", { employeeId: userId, action: "voided_short_record", recordId: voidedShortRecord.id }, checkInAt);
+        }
         db.attendance.push(record);
         if (!isSimulation) hrWorkflows.audit(db, sessionUser(db, req), "/api/attendance/location-tracking", { employeeId: userId, action: "started_checkin" }, checkInAt);
         writeDb(db);
@@ -10981,7 +10994,8 @@ async function handleApi(req, res, pathname) {
         }
         return sendJson(res, 200, {
             ok: true,
-            record: record
+            record: record,
+            ...(voidedShortRecord ? { voidedRecordId: voidedShortRecord.id } : {})
         });
     }
     if (req.method === "POST" && pathname === "/api/attendance/location-ping") {

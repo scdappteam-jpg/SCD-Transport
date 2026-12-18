@@ -3042,6 +3042,38 @@ function renderAttMissedOut(anchor) {
     box.hidden = false;
 }
 
+// A same-day record under 30 minutes (check-in then check-out by mistake) does
+// not close the day: the server voids it on the next check-in.  Keep in step
+// with src/server/attendance-recheckin.cjs.
+const ATT_SHORT_RECORD_MS = 30 * 60 * 1000;
+function attShortRecord(record) {
+    if (!record || record.isSimulation || !record.checkInTime || !record.checkOutTime) return false;
+    const span = Date.parse(record.checkOutTime) - Date.parse(record.checkInTime);
+    return Number.isFinite(span) && span >= 0 && span < ATT_SHORT_RECORD_MS;
+}
+function setAttDayDone(record) {
+    const short = attShortRecord(record);
+    attState.shortRecord = short ? record : null;
+    attState.todayDone = short ? null : record || null;
+}
+function renderAttShortNote(openRecord) {
+    const record = openRecord ? null : attState.shortRecord;
+    let note = $("#attShortNote");
+    if (!record) { if (note) note.hidden = true; return; }
+    const anchor = $("#attCheckinBtn");
+    if (!note && anchor) {
+        note = document.createElement("div");
+        note.id = "attShortNote";
+        note.className = "att-short-note";
+        note.setAttribute("role", "status");
+        note.style.cssText = "margin:10px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;line-height:1.55";
+        anchor.insertAdjacentElement("beforebegin", note);
+    }
+    if (!note) return;
+    note.innerHTML = `<strong>เช็คอินใหม่ได้</strong><br>บันทึกเดิมเข้า ${escapeHtmlMobile(formatBangkokMobile(record.checkInTime))} ออก ${escapeHtmlMobile(formatBangkokMobile(record.checkOutTime))} ห่างกันไม่ถึง 30 นาที ระบบจะยกเลิกบันทึกนั้นเมื่อเช็คอินใหม่`;
+    note.hidden = false;
+}
+
 function renderAttendanceDayDone(record) {
     const panel = $("#tab-attendance");
     if (!panel) return;
@@ -3082,7 +3114,7 @@ async function loadAttendanceStatus() {
         attState.missedOut = Array.isArray(res.myMissedCheckOut) ? res.myMissedCheckOut : [];
         renderAttShiftPicker();
         // One check-in and one check-out per day: after check-out the day is done.
-        attState.todayDone = record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null;
+        setAttDayDone(record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null);
         renderAttendanceStatus(record);
     } catch (e) {}
 }
@@ -3107,6 +3139,7 @@ function renderAttendanceStatus(record) {
     const checkinBtn = $("#attCheckinBtn");
     const checkoutBtn = $("#attCheckoutBtn");
     renderAttLastLine();
+    renderAttShortNote(record);
     if (!badge) return;
     renderSimulatedCheckinControl(record);
     if (record && !record.checkOutTime) {
@@ -3141,7 +3174,7 @@ function renderAttendanceStatus(record) {
         stopAttCamera();
     } else {
         renderAttendanceDayDone(null);
-        badge.textContent = "ยังไม่ได้เช็คอิน";
+        badge.textContent = attState.shortRecord ? "เช็คอินใหม่ได้" : "ยังไม่ได้เช็คอิน";
         badge.className = "att-status-badge att-status-out";
         if (card) card.hidden = true;
         if ($("#attShiftPicker")) $("#attShiftPicker").hidden = !(attState.shifts || []).length;
@@ -3637,7 +3670,7 @@ async function submitAttCheckout() {
             ...gps
         });
         attState.currentRecord = null;
-        attState.todayDone = res.record;
+        setAttDayDone(res.record);
         attState.photoBase64 = null;
         await stopAttendanceLocationTracking("checkout", false);
         renderAttendanceStatus(null);
@@ -3668,7 +3701,7 @@ async function attCheckoutLanded(user, openId) {
         const record = [res.myLast, ...(res.records || [])].find(r => r && r.id === openId && r.checkOutTime && (!r.userId || r.userId === user.id));
         if (!record) return false;
         attState.currentRecord = null;
-        attState.todayDone = record;
+        setAttDayDone(record);
         attState.photoBase64 = null;
         await stopAttendanceLocationTracking("checkout", false);
         renderAttendanceStatus(null);
@@ -3862,7 +3895,8 @@ var foState = {
 
 function foMyRecordToday() {
     const user = currentUser();
-    return (foState.attToday || []).find(r => r.userId === user?.id) || null;
+    // A mis-tap record under 30 minutes does not finish the day (see attShortRecord).
+    return (foState.attToday || []).find(r => r.userId === user?.id && !attShortRecord(r)) || null;
 }
 
 async function foLoadAttToday(force) {
