@@ -91,6 +91,7 @@ const attendanceShift = require("./attendance-shift.cjs");
 const staffAccess = require("./staff-access.cjs");
 const bulkRole = require("./bulk-role.cjs");
 const attendanceFailures = require("./attendance-failures.cjs");
+const attendancePhotoUpload = require("./attendance-photo-upload.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -1074,11 +1075,12 @@ async function flushSharedStatePersistence() {
 // Check-in/out and location pings must not queue behind other people's
 // uploads.  At a shift change dozens of phones save at once, the upload queue
 // never empties, and each check-out waited ~40 s (phones gave up at 45 s
-// although the server saved the check-out).  These requests wait at most a
-// few seconds; the in-memory state is already current, and their own save
-// joins the next upload.
+// although the server saved the check-out).  These requests wait at most
+// half a second (API saves run one at a time, so every wait here is also a
+// wait for everyone queued behind); the in-memory state is already current,
+// and their own save joins the next upload.
 const ATTENDANCE_QUEUE_FREE_PATHS = new Set(["/api/attendance/checkin", "/api/attendance/checkout", "/api/attendance/location-ping", "/api/attendance/location-stop", "/api/attendance/client-failure"]);
-const ATTENDANCE_FLUSH_WAIT_MS = 3000;
+const ATTENDANCE_FLUSH_WAIT_MS = 500;
 
 async function flushSharedStatePersistenceWithin(ms) {
     let timer;
@@ -1549,21 +1551,21 @@ async function exportPeopleDirectoryZip(res, items, now = new Date()) {
 }
 
 // Check-in/out selfie: local copy plus a durable copy in Supabase (Render disks do not survive a deploy).
-async function saveAttendancePhoto(bytes) {
-    if (!bytes) return { url: null, durable: false };
-    const filename = attendanceSelfie.newFilename(Date.now());
-    const attDir = path.join(STORAGE_DIR, "attendance");
-    fs.mkdirSync(attDir, { recursive: true });
-    fs.writeFileSync(path.join(attDir, filename), bytes);
-    let durable = false;
-    if (objectStore.enabled) {
-        try {
-            const response = await objectStore.put(attendanceSelfie.objectPath(filename), bytes, "image/jpeg");
-            durable = response.ok;
-            if (!response.ok) console.warn("Attendance selfie upload failed:", response.status);
-        } catch (error) { console.warn("Attendance selfie upload failed:", error.message); }
-    }
-    return { url: "/storage/attendance/" + filename, durable };
+// The check-in does not wait for the cloud copy (see attendance-photo-upload.cjs).
+async function saveAttendancePhoto(bytes, recordId, metaKey) {
+    const filename = bytes ? attendanceSelfie.newFilename(Date.now()) : "";
+    return attendancePhotoUpload.save({
+        bytes, filename,
+        writeLocal: (name, data) => {
+            const attDir = path.join(STORAGE_DIR, "attendance");
+            fs.mkdirSync(attDir, { recursive: true });
+            fs.writeFileSync(path.join(attDir, name), data);
+        },
+        put: objectStore.enabled ? data => objectStore.put(attendanceSelfie.objectPath(filename), data, "image/jpeg") : null,
+        // Marks the record in memory only; it is saved with the next write (no extra upload at peak).
+        onLate: ok => { attendancePhotoUpload.markLate(readDb(), recordId, metaKey, ok); },
+        warn: message => console.warn(message)
+    });
 }
 
 // Medical certificates are private: kept outside the public /storage folder
@@ -4159,6 +4161,7 @@ const handlesSignIn = (method, pathname) => method === "POST" && QUEUE_FREE_SIGN
 
 async function handleApi(req, res, pathname) {
     if (res && acceptsGzip(req)) res.scdAcceptsGzip = true;
+    if (req && !req.scdStartedAt) req.scdStartedAt = Date.now();
     // A Render request can be served by a warm worker whose in-memory cache
     // predates a write made by another worker.  A few mutations below refresh
     // this reference before retrying a lookup from the shared source of truth.
@@ -10918,7 +10921,8 @@ async function handleApi(req, res, pathname) {
             try { selfieBytes = attendanceSelfie.accept(db, payload, "checkin"); }
             catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         }
-        const savedSelfie = await saveAttendancePhoto(selfieBytes);
+        const recordId = "ATT-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex");
+        const savedSelfie = await saveAttendancePhoto(selfieBytes, recordId, "checkInPhotoMeta");
         const photoUrl = savedSelfie.url;
         const checkInAt = nowIso();
         const initialTrackingPoint = isSimulation ? [] : [{
@@ -10929,14 +10933,14 @@ async function handleApi(req, res, pathname) {
             source: "checkin"
         }];
         const record = {
-            id: "ATT-" + Date.now() + "-" + crypto.randomBytes(3).toString("hex"),
+            id: recordId,
             userId: userId,
             userName: user.name,
             role: user.role,
             date: today,
             checkInTime: checkInAt,
             checkInPhoto: photoUrl,
-            checkInPhotoMeta: photoUrl ? { ...attendanceSelfie.meta(payload, checkInAt), durable: savedSelfie.durable } : null,
+            checkInPhotoMeta: photoUrl ? { ...attendanceSelfie.meta(payload, checkInAt), ...attendancePhotoUpload.metaFields(savedSelfie, req) } : null,
             checkInDeviceVerifiedAt: attendanceSession?.deviceVerifiedAt||'',
             checkInDeviceBindingId: attendanceSession?.deviceBindingId||'',
             checkInEvidenceMode: [attendanceSession?.authenticationMethod==='PIN+DeviceBinding'?'pin_device_binding':'', photoUrl?'selfie':''].filter(Boolean).join('+'),
@@ -11121,11 +11125,11 @@ async function handleApi(req, res, pathname) {
             try { selfieBytes = attendanceSelfie.accept(db, payload, "checkout"); }
             catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message, code: error.code }); }
         }
-        const savedSelfie = await saveAttendancePhoto(selfieBytes);
+        const savedSelfie = await saveAttendancePhoto(selfieBytes, record.id, "checkOutPhotoMeta");
         const photoUrl = savedSelfie.url;
         record.checkOutTime = nowIso();
         record.checkOutPhoto = photoUrl;
-        record.checkOutPhotoMeta = photoUrl ? { ...attendanceSelfie.meta(payload, record.checkOutTime), durable: savedSelfie.durable } : null;
+        record.checkOutPhotoMeta = photoUrl ? { ...attendanceSelfie.meta(payload, record.checkOutTime), ...attendancePhotoUpload.metaFields(savedSelfie, req) } : null;
         record.checkOutLat = locationResult.latitude;
         record.checkOutLon = locationResult.longitude;
         record.checkOutAccuracyMeters = accuracyMeters;

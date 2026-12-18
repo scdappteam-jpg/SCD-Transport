@@ -47,6 +47,7 @@ async function request(db: ReturnType<typeof fixture>, actorId: string, path: st
         hrSecurity: policy, hrWorkflows: require('../src/server/hr-workflows.cjs'), URL, Date, crypto, TZ: 'Asia/Bangkok',
         nowIso: () => at,
         attendanceSelfie: require('../src/server/attendance-selfie.cjs'),
+        attendancePhotoUpload: require('../src/server/attendance-photo-upload.cjs'),
         attendanceSpoof: require('../src/server/attendance-spoof-flags.cjs'),
         attendanceShift: require('../src/server/attendance-shift.cjs'),
         personHistory: require('../src/server/person-history.cjs'),
