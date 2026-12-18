@@ -17,7 +17,7 @@ test('check-in, check-out and location pings wait at most a few seconds for the 
     for (const path of ['checkin', 'checkout', 'location-ping', 'location-stop', 'client-failure']) {
         assert.match(api, new RegExp(`ATTENDANCE_QUEUE_FREE_PATHS = new Set\\([^)]*"/api/attendance/${path}"`));
     }
-    assert.match(api, /const ATTENDANCE_FLUSH_WAIT_MS = 3000;/);
+    assert.match(api, /const ATTENDANCE_FLUSH_WAIT_MS = 500;/);
 });
 
 test('the capped wait returns when the upload is slow, and at once when it is done', async () => {
