@@ -48,6 +48,7 @@ async function request(db: ReturnType<typeof fixture>, actorId: string, path: st
         nowIso: () => at,
         attendanceSelfie: require('../src/server/attendance-selfie.cjs'),
         attendancePhotoUpload: require('../src/server/attendance-photo-upload.cjs'),
+        attendanceRecheckin: require('../src/server/attendance-recheckin.cjs'),
         attendanceSpoof: require('../src/server/attendance-spoof-flags.cjs'),
         attendanceShift: require('../src/server/attendance-shift.cjs'),
         personHistory: require('../src/server/person-history.cjs'),
@@ -183,10 +184,33 @@ test('inside-radius checkin and checkout store server time and location evidence
     assert.equal(checkout.body.record.checkOutLocationId, 'office');
     assert.equal(checkout.body.record.checkOutDistanceMeters, 0);
     assert.equal(checkout.body.record.checkOutTime, '2026-11-01T03:00:00.000Z');
+    // A real shift (not a mis-tap under 30 minutes) closes the day.
+    db.attendance[0].checkInTime = '2026-11-01T00:00:00.000Z';
     const repeatedCheckin = await request(db, 'employee', '/api/attendance/checkin', payload);
     assert.equal(repeatedCheckin.status, 409);
     assert.equal(repeatedCheckin.body.code, 'ATTENDANCE_ALREADY_COMPLETED');
     assert.equal((await request(db, 'employee', '/api/attendance/checkout', payload)).status, 404);
+});
+
+test('a same-day record under 30 minutes is voided by the next check-in; failed check-ins void nothing', async () => {
+    const db = fixture(), payload = { userId: 'employee', gpsLat: 13.7, gpsLon: 100.5 };
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
+    db.attendance.push({ id: 'ATT-short', userId: 'employee', date: today, checkInTime: '2026-11-01T02:40:00.000Z', checkOutTime: '2026-11-01T02:40:14.000Z' });
+    const outside = await request(db, 'employee', '/api/attendance/checkin', { userId: 'employee', gpsLat: 14.5, gpsLon: 101.5 });
+    assert.notEqual(outside.status, 200);
+    assert.ok(db.attendance.some((r: { id: string }) => r.id === 'ATT-short'), 'a refused check-in keeps the old record');
+    const again = await request(db, 'employee', '/api/attendance/checkin', payload);
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(again.body.voidedRecordId, 'ATT-short');
+    assert.deepEqual(db.attendance.map((r: { id: string }) => r.id), [again.body.record.id]);
+    const voided = (db as unknown as { attendanceVoided: { id: string, voidReason: string, voidedBy: string }[] }).attendanceVoided;
+    assert.equal(voided.length, 1);
+    assert.equal(voided[0].id, 'ATT-short');
+    assert.equal(voided[0].voidReason, 'short-record-recheckin');
+    assert.equal(voided[0].voidedBy, 'employee');
+    assert.ok(db.hr.auditLogs.some((l: { detail: string }) => l.detail === 'voided_short_record'));
+    // The new record is open: another check-in is still refused.
+    assert.equal((await request(db, 'employee', '/api/attendance/checkin', payload)).status, 409);
 });
 
 test('with the selfie switched on, check-in and check-out are refused without a live photo and keep it when sent', async () => {
