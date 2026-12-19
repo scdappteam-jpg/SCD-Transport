@@ -14,7 +14,7 @@ type Job={houseNumber:string;eiApproved?:boolean;wh3PreDispatchReady?:boolean;ao
 function server(job:Job,payload:Record<string,unknown>,role='Admin'){
     let writes=0;
     const db={jobs:[job]};
-    const ctx=vm.createContext({outboundTiming:require('../src/server/outbound-timing.cjs'),req:{method:'POST',headers:{'x-scd-mobile-compact':'1'}},res:{},pathname:'/api/outbound/aot-booking',db,payload,parseBody:async()=>payload,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),sessionUser:()=>({id:'SIT-ADM',role}),nowIso:()=>'2026-12-01T04:00:00Z',normalizeTerminal:(t:string)=>t,TERMINAL_PROFILES:{TG:{note:''}},normalizeJob:(j:unknown)=>j,logActivity:()=>{},writeDb:()=>writes++,buildDashboard:(d:typeof db)=>({jobs:d.jobs}),sendJson:(_r:unknown,status:number,body:unknown)=>({status,body})});
+    const ctx=vm.createContext({outboundTiming:require('../src/server/outbound-timing.cjs'),outboundDriverLeg:require('../src/server/outbound-driver-leg.cjs'),req:{method:'POST',headers:{'x-scd-mobile-compact':'1'}},res:{},pathname:'/api/outbound/aot-booking',db,payload,parseBody:async()=>payload,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),sessionUser:()=>({id:'SIT-ADM',role}),nowIso:()=>'2026-12-01T04:00:00Z',normalizeTerminal:(t:string)=>t,TERMINAL_PROFILES:{TG:{note:''}},normalizeJob:(j:unknown)=>j,logActivity:()=>{},writeDb:()=>writes++,buildDashboard:(d:typeof db)=>({jobs:d.jobs}),sendJson:(_r:unknown,status:number,body:unknown)=>({status,body})});
     vm.runInContext(source.match(/^function mutationDashboard\([\s\S]*?^}/m)![0],ctx);
     return {run:()=>vm.runInContext('(async()=>{'+route+'})()',ctx) as Promise<{status:number}>,writes:()=>writes};
 }

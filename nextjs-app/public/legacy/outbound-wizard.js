@@ -454,12 +454,16 @@
   function stepInfo(key, j) {
     if (!j) return;
     if (key === 'approve') $('owApproveInfo').innerHTML = rows([['ปลายทาง', j.terminalDestination], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['คนขับ', j.aotDriverName || j.driverName], ['เลขคิว', j.aotQueueNo], ['จองเมื่อ', time(j.aotBookedAt)]]);
+    // The driver sees the outbound buttons only when the typed name or plate matched one Driver account.
+    if (key === 'approve') $('owApproveInfo').innerHTML += j.outboundDriverId
+      ? '<p class="ow-done">✓ เชื่อมบัญชีคนขับแล้ว คนขับจะเห็นปุ่มขาออกในมือถือ</p>'
+      : '<div class="ow-block">ชื่อหรือทะเบียนไม่ตรงกับบัญชีคนขับในระบบ คนขับจะไม่เห็นปุ่มขาออก แก้ชื่อคนขับในขั้นจองคิวให้ตรงกับบัญชี</div>';
     if (key === 'load') {
       $('owLoadInfo').innerHTML = j.wh3LoadingStartedAt ? '<p class="ow-done">✓ เริ่มโหลดเมื่อ ' + esc(time(j.wh3LoadingStartedAt)) + '</p>' : '';
       $('owLoadPhoto').querySelector('label') && ($('owLoadPhoto').querySelector('label').hidden = !j.wh3LoadingStartedAt);
       $('preLoadPhoto').hidden = !j.wh3LoadingStartedAt;
     }
-    if (key === 'arrive') $('owArriveInfo').innerHTML = rows([['ออกจาก WH3', time(j.goodsLoadedAt)], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['ปลายทาง', j.terminalDestination]]) +
+    if (key === 'arrive') $('owArriveInfo').innerHTML = rows([['ออกจาก WH3', time(j.goodsLoadedAt)], ['คนขับแจ้งออกรถ', j.driverDepartedWh3At ? time(j.driverDepartedWh3At) : ''], ['คนขับแจ้งถึง Terminal', j.driverArrivedTerminalAt ? time(j.driverArrivedTerminalAt) : ''], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['ปลายทาง', j.terminalDestination]]) +
       (j.queueReceivedAt ? '<p class="ow-done">✓ ได้รับคิว Terminal เมื่อ ' + esc(time(j.queueReceivedAt)) + '</p>' : '');
     if (key === 'weigh') {
       $('owWeighInfo').innerHTML = j.weighStartedAt ? '<p class="ow-done">✓ เริ่มลงสินค้าเมื่อ ' + esc(time(j.weighStartedAt)) + '</p>' : '';

@@ -4392,6 +4392,7 @@ async function renderMHome() {
             if (foState.nav === "home") renderMHome();
         });
     }
+    renderDriverOutboundLeg(false);
     const rec = foMyRecordToday();
     const dayStatus = $("#foDayStatus");
     if (dayStatus) {
@@ -4452,6 +4453,79 @@ async function renderMHome() {
         const sub = $("#foTimelineSub");
         if (sub) sub.textContent = `${events.length} เหตุการณ์`;
         tl.innerHTML = events.length ? events.slice(-8).map(e => `\n      <div class="fo-tl-row"><span>${e.icon}</span><b>${formatBangkokMobile(e.t).slice(-8, -3)}</b><em>${e.label}</em></div>`).join("") : `<div class="fo-empty">ยังไม่มีกิจกรรมวันนี้</div>`;
+    }
+}
+
+/* ══════════ Driver outbound leg: WH3 → Terminal → documents back at WH3 ══════════ */
+const OUTBOUND_LEG_STEPS = [
+    { key: "depart", label: "ออกรถจาก WH3", button: "ออกรถจาก WH3 แล้ว", ask: "ยืนยันว่าออกรถจาก WH3 แล้ว?" },
+    { key: "arrive", label: "ถึง Terminal", button: "ถึง Terminal แล้ว", ask: "ยืนยันว่าถึง Terminal แล้ว?" },
+    { key: "docs", label: "ส่งเอกสารกลับ WH3", button: "ส่งเอกสารกลับ WH3 แล้ว", ask: "ยืนยันว่าส่งเอกสารที่ Terminal เซ็นคืนหัวหน้า WH3 แล้ว?" }
+];
+let outboundLegState = { runs: [], at: 0, busy: false };
+
+async function loadDriverOutboundLeg(force) {
+    if (!force && Date.now() - outboundLegState.at < 30e3) return outboundLegState.runs;
+    try {
+        const res = await api("/api/outbound/driver-leg", null, "GET");
+        outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], at: Date.now() };
+    } catch (e) {}
+    return outboundLegState.runs;
+}
+
+function driverOutboundLegHtml(runs) {
+    const time = value => value ? escapeHtmlMobile(formatBangkokMobile(value).replace(/^.*?(\d{1,2}:\d{2}):\d{2}$/, "$1")) : "";
+    return `<div class="fo-card-head"><strong>ขาออก ส่ง Terminal</strong><span>${runs.length} รอบรถ</span></div>` + runs.slice(0, 3).map(run => {
+        const steps = [{ label: "WH3 โหลดเสร็จ", at: run.loadedAt }, ...OUTBOUND_LEG_STEPS.map(step => ({ label: step.label, at: run[step.key] }))];
+        const nextStep = OUTBOUND_LEG_STEPS.find(step => step.key === run.next);
+        const action = run.next === "wait-load"
+            ? `<p class="fo-leg-wait">รอ WH3 กด "โหลดเสร็จ ออกจาก WH3" ก่อน</p>`
+            : nextStep ? `<button type="button" class="fo-leg-btn" data-house="${escapeHtmlMobile(run.houses[0])}" data-event="${nextStep.key}">${nextStep.button}</button>`
+            : `<p class="fo-leg-done">ครบแล้ว ✓</p>`;
+        return `<div class="fo-leg-run">
+          <div class="fo-leg-title"><b>${escapeHtmlMobile(run.houses.join(", "))}</b><span>${escapeHtmlMobile([run.terminal && "ไป " + run.terminal, run.plate, run.queueNo && "คิว " + run.queueNo].filter(Boolean).join(" · "))}</span></div>
+          <ol class="fo-leg-steps">${steps.map(step => `<li class="${step.at ? "done" : ""}"><span>${step.label}</span><b>${time(step.at) || "—"}</b></li>`).join("")}</ol>
+          ${action}</div>`;
+    }).join("");
+}
+
+async function renderDriverOutboundLeg(force) {
+    const card = $("#foOutboundLegCard");
+    const user = currentUser();
+    if (!card) return;
+    if (!user || user.role !== "Driver") { card.hidden = true; return; }
+    const runs = await loadDriverOutboundLeg(force);
+    card.hidden = !runs.length;
+    if (!runs.length) return;
+    if (!document.getElementById("foLegStyle")) {
+        const style = document.createElement("style");
+        style.id = "foLegStyle";
+        style.textContent = ".fo-leg-run{border-top:1px solid #e5e7eb;padding:10px 0 4px}.fo-leg-title b{display:block;font-size:15px;color:#0f2747}.fo-leg-title span{font-size:13px;color:#4b5563}" +
+            ".fo-leg-steps{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px}.fo-leg-steps li{display:flex;justify-content:space-between;font-size:14px;color:#6b7280;line-height:1.6}" +
+            ".fo-leg-steps li.done{color:#065f46}.fo-leg-steps li.done span::before{content:'✓ '}.fo-leg-btn{width:100%;min-height:48px;border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:600}" +
+            ".fo-leg-btn:disabled{opacity:.6}.fo-leg-wait{margin:4px 0;color:#92400e;font-size:14px}.fo-leg-done{margin:4px 0;color:#065f46;font-weight:600}";
+        document.head.appendChild(style);
+    }
+    card.innerHTML = driverOutboundLegHtml(runs);
+    card.querySelectorAll(".fo-leg-btn").forEach(button => button.addEventListener("click", () => pressDriverOutboundLeg(button)));
+}
+
+async function pressDriverOutboundLeg(button) {
+    const step = OUTBOUND_LEG_STEPS.find(item => item.key === button.dataset.event);
+    if (!step || outboundLegState.busy || !confirm(step.ask)) return;
+    outboundLegState.busy = true;
+    button.disabled = true;
+    button.textContent = "กำลังบันทึก…";
+    try {
+        const gps = await getGps();
+        const res = await api("/api/outbound/driver-leg", { houseNumber: button.dataset.house, event: step.key, gpsLat: gps.gpsLat, gpsLon: gps.gpsLong });
+        outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : outboundLegState.runs, at: Date.now() };
+        toast(step.label + " บันทึกแล้ว");
+    } catch (e) {
+        toast(e.message || "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง");
+    } finally {
+        outboundLegState.busy = false;
+        renderDriverOutboundLeg(false);
     }
 }
 
