@@ -93,6 +93,7 @@ const bulkRole = require("./bulk-role.cjs");
 const attendanceFailures = require("./attendance-failures.cjs");
 const attendancePhotoUpload = require("./attendance-photo-upload.cjs");
 const attendanceRecheckin = require("./attendance-recheckin.cjs");
+const outboundDriverLeg = require("./outbound-driver-leg.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -7792,6 +7793,7 @@ async function handleApi(req, res, pathname) {
                     terminalDestination: payload.transferTo || job.destination || "TG",
                     aotDriverName: payload.driverName || job.driverName || "",
                     aotVehiclePlate: payload.vehiclePlate || job.vehiclePlate || "",
+                    outboundDriverId: outboundDriverLeg.linkFor(db.users, job, payload),
                     aotVehicleType: payload.vehicleType || "",
                     cargoTransferReleaseBy: payload.releaseBy || "",
                     eiBarcodeReference: payload.eiBarcodeReference || ""
@@ -7979,6 +7981,7 @@ async function handleApi(req, res, pathname) {
         Object.assign(job, {
             terminalDestination: terminal,
             ...outboundTiming.booking(job, payload),
+            outboundDriverId: outboundDriverLeg.linkFor(db.users, job, payload),
             aotQueueStatus: payload.approved ? "Approved" : "Booked",
             ...(aotQueueNo ? { aotQueueNo } : {}),
             aotBookedAt: job.aotBookedAt || nowIso(),
@@ -8000,6 +8003,24 @@ async function handleApi(req, res, pathname) {
             job: normalizeJob(job),
             ...mutationDashboard(req, db)
         });
+    }
+    if (req.method === "GET" && pathname === "/api/outbound/driver-leg") {
+        const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูงานขาออกของคนขับ" });
+        return sendJson(res, 200, { runs: outboundDriverLeg.runsFor(db, actor.id) });
+    }
+    if (req.method === "POST" && pathname === "/api/outbound/driver-leg") {
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์บันทึกงานขาออกของคนขับ" });
+        let result;
+        try { result = outboundDriverLeg.record(db, actor, payload, nowIso()); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+        if (!result.idempotent) {
+            for (const job of result.jobs) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: { depart: "DriverDepartedWH3", arrive: "DriverArrivedTerminal", docs: "DocsReturnedWH3" }[payload.event] });
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, idempotent: result.idempotent, houses: result.jobs.map(job => job.houseNumber), runs: outboundDriverLeg.runsFor(db, actor.id) });
     }
     if (req.method === "POST" && pathname === "/api/outbound/load-bay") {
         const payload = await parseBody(req);
@@ -8754,6 +8775,8 @@ async function handleApi(req, res, pathname) {
             nationality: String(payload.nationality || "").trim().slice(0, 100),
             role: payload.role,
             vehiclePlate: payload.role === "Driver" ? String(payload.vehiclePlate || "").trim() : "",
+            // Transport (inbound pickup) or Warehouse (outbound); an older form that sends none keeps the saved group.
+            driverGroup: payload.role === "Driver" ? (payload.driverGroup ? (payload.driverGroup === "Warehouse" ? "Warehouse" : "Transport") : (user.driverGroup || "Transport")) : "",
             eiCustomerIds: payload.role === "EI_Customer" ? (Array.isArray(payload.eiCustomerIds) ? eiCustomerIdsInput : (user.eiCustomerIds || [])) : [],
             phone: String(payload.phone || "").trim(),
             lineUserId: String(payload.lineUserId || "").trim(),

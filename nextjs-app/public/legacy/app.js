@@ -1927,8 +1927,17 @@ function adminCargoData() {
     };
 }
 
+// Transport-Driver does inbound pickup; Warehouse-Driver does WH3 -> Terminal only.
+function isWarehouseDriver(user) {
+    return Boolean(user) && user.role === "Driver" && user.driverGroup === "Warehouse";
+}
+
 function driverUsers() {
-    return (state.users || []).filter(user => user.role === "Driver" && user.status !== "Inactive");
+    return (state.users || []).filter(user => user.role === "Driver" && user.status !== "Inactive" && !isWarehouseDriver(user));
+}
+
+function warehouseDriverUsers() {
+    return (state.users || []).filter(user => isWarehouseDriver(user) && user.status !== "Inactive");
 }
 
 function selectedAdminDriver() {
@@ -7393,7 +7402,7 @@ function renderAdminIssuedHistory() {
 }
 
 function assignableUsers() {
-    return (state.users || []).filter(user => [ "Driver", "WH_Staff", "Admin" ].includes(user.role));
+    return (state.users || []).filter(user => [ "Driver", "WH_Staff", "Admin" ].includes(user.role) && !isWarehouseDriver(user));
 }
 
 function selectedManualJobs() {
@@ -7551,14 +7560,15 @@ function renderManualGroupDriverOptions() {
     if (!select) return;
     const current = select.value;
     const users = assignableUsers();
-    select.innerHTML = users.map(user => `\n    <option value="${user.id}">${user.name}${user.vehiclePlate ? ` / ${user.vehiclePlate}` : ""} - ${staffRoleLabel(user.role)}</option>\n  `).join("");
+    select.innerHTML = users.map(user => `\n    <option value="${user.id}">${user.name}${user.vehiclePlate ? ` / ${user.vehiclePlate}` : ""} - ${staffRoleLabelFor(user)}</option>\n  `).join("");
     select.value = users.some(user => user.id === current) ? current : users[0]?.id || "";
 }
 
 function renderObDriverOptions() {
     const sel = document.getElementById("obDriver");
     if (!sel) return;
-    const users = assignableUsers();
+    // Outbound: Warehouse-Drivers (WH3 -> Terminal).
+    const users = warehouseDriverUsers();
     const cur = sel.value || state.outboundDriverId;
     sel.innerHTML = '<option value="">— เลือกคนขับ —</option>' + users.map(u => `<option value="${u.id}">${u.name}${u.vehiclePlate ? " / " + u.vehiclePlate : ""}</option>`).join("");
     if (cur && users.some(u => u.id === cur)) sel.value = cur;
@@ -8290,6 +8300,11 @@ function staffStat(userId) {
     };
 }
 
+function staffRoleLabelFor(user) {
+    if (user?.role !== "Driver") return staffRoleLabel(user?.role);
+    return isWarehouseDriver(user) ? "Warehouse-Driver · ขาออก" : "Transport-Driver · ขารับเข้า";
+}
+
 function staffRoleLabel(role) {
     const labels = {
         Driver: "คนขับรถ / Driver",
@@ -8881,7 +8896,7 @@ function hrOtHours(startTime, endTime) {
 function updateHrEmployeeSelects() {
     const viewer = currentWebUser();
     const selectableEmployees = hrCanManageCore() ? hrEmployees() : hrEmployees().filter(user => user.id === viewer?.id);
-    const options = selectableEmployees.map(user => `<option value="${safeHtml(user.id)}">${safeHtml(user.name || user.id)} · ${safeHtml(staffRoleLabel(user.role))}${user.vehiclePlate ? ` · ${safeHtml(user.vehiclePlate)}` : ""}</option>`).join("");
+    const options = selectableEmployees.map(user => `<option value="${safeHtml(user.id)}">${safeHtml(user.name || user.id)} · ${safeHtml(staffRoleLabelFor(user))}${user.vehiclePlate ? ` · ${safeHtml(user.vehiclePlate)}` : ""}</option>`).join("");
     [ "#hrLeaveEmployee", "#hrOtEmployee", "#hrAttendanceEmployee" ].forEach(selector => {
         const select = $(selector);
         if (!select) return;
@@ -10210,6 +10225,7 @@ async function createHrPayrollRun() {
 
 function setStaffVehicleVisibility() {
     $("#staffVehicleField").hidden = $("#staffRole").value !== "Driver";
+    if ($("#staffDriverGroupField")) $("#staffDriverGroupField").hidden = $("#staffRole").value !== "Driver";
     const eiField = $("#staffEiCustomersField");
     if (eiField) eiField.hidden = $("#staffRole").value !== "EI_Customer";
 }
@@ -10250,6 +10266,7 @@ function openStaffEditor(user = null) {
     if (retiredCs) retiredCs.hidden = retiredCs.disabled = user?.role !== "CS";
     $("#staffRole").value = user?.role || "Driver";
     $("#staffVehiclePlate").value = user?.vehiclePlate || "";
+    if ($("#staffDriverGroup")) $("#staffDriverGroup").value = user?.driverGroup === "Warehouse" ? "Warehouse" : "Transport";
     $("#staffPhone").value = user?.phone || "";
     $("#staffLineId").value = user?.lineUserId || "";
     $("#staffStatus").value = user?.status === "Inactive" ? "Inactive" : "Active";
@@ -12329,6 +12346,7 @@ function bindEvents() {
                 initialPin: $("#staffInitialPin").value,
                 role: $("#staffRole").value,
                 vehiclePlate: $("#staffVehiclePlate").value.trim(),
+                ...($("#staffRole").value === "Driver" && $("#staffDriverGroup") ? { driverGroup: $("#staffDriverGroup").value } : {}),
                 ...($("#staffRole").value === "EI_Customer" ? { eiCustomerIds: $$("#staffEiCustomerList input:checked").map(box => box.value) } : {}),
                 phone: $("#staffPhone").value.trim(),
                 lineUserId: $("#staffLineId").value.trim(),
