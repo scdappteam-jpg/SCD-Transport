@@ -196,10 +196,20 @@ test('the server save and load path keeps chunks, sessions and versions intact o
 
   // Editing one job rewrites only that chunk and commits a newer version.
   const before=statements.length;
+  const logsBefore=logs.length;
   context.dbCache.jobs[400].house='CHANGED';
   await vm.runInContext('persistDbToSupabase(dbCache)',context);
   const inserts=statements.slice(before).filter(s=>s.startsWith('INSERT'));
   assert.equal(inserts.length,1);
+  const [event]=logs.slice(logsBefore).filter(line=>line.startsWith('[db] shared_state_write '));
+  assert.ok(event);
+  const metrics=JSON.parse(event.slice('[db] shared_state_write '.length));
+  assert.equal(metrics.backend,'PostgreSQL');
+  assert.equal(metrics.outcome,'committed');
+  assert.equal(metrics.chunks,1);
+  assert.ok(metrics.elapsedMs>=0 && metrics.mainBytes>0 && metrics.chunkBytes>0);
+  assert.equal(metrics.payloadBytes,metrics.mainBytes+metrics.chunkBytes);
+  assert.doesNotMatch(event,/CHANGED|SCD001|commitId/);
   assert.ok(Date.parse(context.dbCacheUpdatedAt)>Date.parse(seededVersion));
   context.dbCache=null;
   await vm.runInContext('loadDbFromSupabase()',context);
