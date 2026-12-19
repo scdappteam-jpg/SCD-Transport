@@ -336,6 +336,9 @@ function directory(db, { includeInactive = false } = {}) {
                 photoUrl: cleanText(profile.profilePhotoUrl || profile.photoUrl || user.profilePhotoUrl, 1000),
                 position: cleanText(profile.position || (user.recoveryPendingDetails ? '' : user.role), 120),
                 department: cleanText(profile.department || (user.recoveryPendingDetails ? '' : "ไม่ระบุแผนก"), 120),
+                // System role, so the staff list can show role > department > sub-position.
+                role: cleanText(user.role, 40),
+                driverGroup: user.role === "Driver" ? cleanText(user.driverGroup, 20) : "",
                 recoveryPendingDetails: user.recoveryPendingDetails === true,
                 active: user.status !== "Inactive",
                 isRegisterEditor: user.role === VIEWER_ROLE,
