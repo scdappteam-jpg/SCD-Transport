@@ -5,12 +5,13 @@ import test from 'node:test';
 const require = createRequire(import.meta.url);
 const leg = require('../src/server/outbound-driver-leg.cjs');
 const users = [
-  { id: 'd1', role: 'Driver', name: 'คนขับ ทดสอบ หนึ่ง', code: 'SIT_DRV_01', vehiclePlate: '70-1234', status: 'Active' },
-  { id: 'd2', role: 'Driver', name: 'คนขับ ทดสอบ สอง', code: 'SIT_DRV_02', vehiclePlate: '71-2234', status: 'Active' },
-  { id: 'd3', role: 'Driver', name: 'ซ้ำ', code: 'X3', vehiclePlate: '72-0001', status: 'Active' },
-  { id: 'd4', role: 'Driver', name: 'ซ้ำ', code: 'X4', vehiclePlate: '72-0002', status: 'Active' },
-  { id: 'd5', role: 'Driver', name: 'ออกแล้ว', code: 'X5', status: 'Inactive' },
+  { id: 'd1', role: 'Driver', driverGroup: 'Warehouse', name: 'คนขับ ทดสอบ หนึ่ง', code: 'SIT_DRV_01', vehiclePlate: '70-1234', status: 'Active' },
+  { id: 'd2', role: 'Driver', driverGroup: 'Warehouse', name: 'คนขับ ทดสอบ สอง', code: 'SIT_DRV_02', vehiclePlate: '71-2234', status: 'Active' },
+  { id: 'd3', role: 'Driver', driverGroup: 'Warehouse', name: 'ซ้ำ', code: 'X3', vehiclePlate: '72-0001', status: 'Active' },
+  { id: 'd4', role: 'Driver', driverGroup: 'Warehouse', name: 'ซ้ำ', code: 'X4', vehiclePlate: '72-0002', status: 'Active' },
+  { id: 'd5', role: 'Driver', driverGroup: 'Warehouse', name: 'ออกแล้ว', code: 'X5', status: 'Inactive' },
   { id: 'w1', role: 'WH_Staff', name: 'คนขับ ทดสอบ หนึ่ง', status: 'Active' },
+  { id: 't1', role: 'Driver', name: 'คนขับ ขารับเข้า', code: 'SIT_DRV_09', vehiclePlate: '73-0009', status: 'Active' },
 ];
 
 test('the typed driver name, code or plate links exactly one active Driver account', () => {
@@ -21,6 +22,7 @@ test('the typed driver name, code or plate links exactly one active Driver accou
   assert.equal(leg.resolveDriver(users, { name: 'ซ้ำ', plate: '72-0002' }), 'd4', 'the plate settles a shared name');
   assert.equal(leg.resolveDriver(users, { name: 'ออกแล้ว' }), '', 'inactive accounts are skipped');
   assert.equal(leg.resolveDriver(users, {}), '');
+  assert.equal(leg.resolveDriver(users, { name: 'คนขับ ขารับเข้า', plate: '73-0009' }), '', 'Transport-Drivers (inbound) are never linked to outbound');
   const job = { outboundDriverId: 'd1', aotDriverName: 'คนขับ ทดสอบ หนึ่ง' };
   assert.equal(leg.linkFor(users, job, {}), 'd1', 'nothing typed keeps the link');
   assert.equal(leg.linkFor(users, job, { driverName: 'คนขับ ทดสอบ สอง' }), 'd2', 'a new name re-links');
@@ -69,4 +71,29 @@ test('the server, the driver phone and the WH3/Terminal steps are wired up', () 
   for (const label of ['ออกรถจาก WH3 แล้ว', 'ถึง Terminal แล้ว', 'ส่งเอกสารกลับ WH3 แล้ว']) assert.ok(mobile.includes(label), label);
   assert.match(wizard, /คนขับแจ้งถึง Terminal/);
   assert.match(wizard, /เชื่อมบัญชีคนขับแล้ว/);
+});
+
+test('two driver groups: Transport does inbound pickup, Warehouse does outbound', () => {
+  const group = require('../src/server/driver-group.cjs');
+  assert.equal(group.groupOf({ role: 'Driver' }), 'Transport', 'accounts saved before the group existed are Transport');
+  assert.equal(group.groupOf({ role: 'Driver', driverGroup: 'Warehouse' }), 'Warehouse');
+  assert.equal(group.groupOf({ role: 'WH_Staff', driverGroup: 'Warehouse' }), '');
+  const dispatch = require('../src/server/cs-dispatch.cjs');
+  const db = { users: [{ id: 'w', role: 'Driver', driverGroup: 'Warehouse', vehiclePlate: '70-1', status: 'Active' }, { id: 't', role: 'Driver', vehiclePlate: '71-1', status: 'Active' }] };
+  assert.throws(() => dispatch.assignment(db, { driverId: 'w' }), /Warehouse/);
+  assert.equal(dispatch.assignment(db, { driverId: 't' }).driverId, 't');
+  const tests = require('../src/server/test-accounts.cjs');
+  const tdb: { users: Record<string, unknown>[] } = { users: [] };
+  const made = tests.create(tdb, { actor: { id: 'a', role: 'Admin' }, role: 'Driver_Warehouse', count: 2, pin: '480135', at: '2026-12-19T00:00:00Z' });
+  assert.deepEqual(made.map((a: { code: string }) => a.code), ['SIT_WDRV_01', 'SIT_WDRV_02']);
+  assert.deepEqual(tdb.users.map(u => [u.role, u.driverGroup]), [['Driver', 'Warehouse'], ['Driver', 'Warehouse']], 'role code stays Driver');
+  assert.equal(tests.create(tdb, { actor: { id: 'a', role: 'Admin' }, role: 'Driver', count: 1, pin: '480135', at: '2026-12-19T00:00:00Z' })[0].driverGroup, 'Transport');
+  const api = readFileSync(new URL('../src/server/legacy-api.cjs', import.meta.url), 'utf8');
+  const app = readFileSync(new URL('../public/legacy/app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../public/legacy/index.html', import.meta.url), 'utf8');
+  assert.match(api, /driverGroup: payload\.role === "Driver" \? \(payload\.driverGroup/);
+  assert.match(html, /id="staffDriverGroup"/);
+  assert.match(app, /function driverUsers\(\) \{\n\s+return [^\n]*!isWarehouseDriver\(user\)/);
+  assert.match(app, /function assignableUsers\(\) \{\n\s+return [^\n]*!isWarehouseDriver\(user\)/);
+  assert.match(app, /const users = warehouseDriverUsers\(\);\n\s+const cur = sel\.value \|\| state\.outboundDriverId;/);
 });

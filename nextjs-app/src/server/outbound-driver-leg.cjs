@@ -1,9 +1,12 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 // The driver's own buttons on the outbound leg, WH3 -> Terminal -> documents back at WH3.
 // WH3 and Terminal already record loading and arrival; these add the driver's side:
 // left WH3, reached Terminal, documents handed back at WH3. One tap covers every House on
 // the same truck (the Cargo Transfer group). The driver account is linked when the AOT
 // queue is booked or the Cargo Transfer is issued, by matching the typed driver name,
-// employee code or vehicle plate to exactly one active Driver account.
+// employee code or vehicle plate to exactly one active Warehouse driver account
+// (Transport drivers do inbound pickup only).
+const driverGroup = require('./driver-group.cjs');
 const EVENTS = {
     depart: { field: 'driverDepartedWh3At', label: 'ออกรถจาก WH3' },
     arrive: { field: 'driverArrivedTerminalAt', label: 'ถึง Terminal' },
@@ -17,7 +20,7 @@ const plateKey = value => norm(value).replace(/[\s\-.]/g, '');
 function fail(message, statusCode = 409) { const error = new Error(message); error.statusCode = statusCode; throw error; }
 
 function resolveDriver(users, { name = '', plate = '' } = {}) {
-    const drivers = (users || []).filter(u => u && u.role === 'Driver' && u.status !== 'Inactive' && !u.deletedAt);
+    const drivers = (users || []).filter(u => u && driverGroup.isWarehouseDriver(u) && u.status !== 'Inactive' && !u.deletedAt);
     const n = norm(name), p = plateKey(plate);
     const pick = list => (list.length === 1 ? list[0].id : '');
     if (n) {

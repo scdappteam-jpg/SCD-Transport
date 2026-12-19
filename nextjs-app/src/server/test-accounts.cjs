@@ -11,7 +11,7 @@ const { initializeCredential } = require('./user-provisioning.cjs');
 // account must never be able to change settings or see every record.
 const ROLE_KEYS = {
     WH_Staff: 'WH', WH3_TeamLeader: 'WHL', Tagging_Staff: 'TAG', QA_Inspector: 'QC', Check_House: 'CHK',
-    Team_Transport: 'TRN', Driver: 'DRV', Terminal: 'TML', Billing: 'BIL', Console_Office: 'CON',
+    Team_Transport: 'TRN', Driver: 'DRV', Driver_Warehouse: 'WDRV', Terminal: 'TML', Billing: 'BIL', Console_Office: 'CON',
     EI_Customer: 'EI', Employee: 'EMP', People_Viewer: 'PPL'
 };
 const MAX_COUNT = 10;
@@ -32,7 +32,7 @@ function isTestAccount(user) {
 
 function view(user) {
     return {
-        id: user.id, code: user.code || '', name: user.name || '', role: user.role, status: user.status === 'Inactive' ? 'Inactive' : 'Active',
+        id: user.id, code: user.code || '', name: user.name || '', role: user.role, driverGroup: user.role === 'Driver' ? (user.driverGroup || 'Transport') : '', status: user.status === 'Inactive' ? 'Inactive' : 'Active',
         // Waiting for its first sign-in (still on the initial PIN) or already in use.
         firstSignInPending: user.mustChangePin === true || user.initialCredentialRequired === true,
         // Still on the PIN the Admin fixed (the trainee has not changed it since).
@@ -78,18 +78,21 @@ function create(db, { actor, role, label, count, pin, fixedPin = false, at }) {
     db.users ||= [];
     db.hr ||= {}; db.hr.employeeProfiles ||= {}; db.hr.auditLogs ||= [];
     const stamp = Date.parse(at) || Date.now();
+    const savedRole = role === 'Driver_Warehouse' ? 'Driver' : role;
     return codes.map((code, index) => {
         const user = {
             id: `u_sit_${key.toLowerCase()}_${stamp}_${index}`,
             code,
             // "SIT <label> 01", or "SIT ฝึก <role> 01" without a label.
-            name: `SIT ${name || `ฝึก ${role}`} ${code.slice(prefix.length)}`,
-            role, status: 'Active', isTestAccount: true, createdAt: at, createdBy: actor.id, updatedAt: at
+            name: `SIT ${name || `ฝึก ${role === 'Driver_Warehouse' ? 'Warehouse Driver' : role}`} ${code.slice(prefix.length)}`,
+            // Driver_Warehouse is a choice on this page only: the account is a Driver in the Warehouse group.
+            role: savedRole, ...(savedRole === 'Driver' ? { driverGroup: role === 'Driver_Warehouse' ? 'Warehouse' : 'Transport' } : {}),
+            status: 'Active', isTestAccount: true, createdAt: at, createdBy: actor.id, updatedAt: at
         };
         user.thaiName = user.name;
         if (fixedPin === true) fixCredential(user, value, at); else initializeCredential(user, value, at);
         db.users.push(user);
-        db.hr.employeeProfiles[user.id] = { employeeId: user.id, position: role, department: 'บัญชีทดสอบ', updatedAt: at };
+        db.hr.employeeProfiles[user.id] = { employeeId: user.id, position: savedRole, department: 'บัญชีทดสอบ', updatedAt: at };
         db.hr.auditLogs.push({ action: 'TestAccountCreated', actorId: actor.id, employeeId: user.id, at });
         return view(user);
     });

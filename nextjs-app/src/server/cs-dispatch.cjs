@@ -14,6 +14,8 @@ function assignment(db, payload) {
     if (!payload.driverId) return {};
     const driver = (db.users || []).find(user => user.id === payload.driverId && user.role === 'Driver' && user.status !== 'Inactive');
     if (!driver) throw new Error('ไม่พบคนขับที่เปิดใช้งาน กรุณาเลือกใหม่');
+    // Warehouse-Drivers do WH3 -> Terminal only (driver-group.cjs).
+    if (driver.driverGroup === 'Warehouse') throw new Error('คนขับ Warehouse ทำงานขาออกเท่านั้น งานรับสินค้าเลือกคนขับ Transport');
     const plate = String(payload.vehiclePlate || driver.vehiclePlate || '').trim();
     if (!plate) throw new Error('กรุณาระบุทะเบียนรถก่อนส่งงานให้คนขับ');
     return {driverId: driver.id, driverName: driver.name || '', vehiclePlate: plate};

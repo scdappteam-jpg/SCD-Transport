@@ -107,6 +107,7 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
     for (const page of pages) {
         const driver = (db.users || []).find(user => user.id === page.driverId && ["Driver", "WH_Staff", "Admin"].includes(user.role) && user.status !== "Inactive");
         if (!driver) fail("ไม่พบคนขับในแผน กรุณาเลือกใหม่");
+        if (driver.role === "Driver" && driver.driverGroup === "Warehouse") fail("คนขับ Warehouse ทำงานขาออกเท่านั้น งานรับสินค้าเลือกคนขับ Transport");
         if (page.driverName !== (driver.name || "")) fail("ข้อมูลคนขับหรือทะเบียนเปลี่ยน กรุณาตรวจ Preview ใหม่");
         // The plate is the driver's own vehicle, or any active company fleet vehicle chosen for this lane.
         const plate = typeof page.vehiclePlate === "string" ? page.vehiclePlate : "";

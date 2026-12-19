@@ -8775,6 +8775,8 @@ async function handleApi(req, res, pathname) {
             nationality: String(payload.nationality || "").trim().slice(0, 100),
             role: payload.role,
             vehiclePlate: payload.role === "Driver" ? String(payload.vehiclePlate || "").trim() : "",
+            // Transport (inbound pickup) or Warehouse (outbound); an older form that sends none keeps the saved group.
+            driverGroup: payload.role === "Driver" ? (payload.driverGroup ? (payload.driverGroup === "Warehouse" ? "Warehouse" : "Transport") : (user.driverGroup || "Transport")) : "",
             eiCustomerIds: payload.role === "EI_Customer" ? (Array.isArray(payload.eiCustomerIds) ? eiCustomerIdsInput : (user.eiCustomerIds || [])) : [],
             phone: String(payload.phone || "").trim(),
             lineUserId: String(payload.lineUserId || "").trim(),

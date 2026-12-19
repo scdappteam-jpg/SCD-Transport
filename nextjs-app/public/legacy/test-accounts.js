@@ -10,7 +10,8 @@
         ["QA_Inspector", "เจ้าหน้าที่ QC", "แท็ก/QC · รูปงาน · ลงเวลา"],
         ["Check_House", "เจ้าหน้าที่ Check House", "Outbound · แท็ก/QC · รูปงาน · ลงเวลา"],
         ["Team_Transport", "ทีมจัดรถ / Transport", "Inbound · Outbound · รูปงาน · ลงเวลา"],
-        ["Driver", "คนขับรถ", "ลงเวลา · Pickup"],
+        ["Driver", "Transport-Driver (คนขับขารับเข้า)", "ลงเวลา · Pickup รับสินค้าเข้า WH3"],
+        ["Driver_Warehouse", "Warehouse-Driver (คนขับขาออก)", "ลงเวลา · ขาออก WH3 ไป Terminal"],
         ["Terminal", "พนักงาน Terminal", "Outbound · รูปงาน · ลงเวลา"],
         ["Billing", "บัญชี / Billing", "วางบิล · รูปงาน · ลงเวลา"],
         ["Console_Office", "Console Office", "รูปงาน · ลงเวลา"],
@@ -19,6 +20,8 @@
         ["People_Viewer", "ผู้ดูแลทะเบียนบุคลากร", "ลงเวลา · ทะเบียนบุคลากร"]
     ];
     var LABEL = {}, MENUS = {};
+    // A Warehouse-group Driver shows as Warehouse-Driver.
+    var roleKey = function (a) { return a.role === "Driver" && a.driverGroup === "Warehouse" ? "Driver_Warehouse" : a.role; };
     ROLES.forEach(function (r) { LABEL[r[0]] = r[1]; MENUS[r[0]] = r[2]; });
     var ATTENDANCE_ONLY = { Employee: true, People_Viewer: true };
     var accounts = [];
@@ -43,7 +46,7 @@
 
     function hint() {
         var role = $("#taRole").value;
-        $("#taRoleHint").textContent = "ในมือถือจะเห็น: " + (MENUS[role] || "-") + " · รหัสที่จะได้: SIT_" + ({ WH_Staff: "WH", WH3_TeamLeader: "WHL", Tagging_Staff: "TAG", QA_Inspector: "QC", Check_House: "CHK", Team_Transport: "TRN", Driver: "DRV", Terminal: "TML", Billing: "BIL", Console_Office: "CON", EI_Customer: "EI", Employee: "EMP", People_Viewer: "PPL" }[role] || "") + "_01, _02 …";
+        $("#taRoleHint").textContent = "ในมือถือจะเห็น: " + (MENUS[role] || "-") + " · รหัสที่จะได้: SIT_" + ({ WH_Staff: "WH", WH3_TeamLeader: "WHL", Tagging_Staff: "TAG", QA_Inspector: "QC", Check_House: "CHK", Team_Transport: "TRN", Driver: "DRV", Driver_Warehouse: "WDRV", Terminal: "TML", Billing: "BIL", Console_Office: "CON", EI_Customer: "EI", Employee: "EMP", People_Viewer: "PPL" }[role] || "") + "_01, _02 …";
     }
 
     function render() {
@@ -57,7 +60,7 @@
             rows.map(function (a) {
                 var off = a.status !== "Active";
                 var badge = off ? '<span class="ta-badge off">ปิดแล้ว</span>' : a.fixedPin ? '<span class="ta-badge fixed">PIN ถาวร</span>' : a.firstSignInPending ? '<span class="ta-badge wait">รอเข้าครั้งแรก</span>' : '<span class="ta-badge">ใช้งานแล้ว</span>';
-                return '<tr class="' + (off ? "ta-off" : "") + '"><td>' + (off ? "" : '<input type="checkbox" data-ta-id="' + esc(a.id) + '" aria-label="เลือก ' + esc(a.code) + '"' + (selected[a.id] ? " checked" : "") + ">") + "</td><td><code>" + esc(a.code) + "</code></td><td>" + esc(a.name) + "</td><td>" + esc(LABEL[a.role] || a.role) + "</td><td>" + badge + "</td></tr>";
+                return '<tr class="' + (off ? "ta-off" : "") + '"><td>' + (off ? "" : '<input type="checkbox" data-ta-id="' + esc(a.id) + '" aria-label="เลือก ' + esc(a.code) + '"' + (selected[a.id] ? " checked" : "") + ">") + "</td><td><code>" + esc(a.code) + "</code></td><td>" + esc(a.name) + "</td><td>" + esc(LABEL[roleKey(a)] || a.role) + "</td><td>" + badge + "</td></tr>";
             }).join("") + "</tbody></table>";
         updateButtons();
     }
@@ -79,7 +82,7 @@
             return '<section class="card"><div class="qr">' + svg + '<p>สแกนเพื่อเปิดหน้าเข้าระบบ</p></div><div class="info">' +
                 '<p class="k">รหัสพนักงาน</p><p class="code">' + esc(a.code) + "</p>" +
                 '<p class="k">' + (a.fixedPin ? "PIN" : "PIN เริ่มต้น") + "</p>" + '<p class="pin">' + (pin ? esc(pin) : "ตามที่หัวหน้าแจ้ง") + "</p>" +
-                '<p class="meta">' + esc(a.name) + "<br>" + esc(LABEL[a.role] || a.role) + "</p></div>" +
+                '<p class="meta">' + esc(a.name) + "<br>" + esc(LABEL[roleKey(a)] || a.role) + "</p></div>" +
                 '<ol><li>สแกน QR แล้วใส่รหัสพนักงานกับ PIN กด "เข้าสู่ระบบ"</li><li>' + (a.fixedPin ? "ใช้ PIN นี้ได้ตลอด ไม่ต้องตั้ง PIN ใหม่ (ห้ามเปลี่ยน PIN เพราะคนอื่นใช้บัญชีนี้ด้วย)" : "ครั้งแรกระบบให้ตั้ง PIN ใหม่ 6 หลัก หลังตั้งแล้ว PIN เริ่มต้นใช้ไม่ได้อีก") + "</li><li>ในมือถือจะเห็น: " + esc(MENUS[a.role] || "-") + "</li></ol>" +
                 '<p class="note">บัญชีฝึก: งานที่บันทึกเป็นงานจริง ฝึกเฉพาะงานที่หัวหน้าทีมกำหนด</p><p class="url">' + esc(loginUrl(a.role)) + "</p></section>";
         }).join("");
