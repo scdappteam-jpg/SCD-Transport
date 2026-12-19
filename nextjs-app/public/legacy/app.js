@@ -8322,7 +8322,7 @@ function renderStaffDetail(user) {
         avatar.textContent = (user.name || "-")[0].toUpperCase();
     }
     $("#staffDetailName").textContent = user.name || "-";
-    const identity = [user.nickname ? `ชื่อเล่น ${user.nickname}` : "", user.position, user.department, user.phone].filter(Boolean).join(" · ");
+    const identity = [user.nickname ? `ชื่อเล่น ${user.nickname}` : "", [user.roleTitle, user.department, user.position].filter(Boolean).join(" › "), user.phone].filter(Boolean).join(" · ");
     $("#staffDetailMeta").textContent = `${user.code || user.id}${identity ? ` · ${identity}` : ""}`;
     $("#staffDetailJobs").textContent = stat.totalJobs;
     $("#staffDetailCompleted").textContent = stat.completedJobs;
@@ -8395,7 +8395,7 @@ function renderStaff() {
     const users = state.personnelDirectoryLoaded ? state.personnelDirectory : [];
     if (!state.personnelDirectoryLoaded) {
         $("#staffTotal").textContent = state.personnelDirectoryLoading ? "…" : "0";
-        $("#staffTable").innerHTML = `<tr><td colspan="8"><div class="empty-state">${safeHtml(state.personnelDirectoryError || "กำลังเชื่อมข้อมูลทะเบียนบุคลากร…")}</div></td></tr>`;
+        $("#staffTable").innerHTML = `<tr><td colspan="9"><div class="empty-state">${safeHtml(state.personnelDirectoryError || "กำลังเชื่อมข้อมูลทะเบียนบุคลากร…")}</div></td></tr>`;
         renderTeamDepartments([]);
         applyStaffTab();
         return;
@@ -8406,8 +8406,9 @@ function renderStaff() {
     renderStaffCheckedIn(users);
     $("#staffLineConnected").textContent = new Set(users.map(user => user.department).filter(Boolean)).size;
     renderTeamDepartments(users);
-    renderStaffDeptOptions(users);
-    const visibleUsers = staffListVisible(users, state.staffRoleFilter, state.staffSearch);
+    renderStaffTitleOptions(users);
+    renderStaffDeptOptions(users.filter(user => (state.staffTitleFilter || "All") === "All" || user.roleTitle === state.staffTitleFilter));
+    const visibleUsers = staffListVisible(users, state.staffRoleFilter, state.staffSearch, state.staffTitleFilter);
     const pageCount = Math.max(1, Math.ceil(visibleUsers.length / STAFF_PAGE_SIZE));
     state.staffPage = Math.min(Math.max(0, state.staffPage || 0), pageCount - 1);
     const pageStart = state.staffPage * STAFF_PAGE_SIZE;
@@ -8429,7 +8430,7 @@ function renderStaff() {
         const stat = staffStat(staff.id);
         const code = staff.code || `EMP${String(users.indexOf(staff) + 1).padStart(3, "0")}`;
         const avatar = staff.photoUrl ? `<span class="mini-avatar personnel-photo" style="overflow:hidden"><img src="${safeHtml(window.SCDPersonnelPhotos.previewUrl(staff.photoUrl))}" data-original-source="${safeHtml(staff.photoUrl)}" loading="lazy" decoding="async" alt="" style="width:100%;height:100%;object-fit:cover" data-initial="${safeHtml((staff.name || "-")[0])}" onerror="if(!window.SCDPersonnelPhotos.retryOriginal(this)){const p=this.parentElement;p.textContent=this.dataset.initial;}"></span>` : `<span class="mini-avatar">${safeHtml((staff.name || "-")[0])}</span>`;
-        return `\n    <tr>\n      <td><strong>${safeHtml(code)}</strong></td>\n      <td>${avatar}<strong>${safeHtml(staff.name)}</strong>${staff.nickname ? `<small>ชื่อเล่น ${safeHtml(staff.nickname)}</small>` : ""}</td>\n      <td>${safeHtml(staff.position || "-")}</td>\n      <td><span class="pill inbound">${safeHtml(staff.department || "ไม่ระบุแผนก")}</span></td>\n      <td>${safeHtml(staff.phone || "-")}</td>\n      <td>${stat.totalJobs}</td>\n      <td>${stat.completedJobs}</td>\n      <td><button class="staff-row-action" type="button" data-staff-id="${safeHtml(staff.id)}" title="ดูข้อมูล"><i data-lucide="eye"></i></button></td>\n    </tr>\n  `;
+        return `\n    <tr>\n      <td><strong>${safeHtml(code)}</strong></td>\n      <td>${avatar}<strong>${safeHtml(staff.name)}</strong>${staff.nickname ? `<small>ชื่อเล่น ${safeHtml(staff.nickname)}</small>` : ""}</td>\n      <td><strong>${safeHtml(staff.roleTitle || "-")}</strong></td>\n      <td><span class="pill inbound">${safeHtml(staff.department || "ไม่ระบุแผนก")}</span></td>\n      <td>${safeHtml(staff.position || "-")}</td>\n      <td>${safeHtml(staff.phone || "-")}</td>\n      <td>${stat.totalJobs}</td>\n      <td>${stat.completedJobs}</td>\n      <td><button class="staff-row-action" type="button" data-staff-id="${safeHtml(staff.id)}" title="ดูข้อมูล"><i data-lucide="eye"></i></button></td>\n    </tr>\n  `;
     }).join("");
     const selected = users.find(user => user.id === state.selectedStaffId) || users[0];
     if (selected) renderStaffDetail(selected);
@@ -8440,14 +8441,50 @@ function renderStaff() {
 // Now the panels are tabs, the list is searchable and shows 25 people a page.
 const STAFF_PAGE_SIZE = 25;
 
-function staffListVisible(users, department = "All", text = "") {
+function staffListVisible(users, department = "All", text = "", title = "All") {
     const words = String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
     return users.filter(user => {
+        if (title && title !== "All" && user.roleTitle !== title) return false;
         if (department !== "All" && user.department !== department) return false;
         if (!words.length) return true;
-        const hay = [ user.code, user.name, user.nickname, user.englishName, user.position, user.department, user.phone ].join(" ").toLowerCase();
+        const hay = [ user.code, user.name, user.nickname, user.englishName, user.roleTitle, user.position, user.department, user.phone ].join(" ").toLowerCase();
         return words.every(word => hay.includes(word));
     });
+}
+
+// Level 1 of ตำแหน่ง > แผนก > ตำแหน่งย่อย: the system role (what the person can do in the app).
+const STAFF_ROLE_TITLES = [
+    [ "Executive", "ผู้บริหาร" ], [ "Admin", "แอดมิน" ], [ "People_Viewer", "ผู้ดูแลทะเบียนบุคลากร" ], [ "Billing", "ฝ่ายบัญชี" ],
+    [ "Team_Transport", "ทีม Transport" ], [ "CS", "ลูกค้าสัมพันธ์" ], [ "Console_Office", "Console Office" ],
+    [ "WH3_TeamLeader", "หัวหน้าคลัง WH3" ], [ "WH_Staff", "พนักงานคลัง WH3" ], [ "QA_Inspector", "เจ้าหน้าที่ QC" ],
+    [ "Tagging_Staff", "พนักงานติดแท็ก" ], [ "Check_House", "Check House" ], [ "Terminal", "Terminal" ],
+    [ "Driver", "คนขับรถ" ], [ "HR_Manager", "ฝ่ายบุคคล (HR)" ], [ "EI_Customer", "EI / Customer" ], [ "Employee", "พนักงาน (ลงเวลา)" ]
+];
+
+function staffRoleTitle(person) {
+    if (person?.role === "Driver" && person.driverGroup) return person.driverGroup === "Warehouse" ? "คนขับรถ Warehouse-Driver" : "คนขับรถ Transport-Driver";
+    const found = STAFF_ROLE_TITLES.find(([role]) => role === person?.role);
+    return found ? found[1] : person?.role || "ไม่ระบุตำแหน่ง";
+}
+
+function staffRoleOrder(person) {
+    const index = STAFF_ROLE_TITLES.findIndex(([role]) => role === person?.role);
+    return index < 0 ? STAFF_ROLE_TITLES.length : index;
+}
+
+function renderStaffTitleOptions(users) {
+    const select = $("#staffTitleFilter");
+    if (!select) return;
+    const titles = [];
+    users.forEach(user => {
+        const row = titles.find(item => item.title === user.roleTitle);
+        if (row) row.count++; else titles.push({ title: user.roleTitle, order: user.roleOrder, count: 1 });
+    });
+    titles.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, "th"));
+    const current = state.staffTitleFilter || "All";
+    select.innerHTML = `<option value="All">ทุกตำแหน่ง (${users.length})</option>` + titles.map(item => `<option value="${safeHtml(item.title)}">${safeHtml(item.title)} (${item.count})</option>`).join("");
+    select.value = titles.some(item => item.title === current) ? current : "All";
+    if (select.value === "All") state.staffTitleFilter = "All";
 }
 
 function renderStaffDeptOptions(users) {
@@ -8498,8 +8535,13 @@ async function loadPersonnelDirectoryForStaff(force = false) {
             code: person.employeeCode || person.id,
             name: [person.firstName, person.lastName].filter(Boolean).join(" ") || person.id,
             department: person.department || "ไม่ระบุแผนก",
-            position: person.position || "ไม่ระบุตำแหน่ง"
-        }));
+            // The directory falls back to the role code when HR left the position blank; that now has its own column.
+            position: person.position && person.position !== person.role ? person.position : "ไม่ระบุตำแหน่ง",
+            roleTitle: staffRoleTitle(person),
+            roleOrder: staffRoleOrder(person)
+        }))
+            // Read like the HR sheet: ตำแหน่ง > แผนก > ตำแหน่งย่อย, then code.
+            .sort((a, b) => a.roleOrder - b.roleOrder || a.roleTitle.localeCompare(b.roleTitle, "th") || a.department.localeCompare(b.department, "th") || a.position.localeCompare(b.position, "th") || String(a.code).localeCompare(String(b.code), "en", { numeric: true }));
         state.personnelDirectoryLoaded = true;
         if (state.selectedStaffId && !state.personnelDirectory.some(person => person.id === state.selectedStaffId)) state.selectedStaffId = null;
     } catch (error) {
@@ -12227,6 +12269,13 @@ function bindEvents() {
     });
     $("#staffListSearch")?.addEventListener("input", event => {
         state.staffSearch = event.target.value;
+        state.staffPage = 0;
+        renderStaff();
+        initializeIcons();
+    });
+    $("#staffTitleFilter")?.addEventListener("change", event => {
+        state.staffTitleFilter = event.target.value;
+        state.staffRoleFilter = "All";
         state.staffPage = 0;
         renderStaff();
         initializeIcons();
