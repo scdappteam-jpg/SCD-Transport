@@ -193,6 +193,7 @@
 
     // Fields the server checks: only files taken with capture() get them.
     function uploadMeta(file) {
+        if (file) window.PhotoSave?.sending(file);
         const m = file && metaByName.get(file.name);
         return m ? { captureSource: "live-camera", capturedAt: m.capturedAt, captureLat: m.lat, captureLon: m.lon } : {};
     }
@@ -232,12 +233,20 @@
             btn.textContent = files.length ? `📷 ถ่ายเพิ่ม (มี ${files.length} รูป)` : "📷 ถ่ายรูปด้วยกล้อง";
         };
         btn.onclick = async () => {
-            try { const f = await capture({ title: label }); if (!input.multiple) files = []; files.push(f); sync(); }
+            try { const f = await captureAndOffer({ title: label }); if (!input.multiple) files = []; files.push(f); sync(); }
             catch (e) { if (!e.cancelled && typeof toast === "function") toast(e.message); }
         };
         // Other code clears the input after a successful save; follow it.
         setInterval(() => { if (files.length && !input.files?.length) { files = []; render(); } }, 1000);
     }
 
-    window.LivePhoto = { capture, attach, uploadMeta, frameStats, isBlack, isDark };
+    // Work photos (not selfies) are offered for saving to the phone once their step is sent.
+    function captureAndOffer(options = {}) {
+        return capture(options).then(file => {
+            if ((options.facing || "environment") !== "user") window.PhotoSave?.taken(file);
+            return file;
+        });
+    }
+
+    window.LivePhoto = { capture: captureAndOffer, attach, uploadMeta, frameStats, isBlack, isDark };
 })();
