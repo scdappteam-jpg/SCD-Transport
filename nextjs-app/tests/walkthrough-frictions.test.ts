@@ -11,7 +11,7 @@ const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 test('F8: loading out of WH3 is stopped up front until the Cargo Transfer is issued', () => {
     assert.match(wizard.blocker({ houseNumber: 'H' }, 'load'), /Cargo Transfer.*งานปฏิบัติการ/);
-    assert.equal(wizard.blocker({ houseNumber: 'H', cargoTransferIssuedAt: 'T' }, 'load'), '');
+    assert.equal(wizard.blocker({ houseNumber: 'H', cargoTransferIssuedAt: 'T', outboundDriverId: 'd1' }, 'load'), '');
     assert.match(wizard.notice({ houseNumber: 'H' }, 'book', []), /Cargo Transfer/);
     assert.equal(wizard.notice({ houseNumber: 'H', cargoTransferIssuedAt: 'T', mawbNumber: '217-1', flightNo: 'TG1' }, 'book', []), '');
 });

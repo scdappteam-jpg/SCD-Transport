@@ -11,7 +11,7 @@ const ready = { ...issued, mawbNumber: '217-1', flightNo: 'TG1' };
 test('a missing Master is said at every step from the first one, without stopping the step', () => {
     for (const key of ['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'load']) {
         assert.match(wizard.notice({ ...issued, flightNo: 'TG1' }, key, []), /Master.*ก่อนของออกจาก WH3/, key);
-        assert.equal(wizard.blocker({ ...issued, flightNo: 'TG1' }, key), '', key);
+        assert.equal(wizard.blocker({ ...issued, outboundDriverId: 'd1', flightNo: 'TG1' }, key), '', key);
     }
     for (const key of ['arrive', 'tdocs', 'weigh', 'xray']) assert.match(wizard.notice({ ...issued, flightNo: 'TG1' }, key, []), /Master.*สแกนคู่/, key);
     for (const key of ['locate', 'load', 'arrive', 'xray']) assert.equal(wizard.notice(ready, key, []), '', key);

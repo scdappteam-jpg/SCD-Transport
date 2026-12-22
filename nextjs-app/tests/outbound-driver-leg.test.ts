@@ -63,7 +63,7 @@ test('the server, the driver phone and the WH3/Terminal steps are wired up', () 
   const mobile = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
   const html = readFileSync(new URL('../public/legacy/mobile.html', import.meta.url), 'utf8');
   const wizard = readFileSync(new URL('../public/legacy/outbound-wizard.js', import.meta.url), 'utf8');
-  assert.equal((api.match(/outboundDriverId: outboundDriverLeg\.linkFor\(db\.users, job, payload\)/g) || []).length, 2, 'AOT booking and Cargo Transfer both link the driver');
+  assert.equal((api.match(/outboundDriverId: (?:pickedDriver \? pickedDriver\.id : )?outboundDriverLeg\.linkFor\(db\.users, job, payload\)/g) || []).length, 2, 'AOT booking and Cargo Transfer both link the driver');
   assert.match(api, /req\.method === "GET" && pathname === "\/api\/outbound\/driver-leg"/);
   assert.match(api, /req\.method === "POST" && pathname === "\/api\/outbound\/driver-leg"/);
   assert.match(html, /id="foOutboundLegCard" hidden/);

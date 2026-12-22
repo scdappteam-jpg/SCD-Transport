@@ -1105,8 +1105,13 @@ function unlockOutboundWorkflow(value, source = "scanner") {
     $("#terminalHouse").value = job.houseNumber;
     state.outboundUnlockedHouse = job.houseNumber;
     state.outboundReturnMode = false;
-    prefillFromJob("aotVehiclePlate", job.aotVehiclePlate || job.vehiclePlate, job.houseNumber);
-    prefillFromJob("aotDriverName", job.aotDriverName || job.driverName, job.houseNumber);
+    // The pickup driver and truck are not the outbound ones: only booked values are filled, and the last House's are cleared.
+    for (const [id, value] of [ [ "aotDriverName", job.aotDriverName ], [ "aotVehiclePlate", job.aotVehiclePlate ] ]) {
+        const input = document.getElementById(id);
+        if (!input || input.dataset.prefillHouse === job.houseNumber) continue;
+        input.value = value || "";
+        input.dataset.prefillHouse = job.houseNumber;
+    }
     prefillFromJob("aotVehicleType", job.aotVehicleType || job.vehicleType, job.houseNumber);
     prefillFromJob("aotVehicleModel", job.aotVehicleModel || job.vehicleModel, job.houseNumber);
     if (job.terminalDestination && $("#terminalDestination")) prefillFromJob("terminalDestination", job.terminalDestination, job.houseNumber);
@@ -2685,6 +2690,7 @@ function bindEvents() {
             vehicleModel: $("#aotVehicleModel").value.trim(),
             vehicleType: $("#aotVehicleType").value.trim(),
             aotQueueNo: $("#aotQueueNo")?.value.trim() || "",
+            outboundDriverId: window.OutboundWizard?.pickedDriver?.() || "",
             approved: false
         });
         toast("จองคิว AOT/Terminal แล้ว / Queue booked");

@@ -7964,6 +7964,18 @@ async function handleApi(req, res, pathname) {
         const canBook = actor && [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ].includes(actor.role);
         const canApprove = actor && [ "Admin", "Executive", "WH3_TeamLeader" ].includes(actor.role);
         if (!canBook || payload.approved && !canApprove) return sendJson(res, 403, { error: "ไม่มีสิทธิ์จองหรืออนุมัติคิว AOT" });
+        if (payload.changeDriver === true) {
+            let changed;
+            try { changed = outboundDriverLeg.changeDriver(db, actor, job, payload, nowIso()); }
+            catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+            for (const item of changed.jobs) logActivity(db, { houseNumber: item.houseNumber, userId: actor.id, activityType: "OutboundDriverChanged", note: `${item.aotDriverName} · ${item.aotVehiclePlate}` });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, reprint: changed.reprint, houses: changed.jobs.map(item => item.houseNumber), job: normalizeJob(job), ...mutationDashboard(req, db) });
+        }
+        let pickedDriver = null;
+        try { if (payload.outboundDriverId && !payload.approved) pickedDriver = outboundDriverLeg.picked(db.users, payload.outboundDriverId); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        if (pickedDriver) payload.driverName = pickedDriver.name;
         if (payload.approved && job.aotApprovedAt) return sendJson(res, 200, { ok: true, idempotent: true, job: normalizeJob(job), ...mutationDashboard(req, db) });
         const aotQueueNo = String(payload.aotQueueNo || "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
         if (aotQueueNo && aotQueueNo !== job.aotQueueNo && !payload.approved && job.aotBookedAt) {
@@ -7989,7 +8001,7 @@ async function handleApi(req, res, pathname) {
         Object.assign(job, {
             terminalDestination: terminal,
             ...outboundTiming.booking(job, payload),
-            outboundDriverId: outboundDriverLeg.linkFor(db.users, job, payload),
+            outboundDriverId: pickedDriver ? pickedDriver.id : outboundDriverLeg.linkFor(db.users, job, payload),
             aotQueueStatus: payload.approved ? "Approved" : "Booked",
             ...(aotQueueNo ? { aotQueueNo } : {}),
             aotBookedAt: job.aotBookedAt || nowIso(),
@@ -8011,6 +8023,11 @@ async function handleApi(req, res, pathname) {
             job: normalizeJob(job),
             ...mutationDashboard(req, db)
         });
+    }
+    if (req.method === "GET" && pathname === "/api/outbound/drivers") {
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรายชื่อคนขับขาออก" });
+        return sendJson(res, 200, { drivers: outboundDriverLeg.choices(db.users) });
     }
     if (req.method === "GET" && pathname === "/api/outbound/driver-leg") {
         const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
@@ -8061,6 +8078,8 @@ async function handleApi(req, res, pathname) {
         }
         let timing;
         const milestoneAt = nowIso();
+        try { if (payload.phase !== "queue") outboundDriverLeg.requireDriver(job); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         try { timing = outboundTiming.prepare(job, payload, milestoneAt); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (payload.phase) {

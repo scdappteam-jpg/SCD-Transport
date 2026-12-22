@@ -11082,7 +11082,15 @@ function refreshAotSection(job) {
     if (job) {
         if (!state.fleetPlates && typeof loadWizardFleetPlates === "function") loadWizardFleetPlates();
         fill("aotVehiclePlate", job.aotVehiclePlate || job.vehiclePlate);
-        fill("aotDriverName", job.aotDriverName || job.driverName);
+        // The pickup driver is not the outbound driver: fill only a booked name and offer the Warehouse drivers.
+        const driverInput = $("#aotDriverName");
+        if (driverInput?.dataset.auto && !job.aotDriverName) {
+            driverInput.value = "";
+            delete driverInput.dataset.auto;
+        }
+        fill("aotDriverName", job.aotDriverName);
+        const driverList = $("#aotDriverList");
+        if (driverList) driverList.innerHTML = warehouseDriverUsers().map(user => `<option value="${safeHtml(user.name || user.code || user.id)}">${safeHtml(user.code || "")}</option>`).join("");
         fill("aotVehicleModel", job.aotVehicleModel || job.vehicleModel);
         fill("aotVehicleType", job.aotVehicleType || job.vehicleType || vehicleTypeForPlate(job.aotVehiclePlate || job.vehiclePlate));
         fill("aotQueueNo", job.aotQueueNo);
@@ -11099,7 +11107,7 @@ function refreshAotSection(job) {
     const status = $("#aotStatusInfo");
     if (status) {
         const reason = job ? aotBlockReason(job) : "";
-        const queue = job?.aotQueueNo ? "คิว " + job.aotQueueNo : "";
+        const queue = [ job?.aotQueueNo ? "คิว " + job.aotQueueNo : "", job?.aotBookedAt && !job.outboundDriverId && !job.goodsLoadedAt ? "⚠ ชื่อคนขับไม่ใช่บัญชี Warehouse จะโหลดออกจาก WH3 ไม่ได้ ให้เลือกคนขับในมือถือที่ขั้นอนุมัติคิวหรือโหลดขึ้นรถ" : "" ].filter(Boolean).join(" · ");
         status.innerHTML = !job ? "" : job.aotApprovedAt ? `<strong>อนุมัติคิวแล้ว</strong><span>${safeHtml(queue)}</span>`
             : job.aotBookedAt ? `<strong>จองคิวแล้ว รออนุมัติ</strong><span>${safeHtml(queue || "ยังไม่ได้ใส่เลขคิว AOT")}</span>`
             : reason ? `<strong>ยังจองไม่ได้</strong><span>${safeHtml(reason)}</span>` : `<strong>พร้อมจองคิว</strong><span>จองในระบบ AOT แล้วกด “จองคิวรถ” เพื่อบันทึก</span>`;
