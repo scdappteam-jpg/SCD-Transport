@@ -8039,10 +8039,10 @@ async function handleApi(req, res, pathname) {
         const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์บันทึกงานขาออกของคนขับ" });
         let result;
-        try { result = outboundDriverLeg.record(db, actor, payload, nowIso()); }
+        try { result = outboundDriverLeg.record(db, actor, payload, nowIso(), (job, fileType, files) => saveBase64Files(db, { houseNumber: job.houseNumber, fileType, files })); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!result.idempotent) {
-            for (const job of result.jobs) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: { depart: "DriverDepartedWH3", arrive: "DriverArrivedTerminal", docs: "DocsReturnedWH3" }[payload.event] });
+            for (const job of result.jobs) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: outboundDriverLeg.EVENTS[payload.event].activity });
             writeDb(db);
         }
         return sendJson(res, 200, { ok: true, idempotent: result.idempotent, houses: result.jobs.map(job => job.houseNumber), runs: outboundDriverLeg.runsFor(db, actor.id) });

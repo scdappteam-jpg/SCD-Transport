@@ -4468,9 +4468,11 @@ async function renderMHome() {
 
 /* ══════════ Driver outbound leg: WH3 → Terminal → documents back at WH3 ══════════ */
 const OUTBOUND_LEG_STEPS = [
-    { key: "depart", label: "ออกรถจาก WH3", button: "ออกรถจาก WH3 แล้ว", ask: "ยืนยันว่าออกรถจาก WH3 แล้ว?" },
-    { key: "arrive", label: "ถึง Terminal", button: "ถึง Terminal แล้ว", ask: "ยืนยันว่าถึง Terminal แล้ว?" },
-    { key: "docs", label: "ส่งเอกสารกลับ WH3", button: "ส่งเอกสารกลับ WH3 แล้ว", ask: "ยืนยันว่าส่งเอกสารที่ Terminal เซ็นคืนหัวหน้า WH3 แล้ว?" }
+    { key: "depart", label: "ออกรถจาก WH3", photo: "ถ่ายรูปรถปิดประตูแล้ว ก่อนออกจาก WH3", button: "ออกรถจาก WH3 แล้ว" },
+    { key: "arrive", label: "ถึงทางเข้า Terminal", photo: "ถ่ายรูปที่ทางเข้า Terminal", button: "ถึงทางเข้า Terminal แล้ว" },
+    { key: "open", label: "เปิดประตูลงของ", photo: "ถ่ายรูปตอนเปิดประตู ที่จุดลงของ", button: "ถึงจุดลงของ เปิดประตูแล้ว" },
+    { key: "unloaded", label: "ลงของเสร็จ", photo: "ถ่ายรูปหลังลงของเสร็จ", button: "ลงของเสร็จแล้ว" },
+    { key: "docs", label: "ส่งเอกสารกลับ WH3", photo: "ถ่ายรูปใบงานจริงที่เตรียมส่งกลับ ให้ครบทุกใบ", button: "ส่งเอกสารกลับ WH3 แล้ว" }
 ];
 let outboundLegState = { runs: [], at: 0, busy: false };
 
@@ -4483,23 +4485,45 @@ async function loadDriverOutboundLeg(force) {
     return outboundLegState.runs;
 }
 
+// Loads going to the same Terminal on the same truck and waiting for the same step share one
+// set of photos and one tap; the driver can untick any that are not part of it.
+function outboundLegGroups(runs) {
+    const groups = [], byKey = new Map();
+    let finished = 0;
+    for (const run of runs) {
+        const waiting = OUTBOUND_LEG_STEPS.some(step => step.key === run.next);
+        if (run.next === "done" && ++finished > 2) continue;
+        const key = waiting ? JSON.stringify([run.next, run.terminal, run.plate]) : "";
+        if (key && byKey.has(key)) { byKey.get(key).push(run); continue; }
+        const group = [run];
+        groups.push(group);
+        if (key) byKey.set(key, group);
+    }
+    return groups;
+}
+
 function driverOutboundLegHtml(runs) {
     const time = value => value ? escapeHtmlMobile(formatBangkokMobile(value).replace(/^.*?(\d{1,2}:\d{2}):\d{2}$/, "$1")) : "";
-    return `<div class="fo-card-head"><strong>ขาออก ส่ง Terminal</strong><span>${runs.length} รอบรถ</span></div>` + runs.slice(0, 3).map(run => {
-        const steps = [{ label: "WH3 โหลดเสร็จ", at: run.loadedAt }, ...OUTBOUND_LEG_STEPS.map(step => ({ label: step.label, at: run[step.key] }))];
+    const total = runs.reduce((sum, run) => sum + run.houses.length, 0);
+    return `<div class="fo-card-head"><strong>ขาออก ส่ง Terminal</strong><span>${total} House</span></div>` + outboundLegGroups(runs).map(group => {
+        const run = group[0], many = group.length > 1;
+        const at = key => { const times = [...new Set(group.map(r => r[key]).filter(Boolean).sort().map(time))]; return times.length > 1 ? times[0] + "–" + times.at(-1) : times[0] || ""; };
+        const steps = [{ label: "WH3 โหลดเสร็จ", at: at("loadedAt") }, ...OUTBOUND_LEG_STEPS.map(step => ({ label: step.label, at: at(step.key) }))];
         const nextStep = OUTBOUND_LEG_STEPS.find(step => step.key === run.next);
+        const pick = many ? `<p class="fo-leg-photo">เลือก House ที่ทำพร้อมกัน</p>${group.map(r => `<label class="fo-leg-pick"><input type="checkbox" class="fo-leg-house" value="${escapeHtmlMobile(r.houses[0])}" checked><span>${escapeHtmlMobile(r.houses.join(", "))}</span></label>`).join("")}` : "";
+        const hint = run.next === "docs" ? "มีกี่ใบถ่ายให้ครบ กดถ่ายเพิ่มได้" + (many ? " · ใช้กับทุก House ที่เลือก" : "") : many ? "ถ่ายครั้งเดียว ใช้กับทุก House ที่เลือก" : "ถ่ายได้หลายรูป";
         const action = run.next === "wait-load"
             ? `<p class="fo-leg-wait">รอ WH3 กด "โหลดเสร็จ ออกจาก WH3" ก่อน</p>`
-            : nextStep ? `<button type="button" class="fo-leg-btn" data-house="${escapeHtmlMobile(run.houses[0])}" data-event="${nextStep.key}">${nextStep.button}</button>`
+            : nextStep ? `${pick}<p class="fo-leg-photo">${nextStep.photo}<small>${hint}</small></p><input type="file" class="fo-leg-file" accept="image/*" capture="environment" multiple data-title="${nextStep.photo}" hidden><button type="button" class="fo-leg-btn" data-house="${escapeHtmlMobile(run.houses[0])}" data-event="${nextStep.key}">${nextStep.button}</button>`
             : `<p class="fo-leg-done">ครบแล้ว ✓</p>`;
         return `<div class="fo-leg-run">
-          <div class="fo-leg-title"><b>${escapeHtmlMobile(run.houses.join(", "))}</b><span>${escapeHtmlMobile([run.terminal && "ไป " + run.terminal, run.plate, run.queueNo && "คิว " + run.queueNo].filter(Boolean).join(" · "))}</span></div>
-          <ol class="fo-leg-steps">${steps.map(step => `<li class="${step.at ? "done" : ""}"><span>${step.label}</span><b>${time(step.at) || "—"}</b></li>`).join("")}</ol>
+          <div class="fo-leg-title"><b>${many ? group.reduce((sum, r) => sum + r.houses.length, 0) + " House" : escapeHtmlMobile(run.houses.join(", "))}</b><span>${escapeHtmlMobile([run.terminal && "ไป " + run.terminal, run.plate, !many && run.queueNo && "คิว " + run.queueNo].filter(Boolean).join(" · "))}</span></div>
+          <ol class="fo-leg-steps">${steps.map(step => `<li class="${step.at ? "done" : ""}"><span>${step.label}</span><b>${step.at || "—"}</b></li>`).join("")}</ol>
           ${action}</div>`;
     }).join("");
 }
 
-async function renderDriverOutboundLeg(force) {
+async function renderDriverOutboundLeg(force, saved = false) {
     const card = $("#foOutboundLegCard");
     const user = currentUser();
     if (!card) return;
@@ -4513,29 +4537,50 @@ async function renderDriverOutboundLeg(force) {
         style.textContent = ".fo-leg-run{border-top:1px solid #e5e7eb;padding:10px 0 4px}.fo-leg-title b{display:block;font-size:15px;color:#0f2747}.fo-leg-title span{font-size:13px;color:#4b5563}" +
             ".fo-leg-steps{list-style:none;margin:8px 0;padding:0;display:grid;gap:4px}.fo-leg-steps li{display:flex;justify-content:space-between;font-size:14px;color:#6b7280;line-height:1.6}" +
             ".fo-leg-steps li.done{color:#065f46}.fo-leg-steps li.done span::before{content:'✓ '}.fo-leg-btn{width:100%;min-height:48px;border:0;border-radius:12px;background:#1d4ed8;color:#fff;font-size:16px;font-weight:600}" +
-            ".fo-leg-btn:disabled{opacity:.6}.fo-leg-wait{margin:4px 0;color:#92400e;font-size:14px}.fo-leg-done{margin:4px 0;color:#065f46;font-weight:600}";
+            ".fo-leg-photo small{display:block;font-size:14px;font-weight:400;color:#4b5563}.fo-leg-pick{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 12px;margin:0 0 8px;border:1px solid #cbd5e1;border-radius:12px;font-size:16px;color:#0f2747}.fo-leg-pick input{width:24px;height:24px;min-height:24px;flex:none;margin:0}.fo-leg-pick span{overflow-wrap:anywhere;min-width:0}" +
+            ".fo-leg-photo{display:block;margin:10px 0 4px;font-size:15px;font-weight:600;color:#0f2747;line-height:1.6}.fo-leg-run .live-photo-box>button{min-height:48px;background:#fff!important;color:#0b4ea2!important;border:2px solid #0b4ea2!important;box-shadow:none!important;font-size:16px;font-weight:600}.fo-leg-btn:disabled{opacity:.6}.fo-leg-wait{margin:4px 0;color:#92400e;font-size:14px}.fo-leg-done{margin:4px 0;color:#065f46;font-weight:600}";
         document.head.appendChild(style);
     }
+    // Home redraws often: leave the card alone while nothing changed or photos are waiting to be sent.
+    const signature = JSON.stringify([user.id, runs]);
+    if (card.dataset.signature === signature) return;
+    const holding = [...card.querySelectorAll(".fo-leg-file")].some(input => input.files?.length);
+    if (holding && !saved && card.dataset.user === user.id) return;
+    card.dataset.user = user.id;
+    card.dataset.signature = signature;
     card.innerHTML = driverOutboundLegHtml(runs);
+    card.querySelectorAll(".fo-leg-file").forEach(input => window.LivePhoto?.attach(input, { title: input.dataset.title }));
     card.querySelectorAll(".fo-leg-btn").forEach(button => button.addEventListener("click", () => pressDriverOutboundLeg(button)));
 }
 
 async function pressDriverOutboundLeg(button) {
     const step = OUTBOUND_LEG_STEPS.find(item => item.key === button.dataset.event);
-    if (!step || outboundLegState.busy || !confirm(step.ask)) return;
+    if (!step || outboundLegState.busy) return;
+    const block = button.closest(".fo-leg-run"), input = block?.querySelector(".fo-leg-file");
+    const boxes = [...(block?.querySelectorAll(".fo-leg-house") || [])];
+    const houseNumbers = boxes.length ? boxes.filter(box => box.checked).map(box => box.value) : [button.dataset.house];
+    if (!houseNumbers.length) return toast("เลือก House อย่างน้อย 1 รายการ");
+    if (!input?.files?.length) return toast(step.photo + " อย่างน้อย 1 รูปก่อน");
+    if (input.files.length > 10) return toast("แนบได้ไม่เกิน 10 รูปต่อขั้น");
     outboundLegState.busy = true;
     button.disabled = true;
     button.textContent = "กำลังบันทึก…";
+    let saved = false;
     try {
         const gps = await getGps();
-        const res = await api("/api/outbound/driver-leg", { houseNumber: button.dataset.house, event: step.key, gpsLat: gps.gpsLat, gpsLon: gps.gpsLong });
+        const photos = await filesToCompressedBase64(input);
+        const res = await api("/api/outbound/driver-leg", { houseNumbers, event: step.key, photos, gpsLat: gps.gpsLat, gpsLon: gps.gpsLong });
         outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : outboundLegState.runs, at: Date.now() };
-        toast(step.label + " บันทึกแล้ว");
+        saved = true;
+        toast(step.label + " บันทึกแล้ว" + (houseNumbers.length > 1 ? " " + res.houses.length + " House" : ""));
     } catch (e) {
         toast(e.message || "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง");
     } finally {
         outboundLegState.busy = false;
-        renderDriverOutboundLeg(false);
+        // Not saved: the same card stays, with the photos still in it, ready to press again.
+        button.disabled = false;
+        button.textContent = step.button;
+        renderDriverOutboundLeg(false, saved);
     }
 }
 

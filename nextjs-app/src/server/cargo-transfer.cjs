@@ -111,4 +111,4 @@ function prepare(db, payload, findJob) {
     return {houses, jobs, details};
 }
 
-module.exports = {prepare, snapshot:document.snapshot};
+module.exports = {prepare, evidence, snapshot:document.snapshot};

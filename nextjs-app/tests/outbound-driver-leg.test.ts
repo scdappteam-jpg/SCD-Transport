@@ -28,6 +28,10 @@ test('the typed driver name, code or plate links exactly one active Driver accou
   assert.equal(leg.linkFor(users, job, { driverName: 'คนขับ ทดสอบ สอง' }), 'd2', 'a new name re-links');
 });
 
+const jpg = 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73]).toString('base64');
+const saved: string[] = [];
+const rec = (db: object, actor: object, payload: object, at: string) => leg.record(db, actor, { photos: [{ base64: jpg, mimeType: 'image/jpeg' }], ...payload }, at,
+  (job: { houseNumber: string }, type: string, files: unknown[]) => saved.push(`${job.houseNumber} ${type} x${files.length}`));
 type J = Record<string, unknown> & { outboundDriverId?: string, goodsLoadedAt?: string, driverDepartedWh3At?: string, driverLegEvents?: { lat?: number }[] };
 const truck = (): { users: typeof users, jobs: J[] } => ({ users, jobs: ( ['H2', 'H1'].map(h => ({ houseNumber: h, status: 'AOTQueueApproved', aotApprovedAt: '2026-12-19T01:00:00Z', outboundDriverId: 'd1',
   cargoTransferGroup: ['H1', 'H2'], terminalDestination: 'TG', aotVehiclePlate: '70-1234' } as J)) as J[]).concat([
@@ -39,23 +43,56 @@ test('one tap covers the whole truck, in order, only for the assigned driver', (
   assert.equal(runs.length, 1);
   assert.deepEqual(runs[0].houses, ['H1', 'H2']);
   assert.equal(runs[0].next, 'wait-load');
-  assert.throws(() => leg.record(db, d1, { houseNumber: 'H1', event: 'depart' }, 'T1'), /โหลดเสร็จ/);
+  assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'depart' }, 'T1'), /โหลดเสร็จ/);
   db.jobs.filter(j => j.outboundDriverId === 'd1').forEach(j => { j.goodsLoadedAt = '2026-12-19T02:00:00Z'; });
-  assert.throws(() => leg.record(db, d2, { houseNumber: 'H1', event: 'depart' }, 'T1'), (e: { statusCode: number }) => e.statusCode === 403);
-  assert.throws(() => leg.record(db, d1, { houseNumber: 'H1', event: 'arrive' }, 'T1'), /ออกรถจาก WH3/);
-  assert.throws(() => leg.record(db, d1, { houseNumber: 'H1', event: 'bogus' }, 'T1'), (e: { statusCode: number }) => e.statusCode === 400);
-  const r = leg.record(db, d1, { houseNumber: 'H2', event: 'depart', gpsLat: 13.7, gpsLon: 100.7 }, '2026-12-19T02:10:00Z');
+  assert.throws(() => rec(db, d2, { houseNumber: 'H1', event: 'depart' }, 'T1'), (e: { statusCode: number }) => e.statusCode === 403);
+  assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'arrive' }, 'T1'), /ออกรถจาก WH3/);
+  assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'bogus' }, 'T1'), (e: { statusCode: number }) => e.statusCode === 400);
+  const r = rec(db, d1, { houseNumber: 'H2', event: 'depart', gpsLat: 13.7, gpsLon: 100.7 }, '2026-12-19T02:10:00Z');
   assert.equal(r.idempotent, false);
   assert.deepEqual(db.jobs.filter(j => j.outboundDriverId === 'd1').map(j => j.driverDepartedWh3At), ['2026-12-19T02:10:00Z', '2026-12-19T02:10:00Z']);
   assert.equal(db.jobs[0].driverLegEvents?.[0]?.lat, 13.7);
   assert.equal(db.jobs[2].driverDepartedWh3At, undefined, 'another truck is untouched');
-  assert.equal(leg.record(db, d1, { houseNumber: 'H1', event: 'depart' }, 'T9').idempotent, true);
-  leg.record(db, d1, { houseNumber: 'H1', event: 'arrive' }, '2026-12-19T03:00:00Z');
-  leg.record(db, d1, { houseNumber: 'H1', event: 'docs' }, '2026-12-19T06:00:00Z');
+  assert.equal(rec(db, d1, { houseNumber: 'H1', event: 'depart' }, 'T9').idempotent, true);
+  rec(db, d1, { houseNumber: 'H1', event: 'arrive' }, '2026-12-19T03:00:00Z');
+  assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'docs' }, 'T1'), /เปิดประตูลงของ/, 'unloading comes before the documents');
+  rec(db, d1, { houseNumber: 'H1', event: 'open' }, '2026-12-19T04:00:00Z');
+  rec(db, d1, { houseNumber: 'H1', event: 'unloaded' }, '2026-12-19T05:00:00Z');
+  rec(db, d1, { houseNumber: 'H1', event: 'docs' }, '2026-12-19T06:00:00Z');
   runs = leg.runsFor(db, 'd1', Date.parse('2026-12-19T07:00:00Z'));
   assert.equal(runs[0].next, 'done');
   assert.equal(leg.runsFor(db, 'd1', Date.parse('2026-12-23T07:00:00Z')).length, 0, 'finished runs drop off after 3 days');
   assert.equal(leg.runsFor(db, 'd2')[0].next, 'wait-load');
+});
+
+test('every step needs a photo, several are allowed, and each House on the truck gets them', () => {
+  const db = truck(), d1 = users[0]; db.jobs.forEach(j => { j.goodsLoadedAt = '2026-12-19T02:00:00Z'; });
+  const before = structuredClone(db), depart = { houseNumber: 'H1', event: 'depart' }, one = { base64: jpg, mimeType: 'image/jpeg' };
+  saved.length = 0;
+  for (const photos of [undefined, [], [{ base64: '' }]]) assert.throws(() => rec(db, d1, { ...depart, photos }, 'T'), /อย่างน้อย 1 รูป/);
+  assert.throws(() => rec(db, d1, { ...depart, photos: [one, { base64: Buffer.from('text').toString('base64'), mimeType: 'image/jpeg' }] }, 'T'), /ไฟล์/);
+  assert.throws(() => rec(db, d1, { ...depart, photos: Array(11).fill(one) }, 'T'), /ไม่เกิน 10/);
+  assert.deepEqual([db, saved], [before, []], 'a refused tap saves nothing');
+  rec(db, d1, { ...depart, photos: [one, one] }, '2026-12-19T02:10:00Z');
+  assert.deepEqual([...saved].sort(), ['H1 DriverDepartPhoto x2', 'H2 DriverDepartPhoto x2']);
+  rec(db, d1, { ...depart, photos: [one] }, 'later');
+  assert.equal(saved.length, 2, 'a repeated tap does not store the photos again');
+  assert.equal(leg.next({ loadedAt: 'x', depart: 'x', arrive: 'x', docs: 'x' }), 'done', 'runs finished under the old three steps stay finished');
+  const photos = readFileSync(new URL('../src/server/job-photos.cjs', import.meta.url), 'utf8');
+  for (const e of Object.values(leg.EVENTS) as { fileType: string }[]) assert.ok(photos.includes(e.fileType + ':'), e.fileType);
+});
+
+test('one tap and one set of photos cover several separately issued Houses', () => {
+  const at = '2026-12-19T02:00:00Z', base = { status: 'GoodsLoaded', aotApprovedAt: at, goodsLoadedAt: at };
+  const db = { users, jobs: [{ ...base, houseNumber: 'A', outboundDriverId: 'd1' }, { ...base, houseNumber: 'B', outboundDriverId: 'd1' }, { ...base, houseNumber: 'C', outboundDriverId: 'd1' }, { ...base, houseNumber: 'X', outboundDriverId: 'd2' }] as J[] };
+  const before = structuredClone(db);
+  saved.length = 0;
+  assert.throws(() => rec(db, users[0], { houseNumbers: ['A', 'X'], event: 'depart' }, at), /X ไม่ได้มอบให้คุณขับ/);
+  assert.throws(() => rec(db, users[0], { houseNumbers: ['A', 'nope'], event: 'depart' }, at), /nope/);
+  assert.deepEqual([db, saved], [before, []], 'one wrong House refuses the whole tap');
+  assert.deepEqual(rec(db, users[0], { houseNumbers: ['A', 'B', 'A'], event: 'depart' }, at).jobs.map((j: J) => j.houseNumber), ['A', 'B']);
+  assert.deepEqual(saved, ['A DriverDepartPhoto x1', 'B DriverDepartPhoto x1']);
+  assert.throws(() => rec(db, users[0], { houseNumbers: ['A', 'C'], event: 'arrive' }, at), /ออกรถจาก WH3/, 'the House left behind has not departed');
 });
 
 test('the server, the driver phone and the WH3/Terminal steps are wired up', () => {
@@ -68,7 +105,7 @@ test('the server, the driver phone and the WH3/Terminal steps are wired up', () 
   assert.match(api, /req\.method === "POST" && pathname === "\/api\/outbound\/driver-leg"/);
   assert.match(html, /id="foOutboundLegCard" hidden/);
   assert.match(mobile, /renderDriverOutboundLeg\(false\);\n\s+const rec = foMyRecordToday\(\);/);
-  for (const label of ['ออกรถจาก WH3 แล้ว', 'ถึง Terminal แล้ว', 'ส่งเอกสารกลับ WH3 แล้ว']) assert.ok(mobile.includes(label), label);
+  for (const label of ['ออกรถจาก WH3 แล้ว', 'ถึงทางเข้า Terminal แล้ว', 'ถึงจุดลงของ เปิดประตูแล้ว', 'ลงของเสร็จแล้ว', 'ส่งเอกสารกลับ WH3 แล้ว']) assert.ok(mobile.includes(label), label);
   assert.match(wizard, /คนขับแจ้งถึง Terminal/);
   assert.match(wizard, /เชื่อมบัญชีคนขับแล้ว/);
 });
