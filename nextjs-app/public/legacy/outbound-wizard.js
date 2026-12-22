@@ -53,6 +53,21 @@
   function canIssueCtf(job, key, role) {
     return Boolean(job && key === 'load' && job.status !== 'Cancelled' && !job.cargoTransferIssuedAt && !job.pairScanRequired && CTF_ISSUERS.indexOf(role) >= 0 && canAct(key, role));
   }
+  // Same roles as POST /api/qa/pair-scan. The Terminal team is not one of them.
+  var PAIR_SCANNERS = ['QA_Inspector', 'Check_House', 'WH_Staff', 'WH3_TeamLeader', 'Admin'];
+  function canPairScan(job, key, role) {
+    return Boolean(job && job.status !== 'Cancelled' && job.pairScanRequired && (key === 'load' || (key === 'close' && job.mawbNumber)) && PAIR_SCANNERS.indexOf(role) >= 0);
+  }
+  // The job cannot close without a Master. Said from the first outbound step, while the goods are still at WH3.
+  function masterNotice(job, key) {
+    var before = ['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'load'].indexOf(key) >= 0;
+    if (!before && ['arrive', 'tdocs', 'weigh', 'xray'].indexOf(key) < 0) return '';
+    var flight = String(job.flightNo || '').trim(), noFlight = !flight || /^TBC$/i.test(flight);
+    if (job.mawbNumber && !noFlight) return '';
+    var missing = [job.mawbNumber ? '' : 'เลข Master (MAWB)', noFlight ? (job.mawbNumber ? ' ' : '') + 'Flight จริง' : ''].filter(Boolean).join(' และ ');
+    return 'ยังไม่มี' + missing + ' ให้แอดมินใส่ในใบงาน' + (before ? 'ก่อนของออกจาก WH3' : 'ตอนนี้ แล้วให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master') +
+      (job.mawbNumber ? '' : ' ถ้าไม่มี Master ทีม Terminal จะปิดงานไม่ได้');
+  }
   function masterKey(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
   function flightGroup(job, all) {
     var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
@@ -72,7 +87,8 @@
     // A required pair scan comes first: the server refuses the form until it is done, so its button stays open.
     if (key === 'load' && job.pairScanRequired) return '';
     if (key === 'load' && !job.cargoTransferIssuedAt) return 'ยังไม่ออกใบ Cargo Transfer จึงยังโหลดออกจาก WH3 ไม่ได้ ' + CTF_WHERE;
-    if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้';
+    if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้ (ใส่หลังผ่าน QC แล้ว ต้องสแกนคู่ House + Master อีกครั้ง)';
+    if (key === 'close' && job.pairScanRequired) return 'Master หรือ Flight เปลี่ยนหลังผ่าน QC ให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master ในมือถือ เมนู แท็ก/QC ก่อน แล้วรีเฟรชหน้านี้ จึงจะปิดงานได้';
     if (key === 'close' && all) {
       var wait = flightGroup(job, all).filter(function (x) { return x.houseNumber !== job.houseNumber && notReady(x); });
       if (wait.length) return 'ปิดงานพร้อมกันทั้ง Master ' + job.mawbNumber + ' Flight ' + (job.flightNo || '-') + ' ยังรอ: ' +
@@ -82,9 +98,12 @@
   }
   // Heads-up that does not stop the step.
   function notice(job, key, all) {
-    if (!job) return '';
+    if (!job || job.status === 'Cancelled') return '';
     // Said from the first outbound step, so the form is ready before the truck is at the bay.
-    if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) return 'ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE;
+    var early = [masterNotice(job, key)];
+    if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) early.push('ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE);
+    early = early.filter(Boolean);
+    if (early.length) return early.join('\n');
     if (key === 'close') {
       var group = flightGroup(job, all);
       if (group.length > 1) return 'กดปิดงานครั้งเดียว ปิดทั้ง ' + group.length + ' House ใน Master ' + (job.mawbNumber || '-') + ' Flight ' + (job.flightNo || '-') + ': ' + group.map(function (x) { return x.houseNumber; }).join(', ');
@@ -95,7 +114,7 @@
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
   function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
 
-  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf };
+  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OutboundWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -146,7 +165,7 @@
     '#owRoot .ow-card b{font-size:17px}#owRoot .ow-card small{display:block;color:#475569;margin-top:2px}' +
     '#owRoot .ow-house{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#eef4fb;border-radius:12px;padding:10px 12px;margin:0 0 10px}' +
     '#owRoot .ow-house b{font-size:18px;color:#0b4ea2}#owRoot .ow-house small{color:#475569}' +
-    '#owRoot .ow-block{background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
+    '#owRoot .ow-block{white-space:pre-line;background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
     '#owRoot .ow-wait{background:#eef2f7;color:#1e293b;border-radius:12px;padding:14px;margin:10px 0;line-height:1.6;font-size:16px}#owRoot .ow-wait b{display:block;font-size:18px}' +
     '#owRoot .ow-done{color:#15803d;font-weight:600;margin:6px 0}' +
     '#owRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#owRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
@@ -400,10 +419,7 @@
       }];
       case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
       // Master or Flight changed after QC: the server refuses to release goods until the pair is scanned.
-      case 'load': if (j && j.pairScanRequired) return ['สแกนคู่ House + Master ก่อนโหลด', function () {
-        try { showTab('quality'); } catch (e) {}
-        if (window.MobileQuality && window.MobileQuality.openFromOutbound) window.MobileQuality.openFromOutbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });
-      }];
+      case 'load': if (j && j.pairScanRequired) return ['สแกนคู่ House + Master ก่อนโหลด', function () { pairScan(j); }];
       if (canIssueCtf(j, key, role())) return ['ออกใบ Cargo Transfer', function () { issueCtf(j, key); }];
       return j && j.wh3LoadingStartedAt ? ['โหลดเสร็จ ออกจาก WH3', function () {
         if (!hasFile('preLoadPhoto')) return why('ถ่ายรูปท้ายรถก่อนปิด', 'preLoadPhoto');
@@ -416,7 +432,8 @@
         press(j, key, 'weightDimensionBtn');
       }] : ['เริ่มลงสินค้า', 'terminalUnloadStartBtn'];
       case 'xray': return [null];
-      case 'close': return ['ปิดงาน โหลดเสร็จ', function () {
+      case 'close': if (canPairScan(j, key, role())) return ['สแกนคู่ House + Master ก่อนปิดงาน', function () { pairScan(j); }];
+      return ['ปิดงาน โหลดเสร็จ', function () {
         if (!val('trayNumber')) return why('ใส่เลข ULD / Pallet ก่อน', 'trayNumber');
         if (!hasFile('loadingImage') || !hasFile('loadingImage2')) return why('แนบ Loading Detail ให้ครบ 2 ใบ', hasFile('loadingImage') ? 'loadingImage2' : 'loadingImage');
         press(j, key, 'loadingBtn');
@@ -424,6 +441,10 @@
       case 'done': return ['สแกน House ถัดไป', nextHouse];
     }
     return [null];
+  }
+  function pairScan(j) {
+    try { showTab('quality'); } catch (e) {}
+    if (window.MobileQuality && window.MobileQuality.openFromOutbound) window.MobileQuality.openFromOutbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });
   }
   // `id`: the field the message is about. It is brought into view, ready to scan or type.
   function why(text, id) {
@@ -578,8 +599,12 @@
     stepInfo(key, j);
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
     var block = key === 'scan' || key === 'done' || canIssueCtf(j, key, r) ? '' : blocker(j, key, all);
-    var note = block || key === 'scan' || key === 'done' ? '' : notice(j, key, all);
-    $('owBlock').hidden = !block && !note; $('owBlock').textContent = block ? '⚠ ' + block : note ? 'ℹ ' + note : '';
+    // Someone who may scan gets the scan button; the reason stays on screen without locking it.
+    var scanHere = key === 'close' && canPairScan(j, key, r), reason = block;
+    if (scanHere) block = '';
+    var note = (key === 'close' && reason) || key === 'scan' || key === 'done' ? '' : notice(j, key, all);
+    $('owBlock').hidden = !reason && !note;
+    $('owBlock').textContent = (reason ? ['⚠ ' + reason] : []).concat(note ? note.split('\n').map(function (n) { return 'ℹ ' + n; }) : []).join('\n');
     // Not my turn: say who it is waiting for; the step's form stays hidden.
     var wait = $('owWait');
     wait.hidden = mine;

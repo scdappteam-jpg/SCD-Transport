@@ -13,7 +13,7 @@ test('F8: loading out of WH3 is stopped up front until the Cargo Transfer is iss
     assert.match(wizard.blocker({ houseNumber: 'H' }, 'load'), /Cargo Transfer.*งานปฏิบัติการ/);
     assert.equal(wizard.blocker({ houseNumber: 'H', cargoTransferIssuedAt: 'T' }, 'load'), '');
     assert.match(wizard.notice({ houseNumber: 'H' }, 'book', []), /Cargo Transfer/);
-    assert.equal(wizard.notice({ houseNumber: 'H', cargoTransferIssuedAt: 'T' }, 'book', []), '');
+    assert.equal(wizard.notice({ houseNumber: 'H', cargoTransferIssuedAt: 'T', mawbNumber: '217-1', flightNo: 'TG1' }, 'book', []), '');
 });
 
 test('F10: close names sibling Houses of the same Master/Flight that are not ready, and says all close together', () => {
