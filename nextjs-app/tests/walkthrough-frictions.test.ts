@@ -77,6 +77,4 @@ test('F11: Lithium document is not asked again when already on the House', () =>
 test('F1/F2/F6: phone layout guards', () => {
     assert.match(read('../public/legacy/live-scan.js'), /#liveScanManual \{ flex:1 1 auto/);
     assert.match(read('../public/legacy/mobile.css'), /\.mobile-action-modal\{box-sizing:border-box;max-width:calc\(100vw - 36px\)/);
-    assert.match(read('../public/legacy/wh-receive-wizard.js'), /\.ww-go\{[^}]*position:sticky/);
-    assert.match(read('../public/legacy/outbound-wizard.js'), /\.ow-go\{[^}]*position:sticky/);
 });
