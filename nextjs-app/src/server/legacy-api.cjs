@@ -2420,6 +2420,8 @@ function findPickupArrivalRoundJobs(db, requestedJobs) {
     const pool = requestedJobs.some(job => splitLegs.parentOf(job) !== job) ? splitLegs.workItems(db.jobs) : (db.jobs || []);
     const expanded = pool.filter(job =>
         driverIds.has(String(job.driverId || "")) && roundKeys.has(pickupRoundKey(job))
+        // A House cancelled before the truck left must not hold up the rest of its round.
+        && !(job.status === "Cancelled" && !job.routeStartedAt && !requestedJobs.includes(job))
     );
     return expanded.length ? expanded : requestedJobs;
 }
@@ -6325,6 +6327,8 @@ async function handleApi(req, res, pathname) {
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Team_Transport" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์เปิดใบงาน" });
         payload.userId = actor.id;
+        try { adminCancel.refuseCancelled([ findJob(db, payload.houseNumber) ]); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         try { Object.assign(payload, csDispatch.assignment(db, payload)); }
         catch (error) { return sendJson(res, 400, { error: error.message }); }
         payload.planSource ||= payload.sourceChannel || "ManualExtra";
@@ -6386,6 +6390,8 @@ async function handleApi(req, res, pathname) {
         let rowDrivers;
         try { rowDrivers = csDispatch.rowAssignments(db, payload, rows); }
         catch (error) { return sendJson(res, 400, { error: error.message }); }
+        try { adminCancel.refuseCancelled((rows.length ? rows : [ payload ]).map(row => findJob(db, row.houseNumber))); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         const batchId = payload.batchId || `BATCH-${Date.now()}`;
         const workRows = rows.length ? rows : [ {
             houseNumber: payload.houseNumber,
@@ -6445,6 +6451,8 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
+        try { adminCancel.refuseCancelled([ job ]); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!job.csConfirmed) return sendJson(res, 409, {
             error: `งาน ${job.houseNumber} ยังไม่ผ่านการยืนยันจาก CS — กรุณาให้ CS Confirm ก่อนออกใบ Cargo`
         });
@@ -10192,7 +10200,7 @@ async function handleApi(req, res, pathname) {
     }
     if (req.method === "GET" && pathname === "/api/jobs/pending-cs") {
         const db = readDb();
-        const pending = (db.jobs || []).filter(j => j.csConfirmed === false || j.approvalStatus === "PendingCSApproval");
+        const pending = (db.jobs || []).filter(j => j.status !== "Cancelled" && (j.csConfirmed === false || j.approvalStatus === "PendingCSApproval"));
         return sendJson(res, 200, {
             jobs: pending.map(normalizeJob)
         });

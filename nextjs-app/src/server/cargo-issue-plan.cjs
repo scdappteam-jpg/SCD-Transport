@@ -1,6 +1,8 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { createHash } = require("node:crypto");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
+const { refuseCancelled } = require("./admin-cancel.cjs");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const splitLegs = require("./split-legs.cjs");
 
 // A truck round still out on the road: same batch, nothing has reached WH3 yet.
@@ -183,6 +185,7 @@ function apply(db, payload, actorId, { preview = false, now = new Date().toISOSt
         return { jobs: [...seen.values()].map(shares => shares[0].job), pageCount: pages.length, replayed: true, preview, persisted: !preview };
     }
     // Validate every House before changing any of them.
+    refuseCancelled([...new Set(assignments.map(item => item.job))]);
     for (const { job, expected } of assignments) {
         if (!job.csConfirmed) fail(`House ${job.houseNumber} ยังรอ CS ยืนยัน Invoice`);
         if (job.cargoIssuedAt) fail(`House ${job.houseNumber} ออกใบแล้ว กรุณาโหลดข้อมูลใหม่`);

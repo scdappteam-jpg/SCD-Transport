@@ -815,11 +815,14 @@ function mobileCompactJobRow(job) {
     return `<article class="job job-compact"><div><strong>${e(job.houseNumber)}</strong><br><small>${meta}</small></div></article>`;
 }
 
-function visibleDriverJobs() {
+// withCancelled: only the home summary counts jobs cancelled before the truck left;
+// they cannot be started, so the job list never offers them.
+function visibleDriverJobs(withCancelled = false) {
     const user = currentUser();
     if (!user) return [];
     if (user.role !== "Driver") return state.dashboard?.jobs || [];
-    return (state.dashboard?.jobs || []).filter(job => job.driverId === user.id && job.csConfirmed && job.cargoIssuedAt);
+    return (state.dashboard?.jobs || []).filter(job => job.driverId === user.id && job.csConfirmed && job.cargoIssuedAt
+        && (withCancelled || job.status !== "Cancelled" || job.routeStartedAt));
 }
 
 function mobileJobCompleted(job, role = currentUser()?.role) {
@@ -4414,7 +4417,7 @@ async function renderMHome() {
         const gpsOut = rec && rec.checkOutLat ? `${Number(rec.checkOutLat).toFixed(4)}, ${Number(rec.checkOutLon).toFixed(4)}` : "";
         card.innerHTML = !rec ? `\n      <div class="fo-ci-status"><strong>ยังไม่ได้เช็คอินวันนี้</strong><span>เริ่มงานด้วยการเช็คอิน พร้อมรูปถ่ายและ GPS</span><small class="fo-ci-last">${attLastText(attState.myLast)}</small></div>\n      <button type="button" class="fo-primary-btn big" onclick="foGoCheckin()">→ เข้างาน · เช็คอิน</button>${foForgotLink()}` : `\n      <div class="fo-ci-status">\n        <strong>${rec.checkOutTime ? "จบวันทำงานแล้ว" : "กำลังปฏิบัติงาน"} ${foUntaggedBadge(rec)}</strong>\n        <div class="fo-ci-grid">\n          <div><small>เริ่มงาน</small><b>${formatBangkokMobile(rec.checkInTime).slice(-8, -3) || "-"}</b><span>${gpsIn}</span></div>\n          <div><small>เลิกงาน</small><b>${rec.checkOutTime ? formatBangkokMobile(rec.checkOutTime).slice(-8, -3) : "—"}</b>${gpsOut ? `<span>${gpsOut}</span>` : ""}</div>\n        </div>\n      </div>\n      ${!rec.checkOutTime ? `<button type="button" class="fo-primary-btn big fo-btn-checkout" onclick="foGoCheckin()">ออกงาน · เช็คเอาต์ →</button>` : ""}${foForgotLink()}`;
     }
-    const allDriverJobs = visibleDriverJobs();
+    const allDriverJobs = visibleDriverJobs(true);
     const runningJobs = allDriverJobs.filter(j => !mobileJobCompleted(j));
     const completedJobs = allDriverJobs.filter(j => mobileJobCompleted(j));
     const cancelledJobs = allDriverJobs.filter(j => [ "Cancelled", "Rejected" ].includes(j.status));

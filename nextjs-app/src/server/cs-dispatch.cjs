@@ -40,6 +40,8 @@ function rowAssignments(db, payload, rows) {
     return byDriver;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const {refuseCancelled} = require('./admin-cancel.cjs');
 function validateApproval(db, payload) {
     const fail=(message,statusCode=422)=>{throw Object.assign(new Error(message),{statusCode});};
     if(!Array.isArray(payload.houseNumbers)||!payload.houseNumbers.length||payload.houseNumbers.some(h=>typeof h!=='string'||!h.trim()))fail('กรุณาเลือก House ที่จะยืนยัน');
@@ -47,6 +49,7 @@ function validateApproval(db, payload) {
     if(new Set(houses).size!==houses.length)fail('พบ House ซ้ำในคำขอยืนยัน');
     const missing=houses.filter(h=>!(db.jobs||[]).some(j=>j.houseNumber===h));
     if(missing.length)fail('ไม่พบ House: '+missing.join(', '),404);
+    refuseCancelled((db.jobs||[]).filter(j=>houses.includes(j.houseNumber)));
     const invoiceNo=String(payload.invoiceNo||'').trim();
     // Special release (SRS 2): CS may release the truck before the customer's
     // Invoice exists, with a reason. The House is marked "waiting for Invoice"
