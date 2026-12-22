@@ -42,18 +42,22 @@ function client(jobs:Job[],fleet:unknown[]=[]){
     const fields:Record<string,{value:string;dataset:Record<string,string>}>={};
     for (const id of ['aotVehiclePlate','aotDriverName','aotVehicleType','aotQueueNo','terminalDestination']) fields['#'+id]={value:'',dataset:{}};
     const list={hidden:true,innerHTML:''};
-    const c=vm.createContext({state:{dashboard:{jobs},fleetPlates:fleet},window:{},normalizeHouseBarcode:(v:string)=>String(v).trim(),safeHtml:(v:string)=>String(v),driverUsers:()=>[],loadWizardFleetPlates:()=>{},
+    const c=vm.createContext({state:{dashboard:{jobs},fleetPlates:fleet},window:{},normalizeHouseBarcode:(v:string)=>String(v).trim(),safeHtml:(v:string)=>String(v),driverUsers:()=>[],warehouseDriverUsers:()=>[],loadWizardFleetPlates:()=>{},
         $:(sel:string)=>sel==='#aotBatchList'?list:fields[sel]||null,$$:()=>[]});
     vm.runInContext(['aotBlockReason','aotSameVehicleJobs','refreshAotSection','updateAotBatchSummary','vehicleTypeForPlate'].map(fn).join('\n'),c);
     return {c:c as unknown as Record<string,(...a:unknown[])=>unknown>,fields,list};
 }
 
-test('vehicle, driver and type fill from the job; typed values are kept',()=>{
+test('vehicle and type fill from the job, the driver only from the booking; typed values are kept',()=>{
     const job:Job={houseNumber:'H1',vehiclePlate:'3ฒง-8504',driverName:'นาย สมเกรียตร์',destination:'BFS'};
     const {c,fields}=client([job],[{plate:'3ฒง-8504',vehicleType:'4 ล้อ'}]);
     c.refreshAotSection(job);
     assert.equal(fields['#aotVehiclePlate'].value,'3ฒง-8504');
-    assert.equal(fields['#aotDriverName'].value,'นาย สมเกรียตร์');
+    assert.equal(fields['#aotDriverName'].value,'','the pickup driver is not the outbound driver');
+    c.refreshAotSection({...job,aotDriverName:'คนขับ Warehouse'});
+    assert.equal(fields['#aotDriverName'].value,'คนขับ Warehouse');
+    c.refreshAotSection(job);
+    assert.equal(fields['#aotDriverName'].value,'','a name filled for another House is cleared');
     assert.equal(fields['#aotVehicleType'].value,'4 ล้อ');
     assert.equal(fields['#terminalDestination'].value,'BFS');
     fields['#aotDriverName'].value='คนขับแทน'; delete fields['#aotDriverName'].dataset.auto;

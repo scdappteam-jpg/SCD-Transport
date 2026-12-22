@@ -14,7 +14,7 @@
     { key: 'pick', title: 'เบิกสินค้าออกจากคลัง', hint: 'ถ่ายรูปเอกสารขาออก ใส่หมายเหตุ Cargo Transfer / Permit ถ้ามี แล้วกดเบิก', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_picking' },
     { key: 'ei', title: 'แนบเอกสาร EI เซ็น', hint: 'ถ่ายรูปเอกสารที่ EI เซ็นแล้ว แนบ แล้วกดยืนยัน', roles: ['Admin', 'Executive', 'EI_Customer', 'WH3_TeamLeader', 'WH_Staff'], who: 'EI หรือ WH3 (แนบเอกสารที่ EI เซ็น)', stage: 'outbound_picking' },
     { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กเอกสารตัวจริงให้ครบ แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
-    { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วใส่ทะเบียนรถและคนขับ', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
+    { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วเลือกคนขับ Warehouse และใส่ทะเบียนรถ งานจะขึ้นในมือถือคนขับคนนั้น', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
     { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive', 'WH3_TeamLeader'], who: 'หัวหน้า WH3 หรือแอดมิน', stage: 'outbound_delivery' },
     { key: 'load', title: 'โหลดขึ้นรถ ออกจาก WH3', hint: 'กดเริ่มโหลดตอนเริ่มขึ้นของ เมื่อโหลดเสร็จถ่ายรูปท้ายรถก่อนปิด แล้วกดออกจาก WH3', roles: WH.concat(['Terminal', 'Team_Transport']), who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'arrive', title: 'รับคิวและถึง Terminal', hint: 'กดเมื่อได้รับคิว Terminal แล้ว และกดอีกครั้งเมื่อรถถึง Terminal', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_delivery' },
@@ -50,6 +50,8 @@
   var CTF_WHERE = 'ให้หัวหน้า WH3 ออกใบในมือถือที่ขั้นโหลดขึ้นรถ หรือออกในเว็บ เมนู งานปฏิบัติการ → กล่อง Outbound Terminal → ออกใบ Cargo Transfer (พิมพ์ใบอย่างเดียวไม่นับว่าออกใบ)';
   // Same roles as POST /api/outbound/transfer-form.
   var CTF_ISSUERS = ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'];
+  // Same roles as POST /api/outbound/aot-booking.
+  var BOOKERS = ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'];
   function canIssueCtf(job, key, role) {
     return Boolean(job && key === 'load' && job.status !== 'Cancelled' && !job.cargoTransferIssuedAt && !job.pairScanRequired && CTF_ISSUERS.indexOf(role) >= 0 && canAct(key, role));
   }
@@ -114,7 +116,7 @@
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
   function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
 
-  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan };
+  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan, canChangeDriver: canChangeDriver, pickedDriver: pickedDriver };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OutboundWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -167,6 +169,7 @@
     '#owRoot .ow-house b{font-size:18px;color:#0b4ea2}#owRoot .ow-house small{color:#475569}' +
     '#owRoot .ow-block{white-space:pre-line;background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
     '#owRoot .ow-wait{background:#eef2f7;color:#1e293b;border-radius:12px;padding:14px;margin:10px 0;line-height:1.6;font-size:16px}#owRoot .ow-wait b{display:block;font-size:18px}' +
+    '#owRoot #owChangeBtn{width:100%;min-height:48px;margin:0 0 10px;background:#fff!important;color:#0b4ea2!important;border:2px solid #0b4ea2!important;border-radius:12px;box-shadow:none!important;font-size:16px;font-weight:700}#owRoot #owChangeForm{margin-bottom:16px}' +
     '#owRoot .ow-done{color:#15803d;font-weight:600;margin:6px 0}' +
     '#owRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#owRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
     '#owRoot .ow-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#owRoot .ow-row span{color:#64748b}' +
@@ -237,8 +240,9 @@
 
     var book = form('book');
     take(book, 'mobileAotQueueLink');
+    driverSelect(book, 'owDriver', 'คนขับขาออก (Warehouse)');
+    take($('owDriverOther'), 'aotDriverName', 'ชื่อคนขับ');
     take(book, 'aotVehiclePlate', 'ทะเบียนรถ');
-    take(book, 'aotDriverName', 'ชื่อคนขับ');
     take(book, 'aotVehicleType', 'ชนิดรถ');
     take(book, 'aotVehicleModel', 'รุ่นรถ (ถ้ามี)');
     take(book, 'aotQueueNo', 'เลขคิว AOT (ถ้ามี)');
@@ -295,6 +299,7 @@
 
     step('done').appendChild(el('div', { id: 'owDone', 'data-no-i18n': '' }));
 
+    buildChange($('owBody'));
     $('owGo').addEventListener('click', onGo);
     $('owBackBtn').addEventListener('click', nextHouse);
     $('owReturn').addEventListener('click', function () {
@@ -306,6 +311,86 @@
     $('owFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
     $('terminalHouse').addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
     document.body.classList.add('ow-on');
+  }
+
+  // Outbound drivers come from the Warehouse driver accounts: picking one is what puts the job on
+  // that driver's phone. "Other" is for someone without an account; they see nothing on a phone.
+  var drivers = null, driversAt = 0;
+  function driverSelect(box, id, label) {
+    take(box, el('select', { id: id, 'data-no-i18n': '' }), label);
+    box.appendChild(el('div', { id: id + 'Other', hidden: '' }));
+    $(id).addEventListener('change', function () {
+      var d = driverById($(id).value);
+      if (id === 'owDriver') $('aotDriverName').value = d ? d.name : '';
+      if (d && d.plate) $(id === 'owDriver' ? 'aotVehiclePlate' : 'owNewPlate').value = d.plate;
+      showOther(id);
+    });
+  }
+  function driverById(id) { return (drivers || []).filter(function (d) { return d.id === id; })[0]; }
+  // With no list (offline, or no Warehouse driver yet) the name can still be typed.
+  function showOther(id) { $(id + 'Other').hidden = Boolean(drivers && drivers.length) && $(id).value !== 'other'; }
+  function fillDrivers(id, chosen) {
+    var option = function (d) { return '<option value="' + esc(d.id) + '">' + esc(d.name + (d.code && d.code !== d.name ? ' · ' + d.code : '') + (d.plate ? ' · ' + d.plate : '')) + '</option>'; };
+    var list = drivers || [], tests = list.filter(function (d) { return d.test; });
+    $(id).innerHTML = '<option value="">เลือกคนขับ</option>' + list.filter(function (d) { return !d.test; }).map(option).join('') +
+      (tests.length ? '<optgroup label="บัญชีทดสอบ">' + tests.map(option).join('') + '</optgroup>' : '') + '<option value="other">อื่นๆ (ไม่มีบัญชี พิมพ์ชื่อเอง)</option>';
+    $(id).value = chosen && driverById(chosen) ? chosen : '';
+    showOther(id);
+  }
+  function loadDrivers() {
+    if (drivers || Date.now() - driversAt < 15000) return;
+    driversAt = Date.now();
+    window.api('/api/outbound/drivers', null, 'GET').then(function (d) {
+      drivers = d.drivers || [];
+      fillDrivers('owDriver', $('owDriver').value); fillDrivers('owNewDriver', $('owNewDriver').value);
+      driverHouse = ''; render();
+    }).catch(function () {});
+  }
+  function pickedDriver() { var s = $('owDriver'); return s && driverById(s.value) ? s.value : ''; }
+
+  // After booking, until the goods leave WH3: who drives, whether their phone gets the job, and a way to change it.
+  function canChangeDriver(j, key, r) { return Boolean(j && j.aotBookedAt && !j.goodsLoadedAt && j.status !== 'Cancelled' && (key === 'approve' || key === 'load') && BOOKERS.indexOf(r) >= 0); }
+  function buildChange(before) {
+    var box = el('div', { id: 'owChange', 'data-no-i18n': '', hidden: '' }, '<div id="owDriverNow"></div><button type="button" id="owChangeBtn">เปลี่ยนคนขับหรือรถ</button>');
+    before.parentNode.insertBefore(box, before);
+    var f = el('div', { id: 'owChangeForm', hidden: '' }); box.appendChild(f);
+    driverSelect(f, 'owNewDriver', 'คนขับใหม่ (Warehouse)');
+    take($('owNewDriverOther'), el('input', { id: 'owNewName', type: 'text', autocomplete: 'off' }), 'ชื่อคนขับ');
+    take(f, el('input', { id: 'owNewPlate', type: 'text', autocomplete: 'off' }), 'ทะเบียนรถ');
+    f.appendChild(el('button', { type: 'button', id: 'owChangeSave', class: 'ow-go' }, 'บันทึกคนขับใหม่'));
+    $('owChangeBtn').addEventListener('click', function () {
+      f.hidden = !f.hidden;
+      if (!f.hidden) $('owNewPlate').value = (job() || {}).aotVehiclePlate || '';
+    });
+    $('owChangeSave').addEventListener('click', function (event) {
+      var j = job(), d = driverById(val('owNewDriver')), name = d ? d.name : val('owNewName');
+      if (!j) return;
+      why('');
+      if (!d && ($('owNewDriverOther').hidden || !name)) return why('เลือกคนขับก่อน', $('owNewDriverOther').hidden ? 'owNewDriver' : 'owNewName');
+      if (!val('owNewPlate')) return why('ใส่ทะเบียนรถก่อน', 'owNewPlate');
+      var plate = val('owNewPlate');
+      runAction(event.currentTarget, async function () {
+        var res = await window.api('/api/outbound/aot-booking', { houseNumber: j.houseNumber, changeDriver: true, outboundDriverId: d ? d.id : '', driverName: name, vehiclePlate: plate });
+        // The forms on this page must not send the old driver back.
+        $('aotDriverName').value = $('ctfDriver').value = name;
+        $('aotVehiclePlate').value = $('ctfPlate').value = plate;
+        f.hidden = true;
+        toast(res && res.reprint ? 'เปลี่ยนคนขับแล้ว ใบ Cargo Transfer แก้ชื่อแล้ว กรุณาพิมพ์ใบใหม่' : 'เปลี่ยนคนขับแล้ว');
+      });
+    });
+  }
+  var driverHouse = '';
+  function renderDriver(key, j, r) {
+    if (BOOKERS.indexOf(r) >= 0 && (key === 'book' || key === 'approve' || key === 'load')) loadDrivers();
+    var show = canChangeDriver(j, key, r);
+    $('owChange').hidden = !show;
+    if (show) $('owDriverNow').innerHTML = j.outboundDriverId
+      ? '<p class="ow-done">✓ เชื่อมบัญชีคนขับแล้ว: ' + esc(j.aotDriverName || '-') + ' · ' + esc(j.aotVehiclePlate || '-') + '</p>'
+      : '<div class="ow-block">⚠ คนขับ ' + esc(j.aotDriverName || '-') + ' ไม่ใช่บัญชีคนขับ Warehouse งานจะไม่ขึ้นในมือถือคนขับ กด "เปลี่ยนคนขับหรือรถ" แล้วเลือกจากรายชื่อ</div>';
+    if (!j || driverHouse === j.houseNumber) return;
+    driverHouse = j.houseNumber;
+    fillDrivers('owDriver', j.outboundDriverId); fillDrivers('owNewDriver', '');
+    $('owChangeForm').hidden = true; $('owNewName').value = '';
   }
 
   // Cargo Transfer for this House, issued here so the loading step does not wait for the web page.
@@ -344,8 +429,10 @@
     if (box.getAttribute('data-house') === j.houseNumber) return;
     box.setAttribute('data-house', j.houseNumber);
     var now = new Date(Date.now() + 7 * 3600000).toISOString(), u = user() || {}; // Bangkok time
-    var set = { ctfDate: now.slice(0, 10), ctfTime: now.slice(11, 16), ctfDriver: j.aotDriverName || j.driverName, ctfPlate: j.aotVehiclePlate || j.vehiclePlate, ctfVehicle: j.aotVehicleType || j.vehicleType, ctfRelease: u.name };
+    var set = { ctfDate: now.slice(0, 10), ctfTime: now.slice(11, 16), ctfDriver: j.aotDriverName, ctfPlate: j.aotVehiclePlate || j.vehiclePlate, ctfVehicle: j.aotVehicleType || j.vehicleType, ctfRelease: u.name };
     for (var id in set) $(id).value = set[id] || '';
+    // The driver is changed in one place, the box above, so the form and the driver's phone always agree.
+    $('ctfDriver').readOnly = Boolean(j.aotDriverName);
     $('ctfTo').value = ['TG', 'TGINT', 'BFS'].indexOf(j.terminalDestination) >= 0 ? j.terminalDestination : 'TG';
     ['ctfPermit', 'ctfLithium'].forEach(function (id) { if (!hasFile(id)) return; $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); });
   }
@@ -414,7 +501,8 @@
       }];
       case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', 'wh3DispatchCheckBtn'];
       case 'book': return ['บันทึกการจองคิว', function () {
-        if (!val('aotVehiclePlate') || !val('aotDriverName')) return why('ใส่ทะเบียนรถและชื่อคนขับก่อน', val('aotVehiclePlate') ? 'aotDriverName' : 'aotVehiclePlate');
+        if (!val('aotDriverName')) return why('เลือกคนขับก่อน', $('owDriverOther').hidden ? 'owDriver' : 'aotDriverName');
+        if (!val('aotVehiclePlate')) return why('ใส่ทะเบียนรถก่อน', 'aotVehiclePlate');
         press(j, key, 'aotBookingBtn');
       }];
       case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
@@ -536,10 +624,6 @@
   function stepInfo(key, j) {
     if (!j) return;
     if (key === 'approve') $('owApproveInfo').innerHTML = rows([['ปลายทาง', j.terminalDestination], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['คนขับ', j.aotDriverName || j.driverName], ['เลขคิว', j.aotQueueNo], ['จองเมื่อ', time(j.aotBookedAt)]]);
-    // The driver sees the outbound buttons only when the typed name or plate matched one Driver account.
-    if (key === 'approve') $('owApproveInfo').innerHTML += j.outboundDriverId
-      ? '<p class="ow-done">✓ เชื่อมบัญชีคนขับแล้ว คนขับจะเห็นปุ่มขาออกในมือถือ</p>'
-      : '<div class="ow-block">ชื่อหรือทะเบียนไม่ตรงกับบัญชีคนขับในระบบ คนขับจะไม่เห็นปุ่มขาออก แก้ชื่อคนขับในขั้นจองคิวให้ตรงกับบัญชี</div>';
     if (key === 'load') {
       var issue = canIssueCtf(j, key, role());
       // The long form just closed (issued): bring the step and its next button back on screen.
@@ -597,6 +681,7 @@
     $('owJobs').hidden = key !== 'scan';
     if (key === 'scan') renderJobs(); else jobsSig = '';
     stepInfo(key, j);
+    renderDriver(key, j, r);
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
     var block = key === 'scan' || key === 'done' || canIssueCtf(j, key, r) ? '' : blocker(j, key, all);
     // Someone who may scan gets the scan button; the reason stays on screen without locking it.
