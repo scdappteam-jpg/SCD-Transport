@@ -110,6 +110,13 @@ test('the server, the driver phone and the WH3/Terminal steps are wired up', () 
   assert.match(wizard, /เชื่อมบัญชีคนขับแล้ว/);
 });
 
+test('the driver phone looks for new outbound jobs while the home screen stays open', () => {
+  const mobile = readFileSync(new URL('../public/legacy/mobile.js', import.meta.url), 'utf8');
+  assert.match(mobile, /setInterval\(refreshDriverOutboundLeg, 30e3\)/);
+  assert.match(mobile, /addEventListener\("visibilitychange", refreshDriverOutboundLeg\)/);
+  assert.match(mobile, /outboundLegState\.userId !== userId/);
+});
+
 test('two driver groups: Transport does inbound pickup, Warehouse does outbound', () => {
   const group = require('../src/server/driver-group.cjs');
   assert.equal(group.groupOf({ role: 'Driver' }), 'Transport', 'accounts saved before the group existed are Transport');

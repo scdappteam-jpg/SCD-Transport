@@ -47,7 +47,7 @@ test('every live-evidence gate uses the shared rule, and drivers see the flag', 
     const mobile = read('../public/legacy/mobile.js');
     assert.match(mobile, /job\?\.testEvidence === true/);
     assert.equal((mobile.match(/sit=isTestEvidenceHouse\(/g) || []).length, 2);
-    assert.match(read('../public/legacy/mobile.html'), /mobile\.js\?[^"]*testmaster=2"/);
+    assert.match(read('../public/legacy/mobile.html'), /mobile\.js\?[^"]*testmaster=2["&]/);
 });
 
 test('driver screen: test-evidence rounds use a test location and stamped test images, flagged simulation', () => {
