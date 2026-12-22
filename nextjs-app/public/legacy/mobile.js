@@ -4474,15 +4474,40 @@ const OUTBOUND_LEG_STEPS = [
     { key: "unloaded", label: "ลงของเสร็จ", photo: "ถ่ายรูปหลังลงของเสร็จ", button: "ลงของเสร็จแล้ว" },
     { key: "docs", label: "ส่งเอกสารกลับ WH3", photo: "ถ่ายรูปใบงานจริงที่เตรียมส่งกลับ ให้ครบทุกใบ", button: "ส่งเอกสารกลับ WH3 แล้ว" }
 ];
-let outboundLegState = { runs: [], at: 0, busy: false };
+let outboundLegState = { runs: [], at: 0, busy: false, userId: "", failed: false };
 
 async function loadDriverOutboundLeg(force) {
-    if (!force && Date.now() - outboundLegState.at < 30e3) return outboundLegState.runs;
+    const userId = currentUser()?.id || "";
+    // Another driver signed in on the same phone: never show the last driver's jobs.
+    if (outboundLegState.userId !== userId) outboundLegState = { ...outboundLegState, runs: [], at: 0, userId, failed: false };
+    const before = outboundLegState.at;
+    if (!force && Date.now() - before < 25e3) return outboundLegState.runs;
     try {
         const res = await api("/api/outbound/driver-leg", null, "GET");
-        outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], at: Date.now() };
-    } catch (e) {}
+        // A step saved, or another driver signed in, while this was loading: keep the newer state.
+        if (outboundLegState.userId === userId && outboundLegState.at === before && !outboundLegState.busy) {
+            outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], at: Date.now(), failed: false };
+        }
+    } catch (e) {
+        if (outboundLegState.userId === userId) outboundLegState = { ...outboundLegState, failed: true };
+    }
     return outboundLegState.runs;
+}
+
+// WH3 can give this driver a job while the app is already open on the home screen: look again
+// every 30 s, and at once when the driver comes back to the app.
+function refreshDriverOutboundLeg() {
+    if (document.hidden || foState.nav !== "home" || outboundLegState.busy || currentUser()?.role !== "Driver") return;
+    renderDriverOutboundLeg(true);
+}
+setInterval(refreshDriverOutboundLeg, 30e3);
+document.addEventListener("visibilitychange", refreshDriverOutboundLeg);
+
+// A Warehouse driver with no job yet sees that the phone is checking, not an empty screen.
+function driverOutboundLegEmptyHtml() {
+    return `<div class="fo-card-head"><strong>ขาออก ส่ง Terminal</strong></div>
+      <p class="fo-leg-wait">${outboundLegState.failed ? "โหลดงานขาออกไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดเช็คใหม่" : "ยังไม่มีงานขาออก งานจะขึ้นที่นี่เองหลัง WH3 เลือกคุณเป็นคนขับและอนุมัติคิวแล้ว"}</p>
+      <button type="button" class="fo-leg-btn fo-leg-check">เช็คงานใหม่</button>`;
 }
 
 // Loads going to the same Terminal on the same truck and waiting for the same step share one
@@ -4529,8 +4554,10 @@ async function renderDriverOutboundLeg(force, saved = false) {
     if (!card) return;
     if (!user || user.role !== "Driver") { card.hidden = true; return; }
     const runs = await loadDriverOutboundLeg(force);
-    card.hidden = !runs.length;
-    if (!runs.length) return;
+    if (currentUser()?.id !== user.id) return;
+    const empty = !runs.length;
+    card.hidden = empty && user.driverGroup !== "Warehouse";
+    if (card.hidden) return;
     if (!document.getElementById("foLegStyle")) {
         const style = document.createElement("style");
         style.id = "foLegStyle";
@@ -4542,12 +4569,25 @@ async function renderDriverOutboundLeg(force, saved = false) {
         document.head.appendChild(style);
     }
     // Home redraws often: leave the card alone while nothing changed or photos are waiting to be sent.
-    const signature = JSON.stringify([user.id, runs]);
+    const signature = JSON.stringify([user.id, runs, empty && outboundLegState.failed]);
     if (card.dataset.signature === signature) return;
     const holding = [...card.querySelectorAll(".fo-leg-file")].some(input => input.files?.length);
     if (holding && !saved && card.dataset.user === user.id) return;
     card.dataset.user = user.id;
     card.dataset.signature = signature;
+    if (empty) {
+        card.innerHTML = driverOutboundLegEmptyHtml();
+        card.querySelector(".fo-leg-check").addEventListener("click", async event => {
+            const button = event.currentTarget;
+            button.disabled = true;
+            button.textContent = "กำลังเช็ค…";
+            await renderDriverOutboundLeg(true);
+            button.disabled = false;
+            button.textContent = "เช็คงานใหม่";
+            if (button.isConnected) toast(outboundLegState.failed ? "โหลดไม่สำเร็จ ลองใหม่อีกครั้ง" : "ยังไม่มีงานขาออก");
+        });
+        return;
+    }
     card.innerHTML = driverOutboundLegHtml(runs);
     card.querySelectorAll(".fo-leg-file").forEach(input => window.LivePhoto?.attach(input, { title: input.dataset.title }));
     card.querySelectorAll(".fo-leg-btn").forEach(button => button.addEventListener("click", () => pressDriverOutboundLeg(button)));
