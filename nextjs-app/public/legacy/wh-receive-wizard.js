@@ -131,8 +131,8 @@
     '#wwRoot .ww-step>section[hidden]{display:none!important}#wwRoot .ww-step>section>h3,#wwRoot .ww-step .step-note{display:none}#wwRoot label.ww-l{display:block;margin:10px 0 4px;font-weight:600;color:#0f172a;line-height:1.5}' +
     '#wwRoot label:has(>input[type=checkbox]){display:flex;align-items:center;gap:12px;min-height:52px;margin:6px 0;padding:8px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;font-size:16px;line-height:1.5;color:#0f172a;flex-direction:row}' +
     '#wwRoot label:has(>input[type=checkbox]:checked){border-color:#16a34a;background:#f0fdf4}#wwRoot label>input[type=checkbox]{width:26px!important;height:26px!important;min-width:26px;min-height:0!important;margin:0!important;padding:0!important;flex:none;display:inline-block!important}' +
-    '#wwRoot .ww-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
-    '#wwRoot .ww-go:disabled{opacity:.5}#wwRoot .ww-why{margin:10px 0 0;color:#b45309;font-size:14px;line-height:1.5}' +
+    '#wwRoot .ww-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
+    '#wwRoot .ww-go:disabled{opacity:.5}#wwRoot .ww-why{margin:12px 0 0;color:#b45309;font-size:16px;font-weight:600;line-height:1.5}' +
     '#wwRoot .ww-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#wwRoot .ww-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
     '#wwRoot .ww-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;color:#0f172a;line-height:1.5}' +
     '#wwRoot .ww-card b{font-size:17px}#wwRoot .ww-card small{display:block;color:#475569;margin-top:2px}' +
@@ -232,7 +232,7 @@
     // The wizard writes Thai only. data-no-i18n keeps mobile.js's TH/EN switch from cutting its text at " / "
     // (it treats "ไทย / English" as two languages). Controls moved in from the old form keep the switch.
     rootEl.innerHTML = '<div class="ww-bar" id="wwBar"></div><div class="ww-k" id="wwK" data-no-i18n></div><h2 class="ww-title" id="wwTitle" data-no-i18n></h2>' +
-      '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" data-no-i18n hidden></p>' +
+      '<p class="ww-hint" id="wwHint" data-no-i18n></p><div id="wwHouse" data-no-i18n></div><div id="wwBlock" class="ww-block" data-no-i18n hidden></div><div id="wwBody"></div><p class="ww-why" id="wwWhy" role="alert" data-no-i18n hidden></p>' +
       '<button type="button" class="ww-go" id="wwGo" data-no-i18n></button><div class="ww-sub" data-no-i18n><button type="button" id="wwBackBtn">← ย้อนกลับ</button><button type="button" id="wwSkip"></button></div>' +
       '<div class="ww-tools" id="wwTools" data-no-i18n hidden><button type="button" id="wwRefresh">↻ รีเฟรชสถานะ</button><button type="button" id="wwMoveLoc">ย้าย Location</button></div>';
     panel.insertBefore(rootEl, panel.firstChild);
@@ -252,7 +252,8 @@
     var keep = el('div', { hidden: '' });
     take(keep, 'confirmInboundHouseBtn');
     scan.appendChild(keep);
-    scan.appendChild(el('div', { id: 'wwJobs', 'data-no-i18n': '' }));
+    // Below the button: a long list of waiting Houses must not push the button off the screen.
+    $('wwGo').parentNode.insertBefore(el('div', { id: 'wwJobs', 'data-no-i18n': '' }), $('wwGo').nextSibling);
 
     var docs = step('docs');
     take(docs, 'inboundDocStatus', 'เอกสาร Invoice / PO');
@@ -305,29 +306,6 @@
     step('done').appendChild(el('div', { id: 'wwDone', 'data-no-i18n': '' }));
 
     $('wwGo').addEventListener('click', onGo);
-    // The main button sticks to the bottom of the screen: keep the field being filled visible above it.
-    // The mobile page scrolls inside <main>, not the window, so scroll the nearest scrolling box.
-    var scrollBox = function (n) {
-      for (var p = n.parentElement; p; p = p.parentElement) {
-        var o = getComputedStyle(p).overflowY;
-        if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-      }
-      return document.scrollingElement || document.documentElement;
-    };
-    var liftAbove = function (t) {
-      var b = $('wwGo');
-      if (!t || !b || !t.getBoundingClientRect || !t.isConnected) return;
-      var r = t.getBoundingClientRect(), top = b.getBoundingClientRect().top;
-      if (r.bottom > top - 8) scrollBox(t).scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
-    };
-    var keepAbove = function (e) {
-      var t = e.target;
-      liftAbove(t);
-      // The phone keyboard opens after focus and shrinks the screen: check again once it is up.
-      if (e.type === 'focusin') setTimeout(function () { liftAbove(t); }, 350);
-    };
-    $('wwRoot').addEventListener('focusin', keepAbove);
-    $('wwRoot').addEventListener('change', keepAbove);
     $('wwBackBtn').addEventListener('click', onBack);
     $('wwSkip').addEventListener('click', onSkip);
     // Refresh: reload the jobs and this House's tag/QC state (QC may have passed or closed it meanwhile).
@@ -352,7 +330,7 @@
   function action(key, j) {
     switch (key) {
       case 'scan': return ['เปิดงานนี้', function () {
-        if (!String(($('scanHouse') || {}).value || '').trim()) return why('ยิงหรือพิมพ์เลข House ก่อน');
+        if (!String(($('scanHouse') || {}).value || '').trim()) return why('ยิงหรือพิมพ์เลข House ก่อน', 'scanHouse');
         $('confirmInboundHouseBtn').click();
       }];
       case 'docs': return ['บันทึกเอกสาร', function () {
@@ -393,7 +371,7 @@
         if (input && j) { input.value = j.houseNumber; if (find) find.click(); }
       }];
       case 'putaway': return ['ล็อกตำแหน่ง', function () {
-        if (!String(($('scanLocation') || {}).value || '').trim()) return why('ยิงหรือเลือก Location ก่อน');
+        if (!String(($('scanLocation') || {}).value || '').trim()) return why('ยิงหรือเลือก Location ก่อน', 'scanLocation');
         $('twinScanBtn').click();
       }];
       case 'close': return ['ปิดงานรับเข้า', function () {
@@ -411,7 +389,32 @@
     }
     return [null];
   }
-  function why(text) { var w = $('wwWhy'); w.textContent = text || ''; w.hidden = !text; }
+  // `id`: the field the message is about. It is brought into view, ready to scan or type.
+  function why(text, id) {
+    var w = $('wwWhy'); w.textContent = text || ''; w.hidden = !text;
+    var f = text && id && $(id);
+    // A photo field is a hidden input followed by its own box.
+    if (f && !f.offsetParent) f = f.nextElementSibling;
+    if (!f || !f.offsetParent) return;
+    f.scrollIntoView({ block: 'center' });
+    if (/^(text|search|number|tel)$/.test(f.type || '')) f.focus({ preventScroll: true });
+    try { toast(text); } catch (e) {}
+  }
+  // The mobile page scrolls inside <main>, not the window, so scroll the nearest scrolling box.
+  function scrollBox(n) {
+    for (var p = n.parentElement; p; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  // A new step opens at its title, so its field and button are on screen together.
+  function showStepTop() {
+    var r = $('wwRoot');
+    if (!r || !r.offsetParent) return;
+    var box = scrollBox(r);
+    box.scrollBy({ top: r.getBoundingClientRect().top - box.getBoundingClientRect().top - 12, behavior: 'smooth' });
+  }
   function nextHouse() {
     try { state.inboundUnlockedHouse = ''; sessionStorage.removeItem(HOUSE_KEY); } catch (e) {}
     var input = $('scanHouse'); if (input) { input.value = ''; setTimeout(function () { input.focus(); }, 50); }
@@ -522,6 +525,7 @@
     var key = stepNow(j);
     var idx = indexOf(key), info = STEPS[idx];
     if (key !== current) {
+      var moved = Boolean(current); // not on first load: the job menu above stays in view
       current = key;
       why('');
       document.querySelectorAll('#wwBody .ww-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
@@ -546,9 +550,10 @@
       }
       if (key === 'scan') { var input = $('scanHouse'); if (input) setTimeout(function () { input.focus(); }, 50); }
       // Bring the step title into view (the scan box and job menu sit above the steps).
-      try { var top = $('wwRoot').getBoundingClientRect().top + window.scrollY - 70; window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) {}
+      if (moved) showStepTop();
     }
     $('wwHouse').innerHTML = key === 'scan' ? '' : houseCard(j);
+    $('wwJobs').hidden = key !== 'scan';
     if (key === 'scan') renderJobs(); else jobsSig = '';
     var block = key === 'scan' || key === 'done' ? '' : blocker(j, key);
     $('wwBlock').hidden = !block; $('wwBlock').textContent = block ? '⚠ ' + block : '';

@@ -25,32 +25,6 @@ test('grouping wizard totals read by unit ("168 CTN / 5 PLT"), not "19 ชิ้
     assert.equal(wizard.split('<span>รวมจำนวน</span>').length - 1, 2);
 });
 
-for (const [file, btn] of [['public/legacy/wh-receive-wizard.js', 'wwGo'], ['public/legacy/outbound-wizard.js', 'owGo']]) {
-    test(`${file}: the field being filled scrolls inside <main>, not the window`, () => {
-        const src = read(file);
-        assert.doesNotMatch(src, /window\.scrollBy/);
-        const block = src.slice(src.indexOf('var scrollBox'), src.indexOf('var keepAbove'));
-        const scrolled: number[] = [];
-        const main = { overflowY: 'auto', scrollHeight: 2000, clientHeight: 700, parentElement: null, scrollBy: (o: { top: number }) => scrolled.push(o.top) };
-        const card = { overflowY: 'visible', scrollHeight: 300, clientHeight: 300, parentElement: main };
-        const field = { parentElement: card, isConnected: true, getBoundingClientRect: () => ({ bottom: 640 }) };
-        const button = { getBoundingClientRect: () => ({ top: 600 }) };
-        const ctx = vm.createContext({
-            $: (id: string) => (id === btn ? button : null),
-            getComputedStyle: (n: { overflowY: string }) => ({ overflowY: n.overflowY }),
-            document: { scrollingElement: { scrollBy: () => { throw new Error('scrolled the window'); } } },
-        });
-        vm.runInContext(block, ctx);
-        ctx.field = field;
-        vm.runInContext('liftAbove(field)', ctx);
-        assert.deepEqual(scrolled, [64]);
-        // A field already above the button is left alone.
-        field.getBoundingClientRect = () => ({ bottom: 500 });
-        vm.runInContext('liftAbove(field)', ctx);
-        assert.deepEqual(scrolled, [64]);
-    });
-}
-
 test('zone picker does not ask for pallets on a cartons-only House', () => {
     const picker = read('public/legacy/free-slot-picker.js');
     assert.match(picker, /async function open\(\{houseNumber = "", needPallets = 0, needCartons = 0, onPick\}\)/);

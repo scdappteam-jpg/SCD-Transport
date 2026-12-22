@@ -132,8 +132,8 @@
     '#owRoot label:has(>input[type=checkbox]){display:flex;align-items:center;gap:12px;min-height:52px;margin:6px 0;padding:8px 12px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;font-size:16px;line-height:1.5;color:#0f172a;flex-direction:row}' +
     '#owRoot label:has(>input[type=checkbox]:checked){border-color:#16a34a;background:#f0fdf4}#owRoot label>input[type=checkbox]{width:26px!important;height:26px!important;min-width:26px;min-height:0!important;margin:0!important;padding:0!important;flex:none;display:inline-block!important}' +
     '#owRoot .wh3-dispatch-card{border:0;padding:0;background:none;box-shadow:none}#owRoot .wh3-dispatch-card>strong,#owRoot #wh3DispatchCheckBtn{display:none}' +
-    '#owRoot .ow-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;position:sticky;bottom:calc(92px + env(safe-area-inset-bottom));z-index:6;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
-    '#owRoot .ow-go:disabled{opacity:.5}#owRoot .ow-why{margin:10px 0 0;color:#b45309;font-size:14px;line-height:1.5}' +
+    '#owRoot .ow-go{width:100%;min-height:58px;margin-top:14px;font-size:19px;font-weight:700;border-radius:14px;box-shadow:0 6px 18px rgba(11,78,162,.25)}' +
+    '#owRoot .ow-go:disabled{opacity:.5}#owRoot .ow-why{margin:12px 0 0;color:#b45309;font-size:16px;font-weight:600;line-height:1.5}' +
     '#owRoot .ow-sub{display:flex;justify-content:space-between;gap:8px;margin-top:6px}#owRoot .ow-sub button{background:none!important;color:#475569!important;box-shadow:none!important;border:0!important;min-height:44px;padding:8px;font-size:15px;width:auto}' +
     '#owRoot .ow-card{border:1px solid #cbd5e1;border-radius:14px;padding:12px 14px;margin:8px 0;background:#fff;color:#0f172a;line-height:1.5}' +
     '#owRoot .ow-card b{font-size:17px}#owRoot .ow-card small{display:block;color:#475569;margin-top:2px}' +
@@ -171,7 +171,7 @@
     var rootEl = el('div', { id: 'owRoot' });
     rootEl.innerHTML = '<div class="ow-bar" id="owBar"></div><div class="ow-k" id="owK" data-no-i18n></div><h2 class="ow-title" id="owTitle" data-no-i18n></h2>' +
       '<p class="ow-hint" id="owHint" data-no-i18n></p><div id="owHouse" data-no-i18n></div><div id="owBlock" class="ow-block" data-no-i18n hidden></div>' +
-      '<div id="owWait" class="ow-wait" data-no-i18n hidden></div><div id="owBody"></div><p class="ow-why" id="owWhy" data-no-i18n hidden></p>' +
+      '<div id="owWait" class="ow-wait" data-no-i18n hidden></div><div id="owBody"></div><p class="ow-why" id="owWhy" role="alert" data-no-i18n hidden></p>' +
       '<button type="button" class="ow-go" id="owGo" data-no-i18n></button><div class="ow-sub" data-no-i18n><button type="button" id="owBackBtn">← สแกน House อื่น</button><button type="button" id="owReturn">สินค้าตีกลับ</button></div>' +
       '<button type="button" class="ow-full" id="owFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
@@ -186,7 +186,8 @@
     scan.appendChild(row);
     take(scan, 'outboundScanFile'); $('outboundScanFile').hidden = true;
     keep(scan, ['confirmOutboundHouseBtn']);
-    scan.appendChild(el('div', { id: 'owJobs', 'data-no-i18n': '' }));
+    // Below the button: a long list of waiting Houses must not push the button off the screen.
+    $('owGo').parentNode.insertBefore(el('div', { id: 'owJobs', 'data-no-i18n': '' }), $('owGo').nextSibling);
 
     var locate = form('locate');
     take(locate, 'outboundLocationInfo');
@@ -268,29 +269,6 @@
     step('done').appendChild(el('div', { id: 'owDone', 'data-no-i18n': '' }));
 
     $('owGo').addEventListener('click', onGo);
-    // The main button sticks to the bottom of the screen: keep the field being filled visible above it.
-    // The mobile page scrolls inside <main>, not the window, so scroll the nearest scrolling box.
-    var scrollBox = function (n) {
-      for (var p = n.parentElement; p; p = p.parentElement) {
-        var o = getComputedStyle(p).overflowY;
-        if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
-      }
-      return document.scrollingElement || document.documentElement;
-    };
-    var liftAbove = function (t) {
-      var b = $('owGo');
-      if (!t || !b || !t.getBoundingClientRect || !t.isConnected) return;
-      var r = t.getBoundingClientRect(), top = b.getBoundingClientRect().top;
-      if (r.bottom > top - 8) scrollBox(t).scrollBy({ top: r.bottom - top + 24, behavior: 'smooth' });
-    };
-    var keepAbove = function (e) {
-      var t = e.target;
-      liftAbove(t);
-      // The phone keyboard opens after focus and shrinks the screen: check again once it is up.
-      if (e.type === 'focusin') setTimeout(function () { liftAbove(t); }, 350);
-    };
-    $('owRoot').addEventListener('focusin', keepAbove);
-    $('owRoot').addEventListener('change', keepAbove);
     $('owBackBtn').addEventListener('click', nextHouse);
     $('owReturn').addEventListener('click', function () {
       if (!job()) return;
@@ -346,21 +324,21 @@
   function action(key, j) {
     switch (key) {
       case 'scan': return ['เปิดงานนี้', function () {
-        if (!val('terminalHouse')) return why('ยิงหรือพิมพ์เลข House ก่อน');
+        if (!val('terminalHouse')) return why('ยิงหรือพิมพ์เลข House ก่อน', 'terminalHouse');
         $('confirmOutboundHouseBtn').click();
       }];
       case 'locate': return ['เจอสินค้าแล้ว', function () {
-        if (!val('outboundFoundScan')) return why('ยิงป้าย House ที่ตัวสินค้าก่อน');
+        if (!val('outboundFoundScan')) return why('ยิงป้าย House ที่ตัวสินค้าก่อน', 'outboundFoundScan');
         press(j, key, 'locateGoodsBtn');
       }];
       case 'pick': return ['ยืนยันเบิกสินค้า', 'pickingBtn'];
       case 'ei': return ['ยืนยัน EI เซ็นแล้ว', function () {
-        if (!hasFile('eiProofImage')) return why('แนบรูปเอกสารที่ EI เซ็นก่อน');
+        if (!hasFile('eiProofImage')) return why('แนบรูปเอกสารที่ EI เซ็นก่อน', 'eiProofImage');
         press(j, key, 'eiApproveBtn');
       }];
       case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', 'wh3DispatchCheckBtn'];
       case 'book': return ['บันทึกการจองคิว', function () {
-        if (!val('aotVehiclePlate') || !val('aotDriverName')) return why('ใส่ทะเบียนรถและชื่อคนขับก่อน');
+        if (!val('aotVehiclePlate') || !val('aotDriverName')) return why('ใส่ทะเบียนรถและชื่อคนขับก่อน', val('aotVehiclePlate') ? 'aotDriverName' : 'aotVehiclePlate');
         press(j, key, 'aotBookingBtn');
       }];
       case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
@@ -370,26 +348,51 @@
         if (window.MobileQuality && window.MobileQuality.openFromOutbound) window.MobileQuality.openFromOutbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });
       }];
       return j && j.wh3LoadingStartedAt ? ['โหลดเสร็จ ออกจาก WH3', function () {
-        if (!hasFile('preLoadPhoto')) return why('ถ่ายรูปท้ายรถก่อนปิด');
+        if (!hasFile('preLoadPhoto')) return why('ถ่ายรูปท้ายรถก่อนปิด', 'preLoadPhoto');
         press(j, key, 'loadBayBtn');
       }] : ['เริ่มโหลดที่ WH3', 'wh3LoadStartBtn'];
       case 'arrive': return j && j.queueReceivedAt ? ['รถถึง Terminal แล้ว', 'terminalArrivalBtn'] : ['ได้รับคิว Terminal แล้ว', 'terminalQueueReceivedBtn'];
       case 'tdocs': return ['ตรวจเอกสาร Terminal', 'validateDocBtn'];
       case 'weigh': return j && j.weighStartedAt ? ['บันทึกน้ำหนักและขนาด', function () {
-        if (!val('terminalWeight') || !val('terminalDimension')) return why('ใส่น้ำหนักและขนาดก่อน');
+        if (!val('terminalWeight') || !val('terminalDimension')) return why('ใส่น้ำหนักและขนาดก่อน', val('terminalWeight') ? 'terminalDimension' : 'terminalWeight');
         press(j, key, 'weightDimensionBtn');
       }] : ['เริ่มลงสินค้า', 'terminalUnloadStartBtn'];
       case 'xray': return [null];
       case 'close': return ['ปิดงาน โหลดเสร็จ', function () {
-        if (!val('trayNumber')) return why('ใส่เลข ULD / Pallet ก่อน');
-        if (!hasFile('loadingImage') || !hasFile('loadingImage2')) return why('แนบ Loading Detail ให้ครบ 2 ใบ');
+        if (!val('trayNumber')) return why('ใส่เลข ULD / Pallet ก่อน', 'trayNumber');
+        if (!hasFile('loadingImage') || !hasFile('loadingImage2')) return why('แนบ Loading Detail ให้ครบ 2 ใบ', hasFile('loadingImage') ? 'loadingImage2' : 'loadingImage');
         press(j, key, 'loadingBtn');
       }];
       case 'done': return ['สแกน House ถัดไป', nextHouse];
     }
     return [null];
   }
-  function why(text) { var w = $('owWhy'); w.textContent = text || ''; w.hidden = !text; }
+  // `id`: the field the message is about. It is brought into view, ready to scan or type.
+  function why(text, id) {
+    var w = $('owWhy'); w.textContent = text || ''; w.hidden = !text;
+    var f = text && id && $(id);
+    // A photo field is a hidden input followed by its own box.
+    if (f && !f.offsetParent) f = f.nextElementSibling;
+    if (!f || !f.offsetParent) return;
+    f.scrollIntoView({ block: 'center' });
+    if (/^(text|search|number|tel)$/.test(f.type || '')) f.focus({ preventScroll: true });
+    try { toast(text); } catch (e) {}
+  }
+  // The mobile page scrolls inside <main>, not the window, so scroll the nearest scrolling box.
+  function scrollBox(n) {
+    for (var p = n.parentElement; p; p = p.parentElement) {
+      var o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+    }
+    return document.scrollingElement || document.documentElement;
+  }
+  // A new step opens at its title, so its field and button are on screen together.
+  function showStepTop() {
+    var r = $('owRoot');
+    if (!r || !r.offsetParent) return;
+    var box = scrollBox(r);
+    box.scrollBy({ top: r.getBoundingClientRect().top - box.getBoundingClientRect().top - 12, behavior: 'smooth' });
+  }
   function nextHouse() {
     why('');
     try { state.outboundUnlockedHouse = ''; state.outboundReturnMode = false; sessionStorage.removeItem(HOUSE_KEY); } catch (e) {}
@@ -493,6 +496,7 @@
     var key = handed ? 'done' : stepFor(j), idx = indexOf(key), info = STEPS[idx], r = role();
     var mine = canAct(key, r);
     if (key !== current) {
+      var moved = Boolean(current); // not on first load: the job menu above stays in view
       current = key;
       why('');
       document.querySelectorAll('#owBody .ow-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
@@ -502,10 +506,11 @@
       $('owBackBtn').style.visibility = key === 'scan' ? 'hidden' : 'visible';
       $('owReturn').style.visibility = key === 'scan' || key === 'done' || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
       if (key === 'scan') { var input = $('terminalHouse'); if (input) setTimeout(function () { input.focus(); }, 50); }
-      try { var top = $('owRoot').getBoundingClientRect().top + window.scrollY - 70; window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch (e) {}
+      if (moved) showStepTop();
     }
     $('owHint').textContent = mine ? info.hint : '';
     $('owHouse').innerHTML = key === 'scan' ? '' : houseCard(j);
+    $('owJobs').hidden = key !== 'scan';
     if (key === 'scan') renderJobs(); else jobsSig = '';
     stepInfo(key, j);
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
