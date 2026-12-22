@@ -179,7 +179,7 @@ test('driver phone: dock and finish steps point to the next trip', () => {
     assert.match(src, /ลงสินค้าเสร็จแล้วอย่าเพิ่งเช็คเอาท์ ไปเที่ยวต่อได้ทันที/);
     assert.match(src, /'ไปเที่ยวต่อ ' \+ t\.jobs/);
     assert.match(src, /return \['เช็คเอาท์ออกงาน'/, 'check-out stays the main button when there is no next trip');
-    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexthint=1"/);
+    assert.match(read('../public/legacy/mobile.html'), /driver-wizard\.js\?[^"]*nexthint=1["&]/);
 });
 
 

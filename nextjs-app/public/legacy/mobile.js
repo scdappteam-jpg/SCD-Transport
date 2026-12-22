@@ -4484,6 +4484,7 @@ async function loadDriverOutboundLeg(force) {
     if (!force && Date.now() - before < 25e3) return outboundLegState.runs;
     try {
         const res = await api("/api/outbound/driver-leg", null, "GET");
+        if (userId === (currentUser()?.id || "")) refreshDriverPickupJobs(res.pickupSignature);
         // A step saved, or another driver signed in, while this was loading: keep the newer state.
         if (outboundLegState.userId === userId && outboundLegState.at === before && !outboundLegState.busy) {
             outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], at: Date.now(), failed: false };
@@ -4494,11 +4495,46 @@ async function loadDriverOutboundLeg(force) {
     return outboundLegState.runs;
 }
 
-// WH3 can give this driver a job while the app is already open on the home screen: look again
-// every 30 s, and at once when the driver comes back to the app.
+// A job can be given to this driver while the app is already open on the home or work screen:
+// look again every 30 s, and at once when the driver comes back to the app.
 function refreshDriverOutboundLeg() {
-    if (document.hidden || foState.nav !== "home" || outboundLegState.busy || currentUser()?.role !== "Driver") return;
-    renderDriverOutboundLeg(true);
+    if (document.hidden || outboundLegState.busy || currentUser()?.role !== "Driver") return;
+    if (foState.nav === "home") renderDriverOutboundLeg(true);
+    else if (foState.nav === "work") loadDriverOutboundLeg(true);
+}
+
+// Pickup jobs: load the list again only when the server says it changed. Nothing the driver is
+// filling in is touched: photos, counts and ticks stay, and a change that arrives in the middle
+// of a pickup waits until that pickup is confirmed.
+const pickupRefresh = { busy: false, told: "" };
+async function refreshDriverPickupJobs(signature) {
+    const before = state.dashboard, userId = state.currentUserId;
+    if (!signature || !before?.pickupSignature || signature === before.pickupSignature) return;
+    if (pickupRefresh.busy || Array.from(document.querySelectorAll("button")).some(button => button.scdBusy)) return;
+    if (window.DriverWizard?.busyAtPickup?.()) {
+        if (pickupRefresh.told !== signature) toast("รายการงานมีการเปลี่ยนแปลง จะอัปเดตหลังรับของจุดนี้เสร็จ");
+        pickupRefresh.told = signature;
+        return;
+    }
+    pickupRefresh.busy = true;
+    try {
+        const res = await fetch(apiUrl("/api/mobile/bootstrap"), { headers: mobileSessionHeaders(), cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        // Something was saved, another driver signed in, or counting began while this was loading.
+        if (state.dashboard !== before || state.currentUserId !== userId || !Array.isArray(data.dashboard?.jobs)) return;
+        if (window.DriverWizard?.busyAtPickup?.() || Array.from(document.querySelectorAll("button")).some(button => button.scdBusy)) return;
+        const known = new Set(visibleDriverJobs().map(job => job.houseNumber));
+        state.dashboard = { ...data.dashboard, jobs: mergeSavedJobs(data.dashboard.jobs) };
+        renderDriverJobSelect();
+        if (foState.nav === "home") renderMHome();
+        const added = visibleDriverJobs().filter(job => !known.has(job.houseNumber));
+        toast(added.length ? `มีงานรับของใหม่ ${added.length} House: ${added.slice(0, 3).map(job => job.houseNumber).join(", ")}${added.length > 3 ? " …" : ""}` : "อัปเดตรายการงานรับของแล้ว");
+    } catch (e) {
+        // No signal: the next check tries again.
+    } finally {
+        pickupRefresh.busy = false;
+    }
 }
 setInterval(refreshDriverOutboundLeg, 30e3);
 document.addEventListener("visibilitychange", refreshDriverOutboundLeg);
