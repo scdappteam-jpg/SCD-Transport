@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- server-only compatibility service */
 const crypto=require('node:crypto');
+const {refuseCancelled}=require('./admin-cancel.cjs');
 const checks=['date','customer','place','driver','house','package','inspector','receiver','route-log','destination'];
 function fail(message,statusCode=422){throw Object.assign(new Error(message),{statusCode});}
 function gps(p){
@@ -15,6 +16,7 @@ function prepare(action,jobs,p,normalize){
     const rows=normalize(p.pickupItems||''),fp=fingerprint(p,rows);
     const replay=field=>jobs.every(j=>j[field]===fp);
     if(action==='route-start'){
+        refuseCancelled(jobs);
         if(jobs.every(j=>j.driverRouteStatus==='EnRouteToPickup'&&j.routeStartedAt))return {replayed:true};
         if(jobs.some(j=>j.checkInAt||j.loadedAt||j.completedAt||j.arrivedWh3At||j.routeStartedAt&&j.driverRouteStatus!=='EnRouteToPickup'||!j.routeStartedAt&&j.driverRouteStatus&&!['Assigned','Pending'].includes(j.driverRouteStatus)||!['Pending','Assigned'].includes(j.status)))fail('รอบนี้เริ่มหรือผ่านขั้นตอนแล้ว ไม่สามารถเริ่มย้อนซ้ำได้',409);
     }else if(action==='checkin'){

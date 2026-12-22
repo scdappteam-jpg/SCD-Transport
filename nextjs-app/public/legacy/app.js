@@ -2818,7 +2818,7 @@ function renderRoleHome() {
     const today = dateInputValue();
     const isToday = j => j.pickupDate === today || String(j.flightTime || "").slice(0, 10) === today;
     const C = fn => jobs.filter(fn).length;
-    const waitCs = C(j => !j.csConfirmed && j.status !== "Billed");
+    const waitCs = C(j => !j.csConfirmed && ![ "Billed", "Cancelled" ].includes(j.status));
     const risk = C(isDashboardRiskJob);
     const todayJobs = C(isToday);
     let cards = [], actions = [];
@@ -2830,7 +2830,7 @@ function renderRoleHome() {
             c: "st-amber",
             v: "cs-queue"
         }, {
-            n: C(j => j.csConfirmed && !j.cargoIssuedAt),
+            n: C(j => j.csConfirmed && !j.cargoIssuedAt && j.status !== "Cancelled"),
             t: "พร้อมเปิดใบ Cargo",
             c: "st-blue",
             v: "grouping"
@@ -4300,7 +4300,7 @@ function adminUnopenedJobs() {
     // absent from the next step. Put newest approvals first so the hand-off
     // from CS to Transport is always visible immediately.
     return operationalJobs()
-        .filter(job => job.csConfirmed && !job.cargoIssuedAt)
+        .filter(job => job.csConfirmed && !job.cargoIssuedAt && job.status !== "Cancelled")
         .sort((a, b) => new Date(b.csConfirmedAt || b.updatedAt || 0) - new Date(a.csConfirmedAt || a.updatedAt || 0));
 }
 

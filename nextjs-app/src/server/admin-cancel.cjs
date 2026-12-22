@@ -39,4 +39,13 @@ function cancel(db, actor, payload, now) {
     return { job, previousStatus };
 }
 
-module.exports = { ROLES, BEFORE_PICKUP, canCancel, cancel };
+// A cancelled House must not go back into work by being confirmed or issued:
+// the driver would only be refused at the start of the round.
+function refuseCancelled(jobs) {
+    const cancelled = (jobs || []).filter(job => job && job.status === "Cancelled");
+    if (!cancelled.length) return;
+    const list = cancelled.map(job => `${job.houseNumber}${job.cancelReason ? ` (${job.cancelReason})` : ""}`).join(", ");
+    fail(`House ${list} ถูกยกเลิกแล้ว ใช้ทำงานต่อไม่ได้ กรุณาเลือก House อื่น`, 409);
+}
+
+module.exports = { ROLES, BEFORE_PICKUP, canCancel, cancel, refuseCancelled };
