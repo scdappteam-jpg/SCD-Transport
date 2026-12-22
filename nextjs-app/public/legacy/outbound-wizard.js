@@ -191,6 +191,13 @@
     node.hidden = false;
     return node;
   }
+  // Cargo photos are taken with the in-app camera, never picked from the gallery.
+  function live(id, title) { if (window.LivePhoto) window.LivePhoto.attach($(id), { title: title }); }
+  var photoHouse = '';
+  function clearCargoPhotos(house) {
+    if (photoHouse && photoHouse !== house) ['preLoadPhoto', 'palletPhoto'].forEach(function (id) { if (hasFile(id)) { $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); } });
+    photoHouse = house;
+  }
   function keep(box, ids) { var k = el('div', { hidden: '' }); ids.forEach(function (id) { take(k, id); }); box.appendChild(k); }
 
   function build() {
@@ -260,6 +267,7 @@
     buildCtf(load);
     var loadForm = el('div', { class: 'ow-form', id: 'owLoadPhoto' }); load.appendChild(loadForm);
     take(loadForm, 'preLoadPhoto', 'ถ่ายรูปท้ายรถก่อนปิด');
+    live('preLoadPhoto', 'ถ่ายรูปท้ายรถก่อนปิด');
     keep(loadForm, ['wh3LoadStartBtn', 'loadBayBtn']);
 
     var arrive = step('arrive');
@@ -290,6 +298,7 @@
     var close = form('close');
     take(close, 'trayNumber', 'เลข ULD / Pallet / Lot');
     take(close, 'palletPhoto', 'รูปพาเลท / Tray / Lot');
+    live('palletPhoto', 'รูปพาเลท / Tray / Lot');
     take(close, 'loadingImage', 'Loading Detail ใบที่ 1 (สำเนาเก็บ)');
     take(close, 'loadingImage2', 'Loading Detail ใบที่ 2 (ส่งลูกค้า / EI)');
     var pack = el('details', {}, '<summary data-no-i18n>Packing / Consolidation (ถ้ามี)</summary>');
@@ -636,10 +645,9 @@
       $('owCtf').hidden = !issue;
       if (issue) fillCtf(j);
       $('owLoadInfo').innerHTML = j.wh3LoadingStartedAt ? '<p class="ow-done">✓ เริ่มโหลดเมื่อ ' + esc(time(j.wh3LoadingStartedAt)) + '</p>' : '';
-      $('owLoadPhoto').querySelector('label') && ($('owLoadPhoto').querySelector('label').hidden = !j.wh3LoadingStartedAt);
-      $('preLoadPhoto').hidden = !j.wh3LoadingStartedAt;
+      $('owLoadPhoto').hidden = !j.wh3LoadingStartedAt;
     }
-    if (key === 'arrive') $('owArriveInfo').innerHTML = rows([['ออกจาก WH3', time(j.goodsLoadedAt)], ['คนขับแจ้งออกรถ', j.driverDepartedWh3At ? time(j.driverDepartedWh3At) : ''], ['คนขับแจ้งถึง Terminal', j.driverArrivedTerminalAt ? time(j.driverArrivedTerminalAt) : ''], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['ปลายทาง', j.terminalDestination]]) +
+    if (key === 'arrive') $('owArriveInfo').innerHTML = rows([['ออกจาก WH3', time(j.goodsLoadedAt)], ['คนขับแจ้งออกรถ', j.driverDepartedWh3At ? time(j.driverDepartedWh3At) : ''], ['คนขับแจ้งถึง Terminal', j.driverArrivedTerminalAt ? time(j.driverArrivedTerminalAt) : ''], ['คนขับเปิดประตูลงของ', j.driverUnloadOpenedAt ? time(j.driverUnloadOpenedAt) : ''], ['คนขับลงของเสร็จ', j.driverUnloadedAt ? time(j.driverUnloadedAt) : ''], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['ปลายทาง', j.terminalDestination]]) +
       (j.queueReceivedAt ? '<p class="ow-done">✓ ได้รับคิว Terminal เมื่อ ' + esc(time(j.queueReceivedAt)) + '</p>' : '');
     if (key === 'weigh') {
       $('owWeighInfo').innerHTML = j.weighStartedAt ? '<p class="ow-done">✓ เริ่มลงสินค้าเมื่อ ' + esc(time(j.weighStartedAt)) + '</p>' : '';
@@ -664,6 +672,7 @@
     $('owRoot').hidden = returning;
     if (returning) return;
     finishStages(j);
+    clearCargoPhotos(j ? j.houseNumber : '');
     // A House leaves this person's list once it moves past their part (e.g. WH3 after it leaves WH3).
     var handed = !j && Boolean(state.outboundUnlockedHouse);
     var key = handed ? 'done' : stepFor(j), idx = indexOf(key), info = STEPS[idx], r = role();

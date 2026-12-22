@@ -8,15 +8,15 @@
   var data = null, flat = [], viewing = -1, stageFilter = '', stepFilter = '';
 
   // Steps of the Orders page operation timeline → which files belong to each.
-  var DOC_RE = /Lithium|^DG|CargoTransfer|EISign|OutboundDocument|ReturnEvidence/;
+  var DOC_RE = /DriverReturnDoc|Lithium|^DG|CargoTransfer|EISign|OutboundDocument|ReturnEvidence/;
   var STEPS = {
     pickup: { th: 'รับสินค้า (Pickup)', test: function (f) { return f.stage === 'pickup' || f.stage === 'wh3'; } },
     inbound: { th: 'รับเข้าคลัง (Inbound)', test: function (f) { return f.stage === 'inbound' || f.stage === 'quality'; } },
     docs: { th: 'ตรวจเอกสาร', test: function (f) { return DOC_RE.test(f.fileType); } },
     aot: { th: 'AOT Booking', test: function (f) { return f.fileType === 'TerminalQueueEvidence'; } },
-    weight: { th: 'น้ำหนัก / Dimension', test: function (f) { return /^(MasterWeightSlip|TerminalArrivalEvidence|TransportEventEvidence)$/.test(f.fileType); } },
+    weight: { th: 'น้ำหนัก / Dimension', test: function (f) { return /^(MasterWeightSlip|TerminalArrivalEvidence|TransportEventEvidence|DriverTerminalGatePhoto|DriverDoorOpenPhoto|DriverUnloadDonePhoto)$/.test(f.fileType); } },
     xray: { th: 'X-Ray', test: function (f) { return /^Master(Re)?XRayEvidence$/.test(f.fileType); } },
-    loading: { th: 'Loading Detail', test: function (f) { return /^(PreLoadPhoto|WH3PreDispatchEvidence|LoadingDetail(_\d+)?|PalletPhoto_\d+)$/.test(f.fileType); } },
+    loading: { th: 'Loading Detail', test: function (f) { return /^(PreLoadPhoto|DriverDepartPhoto|WH3PreDispatchEvidence|LoadingDetail(_\d+)?|PalletPhoto_\d+)$/.test(f.fileType); } },
     billing: { th: 'วางบิล (Billing)', test: function (f) { return f.stage === 'billing'; } }
   };
   function stepCounts(list) {
