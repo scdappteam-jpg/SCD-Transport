@@ -94,6 +94,7 @@ const attendanceFailures = require("./attendance-failures.cjs");
 const attendancePhotoUpload = require("./attendance-photo-upload.cjs");
 const attendanceRecheckin = require("./attendance-recheckin.cjs");
 const outboundDriverLeg = require("./outbound-driver-leg.cjs");
+const driverPickupSignal = require("./driver-pickup-signal.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
 const mobileOnly = require("./mobile-only.cjs");
@@ -2348,6 +2349,7 @@ function buildMobileDashboard(db, viewer) {
     const relevantMasters = new Set(jobs.map(job => inboundReceipts.masterKey(job)).filter(Boolean));
     return {
         jobs,
+        ...(role === "Driver" ? { pickupSignature: driverPickupSignal.signature(db, viewer.id) } : {}),
         receiptMasters: ["Admin", "Executive", "WH_Staff", "WH3_TeamLeader"].includes(role) ? [...inboundReceipts.overview(db.jobs || []).masters.entries()].filter(([key]) => relevantMasters.has(key)).map(([, summary]) => summary) : [],
         locations: db.locations || [],
         alerts: (db.alerts || []).filter(alert => !alert.houseNumber || relevantHouses.has(alert.houseNumber)).slice(-100).reverse(),
@@ -8032,7 +8034,7 @@ async function handleApi(req, res, pathname) {
     if (req.method === "GET" && pathname === "/api/outbound/driver-leg") {
         const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูงานขาออกของคนขับ" });
-        return sendJson(res, 200, { runs: outboundDriverLeg.runsFor(db, actor.id) });
+        return sendJson(res, 200, { runs: outboundDriverLeg.runsFor(db, actor.id), ...(actor.role === "Driver" ? { pickupSignature: driverPickupSignal.signature(db, actor.id) } : {}) });
     }
     if (req.method === "POST" && pathname === "/api/outbound/driver-leg") {
         const payload = await parseBody(req);

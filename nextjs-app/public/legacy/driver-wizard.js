@@ -127,6 +127,8 @@
       airportSkipped: f.airportSkipped
     };
   }
+  // While goods are being counted, checked, photographed or confirmed, the job list must not change underneath.
+  api.busyAtPickup = function () { return Boolean(built && isDriver() && AT_PICKUP.concat('confirm').indexOf(currentStep()) >= 0); };
   function currentStep() {
     var sel = selection(), unlocked = false;
     var jobs = selectedJobs();
