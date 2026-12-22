@@ -36,6 +36,25 @@ test('Lithium goods need a document and a Console Office scan before release; ot
     assert.equal(lithium.hasDocument(db, { houseNumber: 'SIT-LI-2' }), true);
 });
 
+test('a WH3 team leader confirms Lithium with the same document and scan checks, but not DG; WH staff cannot', () => {
+    const li: Row = { houseNumber: 'SIT-LI-4', isLithium: true }, dg: Row = { houseNumber: 'SIT-DG-4', cargoType: 'dg' };
+    const db: { jobs: Row[]; attachments: Row[] } = { jobs: [li, dg], attachments: [] };
+    const save = (_h: string, _t: string, files: unknown[]) => files.map((_f, i) => ({ fileId: `F${i}` }));
+    const lead = { id: 'L1', role: 'WH3_TeamLeader', name: 'Lead' };
+    const go = (actor: Row, houseNumber: string, extra: Row = {}) => lithium.confirm(db, actor, { houseNumber, scannedCode: houseNumber, documentFiles: [{ base64: 'x' }], ...extra }, at, save);
+    assert.throws(() => go({ id: 'W', role: 'WH_Staff' }, 'SIT-LI-4'), { statusCode: 403 });
+    assert.throws(() => go(lead, 'SIT-LI-4', { documentFiles: [] }), /ต้องแนบเอกสาร/);
+    assert.throws(() => go(lead, 'SIT-LI-4', { scannedCode: 'OTHER' }), /ไม่ตรง/);
+    assert.equal(li.lithiumConsoleConfirmedAt, undefined);
+    go(lead, 'SIT-LI-4');
+    assert.equal(li.lithiumConsoleConfirmedBy, 'L1');
+    assert.doesNotThrow(() => lithium.assertReleased(db, li));
+    assert.throws(() => go(lead, 'SIT-DG-4'), { statusCode: 403 });
+    assert.equal(dg.dgConsoleConfirmedAt, undefined);
+    go({ id: 'C1', role: 'Console_Office' }, 'SIT-DG-4');
+    assert.equal(dg.dgConsoleConfirmedAt, at);
+});
+
 test('movement gate blocks an unconfirmed Lithium pick even when QC approved', () => {
     const { createHash } = require('node:crypto');
     const job: Row = { houseNumber: 'SIT-LI-3', isLithium: true, status: 'Stored' };

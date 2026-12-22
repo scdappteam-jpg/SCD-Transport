@@ -280,5 +280,5 @@ test('tracking page: round 1 jobs name the next trip after them; the next trip n
     assert.match(app, /return "หลังขนลง ไปรับ " \+ \(t\.houses \|\| \[\]\)\.join\(", "\)/);
     assert.equal((app.match(/renderNextTripBanner\((job|null)\);/g) || []).length, 4);
     assert.match(read('../src/server/legacy-api.cjs'), /dockPlanning\.markRoundNextTrips\(db, jobs\);/);
-    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*tracknext=1"/);
+    assert.match(read('../public/legacy/index.html'), /app\.js\?[^"]*tracknext=1["&]/);
 });

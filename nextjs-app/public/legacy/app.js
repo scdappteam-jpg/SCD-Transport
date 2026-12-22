@@ -11454,11 +11454,12 @@ function renderLithiumCard(job) {
     const k = lithium ? { prefix: "lithium", label: "Lithium", doc: "เอกสาร Lithium (MSDS หรือ UN38.3)", re: /^(LithiumDocument|LithiumMSDS|MSDS)/i }
         : { prefix: "dg", label: "DG", doc: "เอกสาร DG (DGD หรือ MSDS)", re: /^(DGDocument|DGD|MSDS)/i };
     const role = currentWebUser()?.role || "";
-    const canConfirm = [ "Console_Office", "Admin" ].includes(role);
+    // Same rule as the server: a WH3 team leader confirms Lithium, not DG.
+    const canConfirm = [ "Console_Office", "Admin", ...(lithium ? [ "WH3_TeamLeader" ] : []) ].includes(role);
     const hasDoc = (job[k.prefix + "DocumentFileIds"] || []).length > 0 || (state.dashboard?.attachments || []).some(file => file.houseNumber === job.houseNumber && k.re.test(file.fileType || ""));
     const confirmedAt = job[k.prefix + "ConsoleConfirmedAt"], confirmedBy = job[k.prefix + "ConsoleConfirmedByName"];
-    box.innerHTML = `<div class="ship-doc-head"><h3>สินค้า ${k.label}</h3>${confirmedAt ? '<span class="ship-doc-pill done">Console ยืนยันแล้ว</span>' : '<span class="ship-doc-pill doing">รอ Console ยืนยัน</span>'}</div>
-      <ul class="ship-doc-reasons"><li>${k.doc}: ${hasDoc ? "แนบแล้ว" : "ยังไม่แนบ"}</li><li>Console Office สแกนยืนยัน: ${confirmedAt ? `${safeHtml(formatBangkok(confirmedAt))}${confirmedBy ? " · " + safeHtml(confirmedBy) : ""}` : "ยังไม่ยืนยัน"}</li></ul>
+    box.innerHTML = `<div class="ship-doc-head"><h3>สินค้า ${k.label}</h3>${confirmedAt ? '<span class="ship-doc-pill done">ยืนยันแล้ว</span>' : '<span class="ship-doc-pill doing">รอยืนยัน</span>'}</div>
+      <ul class="ship-doc-reasons"><li>${k.doc}: ${hasDoc ? "แนบแล้ว" : "ยังไม่แนบ"}</li><li>${lithium ? "Console Office หรือหัวหน้า WH3" : "Console Office"} สแกนยืนยัน: ${confirmedAt ? `${safeHtml(formatBangkok(confirmedAt))}${confirmedBy ? " · " + safeHtml(confirmedBy) : ""}` : "ยังไม่ยืนยัน"}</li></ul>
       <small>ปล่อยสินค้า (Picking, Load bay, Transfer, Close) ได้เมื่อครบทั้งสองข้อ และผ่าน QC แล้ว</small>
       ${canConfirm && !confirmedAt ? `<form class="lithium-form" data-house="${safeHtml(job.houseNumber)}">
         <label>สแกนบาร์โค้ด House<input name="scanned" autocomplete="off" placeholder="ยิงบาร์โค้ดหรือพิมพ์เลข House" required></label>
@@ -11474,7 +11475,7 @@ document.addEventListener("submit", event => {
     runAction(event.submitter, async () => {
         const documentFiles = await filesToCompressedBase64(form.querySelector('input[name="files"]'));
         await api("/api/lithium/confirm", { houseNumber: form.dataset.house, scannedCode: form.querySelector('input[name="scanned"]').value.trim(), documentFiles });
-        toast("Console ยืนยันสินค้าแล้ว");
+        toast("ยืนยันสินค้าแล้ว");
         await refresh();
     });
 });
