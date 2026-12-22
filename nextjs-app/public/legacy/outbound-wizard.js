@@ -89,6 +89,7 @@
     // A required pair scan comes first: the server refuses the form until it is done, so its button stays open.
     if (key === 'load' && job.pairScanRequired) return '';
     if (key === 'load' && !job.cargoTransferIssuedAt) return 'ยังไม่ออกใบ Cargo Transfer จึงยังโหลดออกจาก WH3 ไม่ได้ ' + CTF_WHERE;
+    if (key === 'load' && !job.outboundDriverId) return 'ยังไม่ได้เลือกคนขับ Warehouse จึงยังโหลดออกจาก WH3 ไม่ได้ ให้หัวหน้า WH3 หรือทีมขนส่งเลือกคนขับก่อน';
     if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้ (ใส่หลังผ่าน QC แล้ว ต้องสแกนคู่ House + Master อีกครั้ง)';
     if (key === 'close' && job.pairScanRequired) return 'Master หรือ Flight เปลี่ยนหลังผ่าน QC ให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master ในมือถือ เมนู แท็ก/QC ก่อน แล้วรีเฟรชหน้านี้ จึงจะปิดงานได้';
     if (key === 'close' && all) {
@@ -241,7 +242,7 @@
     var book = form('book');
     take(book, 'mobileAotQueueLink');
     driverSelect(book, 'owDriver', 'คนขับขาออก (Warehouse)');
-    take($('owDriverOther'), 'aotDriverName', 'ชื่อคนขับ');
+    keep(book, ['aotDriverName']);
     take(book, 'aotVehiclePlate', 'ทะเบียนรถ');
     take(book, 'aotVehicleType', 'ชนิดรถ');
     take(book, 'aotVehicleModel', 'รุ่นรถ (ถ้ามี)');
@@ -314,28 +315,23 @@
   }
 
   // Outbound drivers come from the Warehouse driver accounts: picking one is what puts the job on
-  // that driver's phone. "Other" is for someone without an account; they see nothing on a phone.
+  // that driver's phone, and goods do not leave WH3 without one.
   var drivers = null, driversAt = 0;
   function driverSelect(box, id, label) {
     take(box, el('select', { id: id, 'data-no-i18n': '' }), label);
-    box.appendChild(el('div', { id: id + 'Other', hidden: '' }));
     $(id).addEventListener('change', function () {
       var d = driverById($(id).value);
       if (id === 'owDriver') $('aotDriverName').value = d ? d.name : '';
       if (d && d.plate) $(id === 'owDriver' ? 'aotVehiclePlate' : 'owNewPlate').value = d.plate;
-      showOther(id);
     });
   }
   function driverById(id) { return (drivers || []).filter(function (d) { return d.id === id; })[0]; }
-  // With no list (offline, or no Warehouse driver yet) the name can still be typed.
-  function showOther(id) { $(id + 'Other').hidden = Boolean(drivers && drivers.length) && $(id).value !== 'other'; }
   function fillDrivers(id, chosen) {
     var option = function (d) { return '<option value="' + esc(d.id) + '">' + esc(d.name + (d.code && d.code !== d.name ? ' · ' + d.code : '') + (d.plate ? ' · ' + d.plate : '')) + '</option>'; };
     var list = drivers || [], tests = list.filter(function (d) { return d.test; });
     $(id).innerHTML = '<option value="">เลือกคนขับ</option>' + list.filter(function (d) { return !d.test; }).map(option).join('') +
-      (tests.length ? '<optgroup label="บัญชีทดสอบ">' + tests.map(option).join('') + '</optgroup>' : '') + '<option value="other">อื่นๆ (ไม่มีบัญชี พิมพ์ชื่อเอง)</option>';
+      (tests.length ? '<optgroup label="บัญชีทดสอบ">' + tests.map(option).join('') + '</optgroup>' : '');
     $(id).value = chosen && driverById(chosen) ? chosen : '';
-    showOther(id);
   }
   function loadDrivers() {
     if (drivers || Date.now() - driversAt < 15000) return;
@@ -346,31 +342,37 @@
       driverHouse = ''; render();
     }).catch(function () {});
   }
+  function pickFirst() { return drivers && drivers.length ? 'เลือกคนขับก่อน' : drivers ? 'ยังไม่มีบัญชีคนขับ Warehouse ให้แอดมินเพิ่มก่อน' : 'กำลังโหลดรายชื่อคนขับ ตรวจอินเทอร์เน็ตแล้วลองใหม่'; }
   function pickedDriver() { var s = $('owDriver'); return s && driverById(s.value) ? s.value : ''; }
 
   // After booking, until the goods leave WH3: who drives, whether their phone gets the job, and a way to change it.
-  function canChangeDriver(j, key, r) { return Boolean(j && j.aotBookedAt && !j.goodsLoadedAt && j.status !== 'Cancelled' && (key === 'approve' || key === 'load') && BOOKERS.indexOf(r) >= 0); }
+  function canChangeDriver(j, key, r) {
+    if (!j || !j.aotBookedAt || j.status === 'Cancelled' || BOOKERS.indexOf(r) < 0) return false;
+    return leftUnlinked(j) || (!j.goodsLoadedAt && (key === 'approve' || key === 'load'));
+  }
+  // The truck left WH3 with no driver account: one can still be linked, nothing else changes.
+  function leftUnlinked(j) { return Boolean(j.goodsLoadedAt && !j.outboundDriverId && !j.terminalArrivedAt && !j.terminalClosedAt); }
   function buildChange(before) {
     var box = el('div', { id: 'owChange', 'data-no-i18n': '', hidden: '' }, '<div id="owDriverNow"></div><button type="button" id="owChangeBtn">เปลี่ยนคนขับหรือรถ</button>');
     before.parentNode.insertBefore(box, before);
     var f = el('div', { id: 'owChangeForm', hidden: '' }); box.appendChild(f);
     driverSelect(f, 'owNewDriver', 'คนขับใหม่ (Warehouse)');
-    take($('owNewDriverOther'), el('input', { id: 'owNewName', type: 'text', autocomplete: 'off' }), 'ชื่อคนขับ');
-    take(f, el('input', { id: 'owNewPlate', type: 'text', autocomplete: 'off' }), 'ทะเบียนรถ');
+    f.appendChild(el('div', { id: 'owNewPlateBox' }));
+    take($('owNewPlateBox'), el('input', { id: 'owNewPlate', type: 'text', autocomplete: 'off' }), 'ทะเบียนรถ');
     f.appendChild(el('button', { type: 'button', id: 'owChangeSave', class: 'ow-go' }, 'บันทึกคนขับใหม่'));
     $('owChangeBtn').addEventListener('click', function () {
       f.hidden = !f.hidden;
       if (!f.hidden) $('owNewPlate').value = (job() || {}).aotVehiclePlate || '';
     });
     $('owChangeSave').addEventListener('click', function (event) {
-      var j = job(), d = driverById(val('owNewDriver')), name = d ? d.name : val('owNewName');
+      var j = job(), d = driverById(val('owNewDriver')), name = d ? d.name : '';
       if (!j) return;
       why('');
-      if (!d && ($('owNewDriverOther').hidden || !name)) return why('เลือกคนขับก่อน', $('owNewDriverOther').hidden ? 'owNewDriver' : 'owNewName');
+      if (!d) return why(pickFirst(), 'owNewDriver');
       if (!val('owNewPlate')) return why('ใส่ทะเบียนรถก่อน', 'owNewPlate');
       var plate = val('owNewPlate');
       runAction(event.currentTarget, async function () {
-        var res = await window.api('/api/outbound/aot-booking', { houseNumber: j.houseNumber, changeDriver: true, outboundDriverId: d ? d.id : '', driverName: name, vehiclePlate: plate });
+        var res = await window.api('/api/outbound/aot-booking', { houseNumber: j.houseNumber, changeDriver: true, outboundDriverId: d.id, driverName: name, vehiclePlate: plate });
         // The forms on this page must not send the old driver back.
         $('aotDriverName').value = $('ctfDriver').value = name;
         $('aotVehiclePlate').value = $('ctfPlate').value = plate;
@@ -381,16 +383,19 @@
   }
   var driverHouse = '';
   function renderDriver(key, j, r) {
-    if (BOOKERS.indexOf(r) >= 0 && (key === 'book' || key === 'approve' || key === 'load')) loadDrivers();
+    if (BOOKERS.indexOf(r) >= 0 && (key === 'book' || canChangeDriver(j, key, r))) loadDrivers();
     var show = canChangeDriver(j, key, r);
     $('owChange').hidden = !show;
+    var late = show && leftUnlinked(j);
+    $('owChangeBtn').textContent = late ? 'เลือกบัญชีคนขับ' : 'เปลี่ยนคนขับหรือรถ';
+    $('owNewPlateBox').hidden = late;
     if (show) $('owDriverNow').innerHTML = j.outboundDriverId
       ? '<p class="ow-done">✓ เชื่อมบัญชีคนขับแล้ว: ' + esc(j.aotDriverName || '-') + ' · ' + esc(j.aotVehiclePlate || '-') + '</p>'
-      : '<div class="ow-block">⚠ คนขับ ' + esc(j.aotDriverName || '-') + ' ไม่ใช่บัญชีคนขับ Warehouse งานจะไม่ขึ้นในมือถือคนขับ กด "เปลี่ยนคนขับหรือรถ" แล้วเลือกจากรายชื่อ</div>';
+      : '<div class="ow-block">⚠ คนขับ ' + esc(j.aotDriverName || '-') + ' ไม่ใช่บัญชีคนขับ Warehouse งานจะไม่ขึ้นในมือถือคนขับ กด "' + (late ? 'เลือกบัญชีคนขับ' : 'เปลี่ยนคนขับหรือรถ') + '" แล้วเลือกจากรายชื่อ</div>';
     if (!j || driverHouse === j.houseNumber) return;
     driverHouse = j.houseNumber;
     fillDrivers('owDriver', j.outboundDriverId); fillDrivers('owNewDriver', '');
-    $('owChangeForm').hidden = true; $('owNewName').value = '';
+    $('owChangeForm').hidden = true;
   }
 
   // Cargo Transfer for this House, issued here so the loading step does not wait for the web page.
@@ -501,7 +506,7 @@
       }];
       case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', 'wh3DispatchCheckBtn'];
       case 'book': return ['บันทึกการจองคิว', function () {
-        if (!val('aotDriverName')) return why('เลือกคนขับก่อน', $('owDriverOther').hidden ? 'owDriver' : 'aotDriverName');
+        if (!pickedDriver()) return why(pickFirst(), 'owDriver');
         if (!val('aotVehiclePlate')) return why('ใส่ทะเบียนรถก่อน', 'aotVehiclePlate');
         press(j, key, 'aotBookingBtn');
       }];

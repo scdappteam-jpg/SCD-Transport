@@ -11107,7 +11107,7 @@ function refreshAotSection(job) {
     const status = $("#aotStatusInfo");
     if (status) {
         const reason = job ? aotBlockReason(job) : "";
-        const queue = [ job?.aotQueueNo ? "คิว " + job.aotQueueNo : "", job?.aotBookedAt && !job.outboundDriverId && !job.goodsLoadedAt ? "⚠ ชื่อคนขับไม่ใช่บัญชี Warehouse งานจะไม่ขึ้นในมือถือคนขับ แก้ในมือถือที่ขั้นอนุมัติคิวหรือโหลดขึ้นรถ" : "" ].filter(Boolean).join(" · ");
+        const queue = [ job?.aotQueueNo ? "คิว " + job.aotQueueNo : "", job?.aotBookedAt && !job.outboundDriverId && !job.goodsLoadedAt ? "⚠ ชื่อคนขับไม่ใช่บัญชี Warehouse จะโหลดออกจาก WH3 ไม่ได้ ให้เลือกคนขับในมือถือที่ขั้นอนุมัติคิวหรือโหลดขึ้นรถ" : "" ].filter(Boolean).join(" · ");
         status.innerHTML = !job ? "" : job.aotApprovedAt ? `<strong>อนุมัติคิวแล้ว</strong><span>${safeHtml(queue)}</span>`
             : job.aotBookedAt ? `<strong>จองคิวแล้ว รออนุมัติ</strong><span>${safeHtml(queue || "ยังไม่ได้ใส่เลขคิว AOT")}</span>`
             : reason ? `<strong>ยังจองไม่ได้</strong><span>${safeHtml(reason)}</span>` : `<strong>พร้อมจองคิว</strong><span>จองในระบบ AOT แล้วกด “จองคิวรถ” เพื่อบันทึก</span>`;

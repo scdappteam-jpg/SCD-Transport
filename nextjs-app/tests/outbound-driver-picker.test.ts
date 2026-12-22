@@ -47,10 +47,24 @@ test('an issued Cargo Transfer changes with every House on it, and no other', ()
   assert.equal(leg.changeDriver(db, actor, jobs[0], { outboundDriverId: 'w2' }, 'now').reprint, true);
   assert.deepEqual(jobs.map(j => j.cargoTransferDocument!.driver), ['คนขับ ก', 'คนขับ ก', 'ขารับ']);
   assert.deepEqual(jobs.map(j => j.outboundDriverId), ['w2', 'w2', '']);
-  jobs[1].goodsLoadedAt = 'x';
+  jobs.slice(0, 2).forEach(j => { j.goodsLoadedAt = 'x'; });
   const before = structuredClone(jobs);
   assert.throws(() => leg.changeDriver(db, actor, jobs[0], { outboundDriverId: 'w1' }, 'later'), /ออกจาก WH3 แล้ว/);
   assert.deepEqual(jobs, before);
+});
+
+test('a truck that left with no account can still get one; its form stays as printed', () => {
+  const job = booked({ aotApprovedAt: 'a', cargoTransferIssuedAt: 'i', goodsLoadedAt: 'g', cargoTransferDocument: { id: 'F1', driver: 'ขารับ', plate: 'OLD' } });
+  const db = { users, jobs: [job] }, change = (payload: object) => leg.changeDriver(db, actor, job, payload, 'now');
+  assert.throws(() => change({ driverName: 'รถร่วม' }), /ออกจาก WH3 แล้ว/);
+  assert.equal(wizard.canChangeDriver(job, 'arrive', 'Admin'), true);
+  assert.equal(change({ outboundDriverId: 'w1', vehiclePlate: 'P-1' }).reprint, false);
+  assert.deepEqual([job.outboundDriverId, job.aotDriverName, job.aotVehiclePlate, job.cargoTransferDocument!.driver], ['w1', 'ขารับ', 'OLD', 'ขารับ']);
+  assert.equal(leg.runsFor(db, 'w1')[0].next, 'depart');
+  assert.equal(wizard.canChangeDriver(job, 'arrive', 'Admin'), false);
+  assert.throws(() => change({ outboundDriverId: 'w2' }), /ออกจาก WH3 แล้ว/, 'once linked it is final');
+  const arrived = booked({ goodsLoadedAt: 'g', terminalArrivedAt: 't' });
+  assert.throws(() => leg.changeDriver({ users, jobs: [arrived] }, actor, arrived, { outboundDriverId: 'w1' }, 'now'), /ออกจาก WH3 แล้ว/);
 });
 
 test('a change is refused before booking, with a pickup driver, or with nothing chosen', () => {
@@ -58,9 +72,7 @@ test('a change is refused before booking, with a pickup driver, or with nothing 
   assert.throws(run(booked({ aotBookedAt: '' }), { outboundDriverId: 'w1' }), /จองคิว/);
   assert.throws(run(booked(), { outboundDriverId: 't1' }), /เลือกใหม่/);
   assert.throws(run(booked(), {}), /เลือกคนขับ/);
-  const outside = booked();
-  run(outside, { driverName: 'รถร่วม' })();
-  assert.deepEqual([outside.aotDriverName, outside.outboundDriverId], ['รถร่วม', '']);
+  assert.throws(run(booked(), { driverName: 'รถร่วม' }), /เลือกจากรายชื่อ/);
 });
 
 test('the phone offers the change from approval until the goods leave, to those who book', () => {
@@ -68,8 +80,17 @@ test('the phone offers the change from approval until the goods leave, to those 
   assert.equal(can(booked(), 'approve', 'WH3_TeamLeader'), true);
   assert.equal(can(booked(), 'load', 'Admin'), true);
   assert.equal(can(booked(), 'load', 'WH_Staff'), false);
-  assert.equal(can(booked({ goodsLoadedAt: 'x' }), 'load', 'Admin'), false);
+  assert.equal(can(booked({ goodsLoadedAt: 'x', outboundDriverId: 'w1' }), 'load', 'Admin'), false);
   assert.equal(can(booked(), 'arrive', 'Admin'), false);
+});
+
+test('goods do not leave WH3 without a linked driver', () => {
+  assert.throws(() => leg.requireDriver(booked()), /ยังไม่ได้เลือกคนขับ Warehouse/);
+  leg.requireDriver(booked({ outboundDriverId: 'w1' }));
+  leg.requireDriver(booked({ goodsLoadedAt: 'x' }));
+  assert.match(wizard.blocker(booked({ cargoTransferIssuedAt: 'i' }), 'load'), /ยังไม่ได้เลือกคนขับ/);
+  assert.equal(wizard.blocker(booked({ cargoTransferIssuedAt: 'i', outboundDriverId: 'w1' }), 'load'), '');
+  assert.match(read('src/server/legacy-api.cjs'), /payload\.phase !== "queue"\) outboundDriverLeg\.requireDriver\(job\)/);
 });
 
 test('the pickup driver is no longer filled in as the outbound driver', () => {

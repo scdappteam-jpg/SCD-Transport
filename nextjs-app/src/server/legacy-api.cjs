@@ -8078,6 +8078,8 @@ async function handleApi(req, res, pathname) {
         }
         let timing;
         const milestoneAt = nowIso();
+        try { if (payload.phase !== "queue") outboundDriverLeg.requireDriver(job); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         try { timing = outboundTiming.prepare(job, payload, milestoneAt); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (payload.phase) {

@@ -57,6 +57,12 @@ function picked(users, id) {
     return driver;
 }
 
+// Goods never leave WH3 without a driver whose phone gets the job.
+const NO_DRIVER = 'ยังไม่ได้เลือกคนขับ Warehouse จึงโหลดออกจาก WH3 ไม่ได้ ให้หัวหน้า WH3 หรือทีมขนส่งเลือกในมือถือที่ขั้นอนุมัติคิวหรือโหลดขึ้นรถ';
+function requireDriver(job) {
+    if (!job.goodsLoadedAt && !job.outboundDriverId) fail(NO_DRIVER);
+}
+
 // Change the driver or truck after booking, until the goods leave WH3. An issued Cargo Transfer
 // names the driver, so every House on that form changes together with the form.
 function changeDriver(db, actor, job, payload, at) {
@@ -65,13 +71,24 @@ function changeDriver(db, actor, job, payload, at) {
     const jobs = !job.cargoTransferIssuedAt ? [job] : (db.jobs || []).filter(j => j === job
         || (formId ? j.cargoTransferDocument?.id === formId : j.cargoTransferIssuedAt && runKey(j) === runKey(job)));
     if (jobs.some(j => j.status === 'Cancelled')) fail('งานถูกยกเลิกแล้ว');
-    if (jobs.some(j => j.goodsLoadedAt || j.terminalArrivedAt || j.terminalClosedAt)) fail('ของออกจาก WH3 แล้ว เปลี่ยนคนขับไม่ได้');
+    if (jobs.some(j => j.goodsLoadedAt || j.terminalArrivedAt || j.terminalClosedAt)) {
+        // The truck left with no account linked: link one so the driver can finish the run on the phone.
+        // The booked name, the truck and the form that travelled with it stay as they were.
+        if (!payload.outboundDriverId || jobs.some(j => j.outboundDriverId || j.terminalArrivedAt || j.terminalClosedAt)) fail('ของออกจาก WH3 แล้ว เปลี่ยนคนขับไม่ได้');
+        const late = picked(db.users, payload.outboundDriverId);
+        for (const j of jobs) {
+            j.outboundDriverChanges = [...(j.outboundDriverChanges || []), { at, by: actor.id, afterDeparture: true, fromDriver: j.aotDriverName || '', fromPlate: j.aotVehiclePlate || '', driver: late.name, plate: j.aotVehiclePlate || '' }];
+            Object.assign(j, { outboundDriverId: late.id, updatedAt: at });
+        }
+        return { jobs, reprint: false };
+    }
     const text = value => String(value || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 200);
     const driver = payload.outboundDriverId ? picked(db.users, payload.outboundDriverId) : null;
     const name = driver ? driver.name : text(payload.driverName), plate = text(payload.vehiclePlate) || job.aotVehiclePlate || '';
     if (!name) fail('เลือกคนขับก่อน', 422);
     if (!plate) fail('ใส่ทะเบียนรถก่อน', 422);
     const id = driver ? driver.id : resolveDriver(db.users, { name });
+    if (!id) fail('ชื่อนี้ไม่ใช่บัญชีคนขับ Warehouse กรุณาเลือกจากรายชื่อ', 422);
     for (const j of jobs) {
         j.outboundDriverChanges = [...(j.outboundDriverChanges || []), { at, by: actor.id, fromDriver: j.aotDriverName || '', fromPlate: j.aotVehiclePlate || '', driver: name, plate }];
         Object.assign(j, { aotDriverName: name, aotVehiclePlate: plate, outboundDriverId: id, updatedAt: at });
@@ -138,4 +155,4 @@ function record(db, actor, payload, at) {
     return { idempotent: false, jobs };
 }
 
-module.exports = { EVENTS, ORDER, resolveDriver, linkFor, choices, picked, changeDriver, runKey, runsFor, record, next };
+module.exports = { EVENTS, ORDER, resolveDriver, linkFor, choices, picked, requireDriver, changeDriver, runKey, runsFor, record, next };
