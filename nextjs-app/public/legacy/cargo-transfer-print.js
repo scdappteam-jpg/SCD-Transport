@@ -24,6 +24,12 @@
             parsed.querySelectorAll('script,.no-print').forEach(node=>node.remove());
             target.replaceChildren(...parsed.head.querySelectorAll('style'),...parsed.body.childNodes);
             // Save-as-PDF and the PDF download are named by House and Master (set by the page that opened this one).
+            const unissued=Array.isArray(cached.unissued)?cached.unissued:[];
+            if(unissued.length){
+                const box=document.getElementById('unissued');
+                box.textContent='⚠ พิมพ์ได้ แต่ยังไม่ได้ออกใบในระบบ: '+unissued.slice(0,10).join(', ')+(unissued.length>10?' และอีก '+(unissued.length-10)+' House':'')+' มือถือจะยังโหลดออกจาก WH3 ไม่ได้ ให้กดปุ่ม "ออกใบ Cargo Transfer / Issue" ในกล่อง Outbound Terminal หรือให้หัวหน้า WH3 ออกใบในมือถือ';
+                box.hidden=false;
+            }
             if(/^CTF_[A-Za-z0-9+_-]+$/.test(cached.title||''))document.title=cached.title;
         } else {
             const house=(query.get('house')||'').trim();

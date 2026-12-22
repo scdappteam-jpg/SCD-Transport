@@ -47,7 +47,12 @@
   // What stops the step before anyone presses anything (the server checks the same).
   // `all` is the dashboard job list (optional): closing at the Terminal closes every House of the same
   // Master and Flight, so the step names the Houses that are not ready yet before anyone fills the form.
-  var CTF_WHERE = 'ให้หัวหน้า WH3 หรือทีมขนส่งออกใบในเว็บ เมนู งานปฏิบัติการ → กล่อง Outbound Terminal → ออกใบ Cargo Transfer';
+  var CTF_WHERE = 'ให้หัวหน้า WH3 ออกใบในมือถือที่ขั้นโหลดขึ้นรถ หรือออกในเว็บ เมนู งานปฏิบัติการ → กล่อง Outbound Terminal → ออกใบ Cargo Transfer (พิมพ์ใบอย่างเดียวไม่นับว่าออกใบ)';
+  // Same roles as POST /api/outbound/transfer-form.
+  var CTF_ISSUERS = ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'];
+  function canIssueCtf(job, key, role) {
+    return Boolean(job && key === 'load' && job.status !== 'Cancelled' && !job.cargoTransferIssuedAt && !job.pairScanRequired && CTF_ISSUERS.indexOf(role) >= 0 && canAct(key, role));
+  }
   function masterKey(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
   function flightGroup(job, all) {
     var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
@@ -64,6 +69,8 @@
   function blocker(job, key, all) {
     if (!job) return '';
     if (job.status === 'Cancelled') return 'งานนี้ถูกยกเลิก';
+    // A required pair scan comes first: the server refuses the form until it is done, so its button stays open.
+    if (key === 'load' && job.pairScanRequired) return '';
     if (key === 'load' && !job.cargoTransferIssuedAt) return 'ยังไม่ออกใบ Cargo Transfer จึงยังโหลดออกจาก WH3 ไม่ได้ ' + CTF_WHERE;
     if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้';
     if (key === 'close' && all) {
@@ -88,7 +95,7 @@
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
   function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
 
-  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct };
+  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OutboundWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -226,6 +233,7 @@
 
     var load = step('load');
     load.appendChild(el('div', { id: 'owLoadInfo', 'data-no-i18n': '' }));
+    buildCtf(load);
     var loadForm = el('div', { class: 'ow-form', id: 'owLoadPhoto' }); load.appendChild(loadForm);
     take(loadForm, 'preLoadPhoto', 'ถ่ายรูปท้ายรถก่อนปิด');
     keep(loadForm, ['wh3LoadStartBtn', 'loadBayBtn']);
@@ -279,6 +287,55 @@
     $('owFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
     $('terminalHouse').addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
     document.body.classList.add('ow-on');
+  }
+
+  // Cargo Transfer for this House, issued here so the loading step does not wait for the web page.
+  function buildCtf(load) {
+    var box = el('div', { id: 'owCtf', 'data-no-i18n': '', hidden: '' }, '<div class="ow-block">ออกใบ Cargo Transfer ก่อนเริ่มโหลด ใบนี้มี House นี้ House เดียว ถ้าหลาย House ไปคันเดียวกัน ให้ออกใบรวมในเว็บ</div>');
+    load.appendChild(box);
+    var select = el('select', { id: 'ctfTo' }, ['TG', 'TGINT', 'BFS'].map(function (t) { return '<option>' + t + '</option>'; }).join(''));
+    take(box, select, 'Terminal ปลายทาง');
+    [['ctfDate', 'date', 'วันที่ส่ง'], ['ctfTime', 'time', 'เวลา'], ['ctfDriver', 'text', 'ชื่อคนขับ'], ['ctfPlate', 'text', 'ทะเบียนรถ'], ['ctfVehicle', 'text', 'ชนิดรถ'], ['ctfRelease', 'text', 'ผู้ปล่อยสินค้า']].forEach(function (f) {
+      take(box, el('input', { id: f[0], type: f[1], autocomplete: 'off' }), f[2]);
+    });
+    [['ctfPermit', 'ถ่ายรูปเอกสาร Permit'], ['ctfLithium', 'ถ่ายรูปเอกสาร Lithium']].forEach(function (f) {
+      var part = el('div', { id: f[0] + 'Box' }); box.appendChild(part);
+      take(part, el('input', { id: f[0], type: 'file', accept: 'image/*,application/pdf', capture: 'environment', multiple: 'multiple' }), f[1]);
+    });
+    keep(box, [el('button', { type: 'button', id: 'ctfIssueBtn' }, 'ออกใบ Cargo Transfer')]);
+    $('ctfIssueBtn').addEventListener('click', function (event) {
+      var j = job();
+      if (!j) return;
+      runAction(event.currentTarget, async function () {
+        var permit = await filesToCompressedBase64($('ctfPermit'));
+        var lithium = await filesToCompressedBase64($('ctfLithium'));
+        await window.api('/api/outbound/transfer-form', {
+          action: 'issue', houses: [j.houseNumber], transferDate: val('ctfDate'), transferTime: val('ctfTime'), transferFrom: 'WH3', transferTo: val('ctfTo'),
+          driverName: val('ctfDriver'), vehiclePlate: val('ctfPlate'), vehicleType: val('ctfVehicle'), releaseBy: val('ctfRelease'), permitFiles: permit, lithiumFiles: lithium
+        });
+        toast('ออกใบ Cargo Transfer แล้ว');
+      });
+    });
+  }
+  function needsLithiumDoc(j) { try { return lithiumDocStillNeeded(j); } catch (e) { return false; } }
+  // Filled once per House from the queue booking; what someone types after that stays.
+  function fillCtf(j) {
+    $('ctfLithiumBox').hidden = !needsLithiumDoc(j);
+    var box = $('owCtf');
+    if (box.getAttribute('data-house') === j.houseNumber) return;
+    box.setAttribute('data-house', j.houseNumber);
+    var now = new Date(Date.now() + 7 * 3600000).toISOString(), u = user() || {}; // Bangkok time
+    var set = { ctfDate: now.slice(0, 10), ctfTime: now.slice(11, 16), ctfDriver: j.aotDriverName || j.driverName, ctfPlate: j.aotVehiclePlate || j.vehiclePlate, ctfVehicle: j.aotVehicleType || j.vehicleType, ctfRelease: u.name };
+    for (var id in set) $(id).value = set[id] || '';
+    $('ctfTo').value = ['TG', 'TGINT', 'BFS'].indexOf(j.terminalDestination) >= 0 ? j.terminalDestination : 'TG';
+    ['ctfPermit', 'ctfLithium'].forEach(function (id) { if (!hasFile(id)) return; $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); });
+  }
+  function issueCtf(j, key) {
+    var fields = [['ctfDate', 'วันที่ส่ง'], ['ctfTime', 'เวลา'], ['ctfDriver', 'ชื่อคนขับ'], ['ctfPlate', 'ทะเบียนรถ'], ['ctfVehicle', 'ชนิดรถ'], ['ctfRelease', 'ผู้ปล่อยสินค้า']];
+    for (var i = 0; i < fields.length; i++) if (!val(fields[i][0])) return why('ใส่' + fields[i][1] + 'ก่อน', fields[i][0]);
+    if (!hasFile('ctfPermit')) return why('ถ่ายรูปเอกสาร Permit ก่อน', 'ctfPermit');
+    if (needsLithiumDoc(j) && !hasFile('ctfLithium')) return why('ถ่ายรูปเอกสาร Lithium ก่อน', 'ctfLithium');
+    press(j, key, 'ctfIssueBtn');
   }
 
   // In the old form, a button back to the steps.
@@ -347,6 +404,7 @@
         try { showTab('quality'); } catch (e) {}
         if (window.MobileQuality && window.MobileQuality.openFromOutbound) window.MobileQuality.openFromOutbound(j.houseNumber).catch(function (e) { try { toast(e.message); } catch (x) {} });
       }];
+      if (canIssueCtf(j, key, role())) return ['ออกใบ Cargo Transfer', function () { issueCtf(j, key); }];
       return j && j.wh3LoadingStartedAt ? ['โหลดเสร็จ ออกจาก WH3', function () {
         if (!hasFile('preLoadPhoto')) return why('ถ่ายรูปท้ายรถก่อนปิด', 'preLoadPhoto');
         press(j, key, 'loadBayBtn');
@@ -410,7 +468,7 @@
   }
   function busyButton(key, j) {
     var a = action(key, j)[1];
-    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], load: ['loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
+    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], load: ['ctfIssueBtn', 'loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
     return ids.some(function (id) {
       var b = $(id);
       if (b && !b.disabled) clicked[id] = false;
@@ -462,6 +520,11 @@
       ? '<p class="ow-done">✓ เชื่อมบัญชีคนขับแล้ว คนขับจะเห็นปุ่มขาออกในมือถือ</p>'
       : '<div class="ow-block">ชื่อหรือทะเบียนไม่ตรงกับบัญชีคนขับในระบบ คนขับจะไม่เห็นปุ่มขาออก แก้ชื่อคนขับในขั้นจองคิวให้ตรงกับบัญชี</div>';
     if (key === 'load') {
+      var issue = canIssueCtf(j, key, role());
+      // The long form just closed (issued): bring the step and its next button back on screen.
+      if (!issue && !$('owCtf').hidden) setTimeout(showStepTop, 60);
+      $('owCtf').hidden = !issue;
+      if (issue) fillCtf(j);
       $('owLoadInfo').innerHTML = j.wh3LoadingStartedAt ? '<p class="ow-done">✓ เริ่มโหลดเมื่อ ' + esc(time(j.wh3LoadingStartedAt)) + '</p>' : '';
       $('owLoadPhoto').querySelector('label') && ($('owLoadPhoto').querySelector('label').hidden = !j.wh3LoadingStartedAt);
       $('preLoadPhoto').hidden = !j.wh3LoadingStartedAt;
@@ -514,7 +577,7 @@
     if (key === 'scan') renderJobs(); else jobsSig = '';
     stepInfo(key, j);
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
-    var block = key === 'scan' || key === 'done' ? '' : blocker(j, key, all);
+    var block = key === 'scan' || key === 'done' || canIssueCtf(j, key, r) ? '' : blocker(j, key, all);
     var note = block || key === 'scan' || key === 'done' ? '' : notice(j, key, all);
     $('owBlock').hidden = !block && !note; $('owBlock').textContent = block ? '⚠ ' + block : note ? 'ℹ ' + note : '';
     // Not my turn: say who it is waiting for; the step's form stays hidden.

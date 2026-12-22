@@ -2216,6 +2216,9 @@ function renderTransferPreview() {
 }
 
 function openCtfPrint(html, title = "") {
+    // Printing does not issue the form: name the Houses the phone will still stop at loading.
+    const jobs=new Map((state.dashboard?.jobs || []).map(job=>[job.houseNumber,job]));
+    const unissued=[...new Set([...html.matchAll(/data-ctf-house="([^"]+)"/g)].map(m=>m[1]))].filter(h=>jobs.has(h) && !jobs.get(h).cargoTransferIssuedAt);
     const ticket=crypto.randomUUID();
     for(let i=sessionStorage.length-1;i>=0;i--) {
         const key=sessionStorage.key(i);
@@ -2223,7 +2226,7 @@ function openCtfPrint(html, title = "") {
             try { if(Date.now()-JSON.parse(sessionStorage.getItem(key)).at>1800000)sessionStorage.removeItem(key); } catch { sessionStorage.removeItem(key); }
         }
     }
-    sessionStorage.setItem("scdCtfPrint-"+ticket,JSON.stringify({at:Date.now(),html,title}));
+    sessionStorage.setItem("scdCtfPrint-"+ticket,JSON.stringify({at:Date.now(),html,title,unissued}));
     const win=window.open("cargo-transfer-print.html?ticket="+ticket,"_blank");
     if(!win)toast("กรุณาอนุญาตหน้าต่างใหม่เพื่อเปิดหน้าพิมพ์", "error");
 }
