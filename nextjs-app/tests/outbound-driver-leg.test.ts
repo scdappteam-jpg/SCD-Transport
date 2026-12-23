@@ -141,3 +141,17 @@ test('two driver groups: Transport does inbound pickup, Warehouse does outbound'
   assert.match(app, /function assignableUsers\(\) \{\n\s+return [^\n]*!isWarehouseDriver\(user\)/);
   assert.match(app, /const users = warehouseDriverUsers\(\);\n\s+const cur = sel\.value \|\| state\.outboundDriverId;/);
 });
+
+test('outbound jobs are on the "งานของฉัน" screen, Home only links to them', () => {
+  const read = (name: string) => readFileSync(new URL('../public/legacy/' + name, import.meta.url), 'utf8');
+  const html = read('mobile.html'), mobile = read('mobile.js'), wizard = read('driver-wizard.js');
+  const home = html.slice(html.indexOf('id="mnav-home"'), html.indexOf('</section>', html.indexOf('id="mnav-home"')));
+  const pickup = html.slice(html.indexOf('id="tab-pickup"'), html.indexOf('</section>', html.indexOf('id="tab-pickup"')));
+  assert.match(pickup, /id="foOutboundLegCard" hidden/);
+  assert.doesNotMatch(home, /id="foOutboundLegCard"/);
+  assert.match(home, /id="foOutboundLegLink" hidden/);
+  assert.match(mobile, /if \(nav === "work"\) renderDriverOutboundLeg\(false\);/);
+  assert.match(mobile, /foState\.nav === "home" \|\| foState\.nav === "work"\) renderDriverOutboundLeg\(true\)/);
+  assert.match(wizard, /#tab-pickup>:not\(#dwRoot\):not\(#foOutboundLegCard\)\{display:none!important\}/, 'the pickup steps do not hide the card');
+  assert.doesNotMatch(wizard, /CS ยืนยันและออกใบ Cargo/, 'CS no longer approves jobs');
+});

@@ -141,7 +141,13 @@
   }
 
   var css = '' +
-    'body.dw-on #tab-pickup>:not(#dwRoot){display:none!important}' +
+    'body.dw-on #tab-pickup>:not(#dwRoot):not(#foOutboundLegCard){display:none!important}' +
+    // Outbound jobs come first; while a pickup is under way they move below its steps.
+    'body.dw-on #tab-pickup.active.dw-underway{display:flex;flex-direction:column}#tab-pickup.dw-underway>#foOutboundLegCard{order:2}' +
+    // A Warehouse driver with no pickup job sees only the outbound jobs.
+    '#tab-pickup.dw-outbound-only>#dwRoot{display:none}' +
+    // iPhone gives date boxes their own minimum width, which pushed them past the card.
+    '#dwRoot input[type=date]{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:100%;min-width:0;max-width:100%}' +
     // On the driver's work screen only the steps show: no scan box, job summary or latest-job list above or below them.
     'body.dw-on main>#smartScanCard,body.dw-on main>.hero-card,body.dw-on main>section.mobile-panel:not([id]){display:none!important}' +
     '#dwRoot{padding:4px 0 24px}#dwRoot .dw-bar{display:flex;gap:3px;margin:2px 0 10px}#dwRoot .dw-bar i{flex:1;height:6px;border-radius:3px;background:#e2e8f0}' +
@@ -185,7 +191,8 @@
     rootEl.innerHTML = '<div class="dw-bar" id="dwBar"></div><div class="dw-k" id="dwK"></div><h2 class="dw-title" id="dwTitle"></h2>' +
       '<p class="dw-hint" id="dwHint"></p><div id="dwBody"></div><p class="dw-why" id="dwWhy" hidden></p>' +
       '<button type="button" class="dw-go" id="dwGo"></button><div class="dw-sub"><button type="button" id="dwBack">← ย้อนกลับ</button><button type="button" id="dwSkip"></button></div><button type="button" class="dw-switch" id="dwSwitch" hidden>⇄ สลับไปงานอื่น</button>';
-    panel.insertBefore(rootEl, panel.firstChild);
+    var leg = $('foOutboundLegCard');
+    panel.insertBefore(rootEl, leg && leg.parentNode === panel ? leg.nextSibling : panel.firstChild);
     var body = $('dwBody');
     var step = function (key) { var s = el('div', { class: 'dw-step', 'data-step': key, hidden: '' }); body.appendChild(s); return s; };
 
@@ -322,7 +329,7 @@
     var select = $('driverJobSelect'), box = $('dwJobs');
     if (!select || !box) return;
     var options = Array.prototype.filter.call(select.options, function (o) { return o.value && o.value !== 'manual'; });
-    if (!options.length) { box.innerHTML = '<div class="dw-card"><b>ยังไม่มีงานที่มอบหมาย</b><small>งานจะขึ้นเมื่อ CS ยืนยันและออกใบ Cargo แล้ว ลองเปลี่ยนวันที่หรือรอสักครู่</small></div>'; return; }
+    if (!options.length) { box.innerHTML = '<div class="dw-card"><b>ยังไม่มีงานที่มอบหมาย</b><small>งานจะขึ้นเองหลัง Transport ออกใบ Cargo แล้ว ลองเปลี่ยนวันที่หรือรอสักครู่</small></div>'; return; }
     var rows = options.map(function (o) {
       var js = []; try { js = jobsFromSelection(o.value); } catch (e) {}
       var j = js[0] || {};
@@ -468,6 +475,7 @@
   // From the finish screen straight to the next trip: it is selected on the job list, ready for "เริ่มงานนี้".
   function openNextTrip(value) { closeAndSelect(value); }
 
+  function openPickups() { try { return visibleDriverJobs(true).some(function (j) { return !mobileJobCompleted(j); }); } catch (e) { return true; } }
   function render() {
     if (!built) return;
     var key = currentStep();
@@ -493,6 +501,9 @@
       if (key === 'dock') { try { renderMDock(); } catch (e) {} dockTimer = setInterval(function () { try { renderMDock(); } catch (e) {} }, 20000); }
       try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
     }
+    var panel = $('tab-pickup');
+    panel.classList.toggle('dw-underway', ['checkin', 'pick', 'done'].indexOf(key) < 0);
+    panel.classList.toggle('dw-outbound-only', key === 'pick' && (user() || {}).driverGroup === 'Warehouse' && !browsing() && !openPickups());
     var sw = $('dwSwitch');
     if (sw) sw.hidden = SWITCHABLE.indexOf(key) < 0 || !switchTargets(switchRows(), selection()).length;
     if (key === 'pick') {

@@ -1828,6 +1828,14 @@ function applyRoleVisibility() {
     $$(".action-card").forEach(button => {
         button.hidden = !allowed.includes(button.dataset.mobileTab);
     });
+    // Warehouse drivers take goods from WH3 to the Terminal: their job button says so.
+    const jobButton = $('.action-card[data-mobile-tab="pickup"]');
+    const outboundDriver = user?.role === "Driver" && user.driverGroup === "Warehouse";
+    if (jobButton && outboundDriver !== (jobButton.dataset.outbound === "1")) {
+        jobButton.dataset.outbound = outboundDriver ? "1" : "";
+        jobButton.querySelector("b").textContent = outboundDriver ? "งานขาออก" : "Pickup";
+        jobButton.querySelector("small").textContent = outboundDriver ? "ส่ง Terminal" : "รับสินค้า";
+    }
     const active = $(".action-card.active:not([hidden])")?.dataset.mobileTab;
     showTab(active || allowed[0] || "pickup");
 }
@@ -3956,6 +3964,7 @@ function showMnav(nav, opts) {
         });
     }
     if (nav === "home") renderMHome();
+    if (nav === "work") renderDriverOutboundLeg(false);
     if (nav === "map") renderMMap(true);
     if (nav === "docs") renderMDocs();
     if (nav === "profile") renderMProfile();
@@ -4499,8 +4508,7 @@ async function loadDriverOutboundLeg(force) {
 // look again every 30 s, and at once when the driver comes back to the app.
 function refreshDriverOutboundLeg() {
     if (document.hidden || outboundLegState.busy || currentUser()?.role !== "Driver") return;
-    if (foState.nav === "home") renderDriverOutboundLeg(true);
-    else if (foState.nav === "work") loadDriverOutboundLeg(true);
+    if (foState.nav === "home" || foState.nav === "work") renderDriverOutboundLeg(true);
 }
 
 // Pickup jobs: load the list again only when the server says it changed. Nothing the driver is
@@ -4584,13 +4592,25 @@ function driverOutboundLegHtml(runs) {
     }).join("");
 }
 
+// The jobs themselves are on "งานของฉัน"; Home only says how many are open and leads there.
+function renderOutboundLegLink(runs) {
+    const link = $("#foOutboundLegLink");
+    if (!link) return;
+    const houses = runs.filter(run => run.next !== "done").reduce((sum, run) => sum + run.houses.length, 0);
+    link.hidden = !houses;
+    if (!houses) return;
+    link.innerHTML = `<span><b>งานขาออก ส่ง Terminal</b><small>${houses} House</small></span><strong>เปิดงาน →</strong>`;
+    link.onclick = () => { showMnav("work"); showTab("pickup"); $("#foOutboundLegCard").scrollIntoView({ block: "start" }); };
+}
+
 async function renderDriverOutboundLeg(force, saved = false) {
     const card = $("#foOutboundLegCard");
     const user = currentUser();
     if (!card) return;
-    if (!user || user.role !== "Driver") { card.hidden = true; return; }
+    if (!user || user.role !== "Driver") { card.hidden = true; renderOutboundLegLink([]); return; }
     const runs = await loadDriverOutboundLeg(force);
     if (currentUser()?.id !== user.id) return;
+    renderOutboundLegLink(runs);
     const empty = !runs.length;
     card.hidden = empty && user.driverGroup !== "Warehouse";
     if (card.hidden) return;
@@ -5780,7 +5800,13 @@ function foCloseMore() {
     if (!nav) return;
     nav.addEventListener("click", e => {
         const btn = e.target.closest("button[data-mnav],a[data-mnav]");
-        if (btn) { showMnav(btn.dataset.mnav); return; }
+        if (btn) {
+            showMnav(btn.dataset.mnav);
+            // Already checked in: "งานของฉัน" opens the driver's jobs, not the check-in page.
+            const shift = foMyRecordToday() || attState.currentRecord;
+            if (btn.dataset.mnav === "work" && currentUser()?.role === "Driver" && shift && !shift.checkOutTime) showTab("pickup");
+            return;
+        }
         if (e.target.closest("#foMoreBtn")) foOpenMore();
     });
     document.getElementById("foMoreClose")?.addEventListener("click", foCloseMore);
