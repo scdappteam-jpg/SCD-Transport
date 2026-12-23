@@ -9,6 +9,7 @@
 
 const attendanceShift = require("./attendance-shift.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
 const attendanceOvertime = require("./attendance-overtime.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
+const checkinAnywhere = require("./checkin-anywhere.cjs"); // eslint-disable-line @typescript-eslint/no-require-imports -- CommonJS server module
 
 const EXEMPT_ROLES = new Set(["Driver"]);
 const NON_STAFF_ROLES = new Set(["EI_Customer", "Customer"]);
@@ -102,6 +103,7 @@ function distanceOutside(lat, lon, polygon) {
 function applies(db, user, record) {
     if (!settings(db).enabled || !user || !record) return false;
     if (EXEMPT_ROLES.has(user.role) || NON_STAFF_ROLES.has(user.role)) return false;
+    if (checkinAnywhere.reason(db, user)) return false; // may work anywhere: truck drivers and test accounts
     return record.isSimulation !== true && !record.testHouse;
 }
 

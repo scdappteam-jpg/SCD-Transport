@@ -301,6 +301,21 @@ test('employee can preview whether GPS is inside the assigned check-in radius wi
     assert.deepEqual(db, before);
 });
 
+test('a test account checks in and out away from every site', async () => {
+    const db = fixture();
+    const user = db.users.find((row: { id: string }) => row.id === 'other') as Record<string, unknown>;
+    Object.assign(user, { role: 'Team_Transport', isTestAccount: true });
+    const outside = { userId: 'other', gpsLat: 13.8, gpsLon: 100.5, accuracy: 12 };
+    const preview = await request(db, 'other', '/api/attendance/location-status?latitude=13.8&longitude=100.5', {}, 'GET');
+    assert.equal(preview.body.canCheckIn, true);
+    assert.equal(preview.body.geofenceExemptionReason, 'test');
+    const checkin = await request(db, 'other', '/api/attendance/checkin', outside);
+    assert.equal(checkin.status, 200);
+    assert.notEqual(checkin.body.record.attendanceStatus, 'driver_mobile');
+    const checkout = await request(db, 'other', '/api/attendance/checkout', outside, 'POST', '2026-11-01T03:10:00.000Z');
+    assert.equal(checkout.status, 200);
+});
+
 test('drivers can check in outside the geofence while GPS evidence and history remain enabled', async () => {
     const db = fixture();
     const outside = { userId: 'driver', gpsLat: 13.8, gpsLon: 100.5, accuracy: 12 };

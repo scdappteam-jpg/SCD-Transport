@@ -28,8 +28,11 @@ function profileOf(db, user) {
 
 // Shift period from the shift start: 04:00-11:59 morning, 12:00-17:59
 // afternoon, 18:00-03:59 night. Drivers check in without a shift.
+// WH drivers check in at WH3 (status normal) but still have no shift.
+const isDriverRecord = record => record.attendanceStatus === 'driver_mobile' || record.role === 'Driver';
+
 function periodOf(record) {
-    if (record.attendanceStatus === 'driver_mobile') return 'driver';
+    if (isDriverRecord(record)) return 'driver';
     const m = /^(\d{2}):\d{2}$/.exec(String(record.shiftStart || ''));
     if (!m) return '';
     const h = Number(m[1]);
@@ -96,8 +99,9 @@ function dayView(db, actor, date, { canView, nowIso = new Date().toISOString() }
             checkInTime: record.checkInTime,
             checkOutTime: record.checkOutTime || '',
             lateMinutes: Math.max(0, Math.round(Number(record.shiftLateMinutes) || 0)),
-            location: String(record.checkInLocationName || record.zone || ''),
-            driver: record.attendanceStatus === 'driver_mobile',
+            // Allowed to check in anywhere: do not name the nearest site as if they were there.
+            location: record.geofenceExempt && record.attendanceStatus === 'outside_zone' ? 'นอกจุด (อนุญาต)' : String(record.checkInLocationName || record.zone || ''),
+            driver: isDriverRecord(record),
             period: periodOf(record),
             closedBySystem: record.missingCheckOut === true,
         }))
