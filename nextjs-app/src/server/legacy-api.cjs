@@ -11013,7 +11013,7 @@ async function handleApi(req, res, pathname) {
             checkInDistanceMeters: nearestLocation ? Math.round(nearestLocation.distanceMeters) : null,
             geofenceExempt,
             geofenceExemptionReason,
-            attendanceStatus: geofenceExempt ? "driver_mobile" : nearestLocation ? (insideAllowedRadius ? "normal" : "outside_zone") : "location_not_configured",
+            attendanceStatus: geofenceExemptionReason === "driver" ? "driver_mobile" : nearestLocation ? (insideAllowedRadius ? "normal" : "outside_zone") : "location_not_configured",
             checkOutTime: null,
             checkOutPhoto: null,
             checkOutLat: null,

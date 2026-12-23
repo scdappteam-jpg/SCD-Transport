@@ -54,8 +54,11 @@ test('admin is refused beyond 200 m of Robinson Lat Krabang', () => {
     assert.throws(() => hr.attendanceLocation(robinsonDb(), 'A1', 13.7222, 100.7249486), /นอกจุดลงเวลา/);
 });
 
-test('outside 300 m the test account is refused too', () => {
-    assert.throws(() => hr.attendanceLocation(db(), 'T1', 13.7100, 100.7494706), /นอกจุดลงเวลา/);
+test('outside every site a test account may still check in', () => {
+    const r = hr.attendanceLocation(db(), 'T1', 18.79, 98.98);
+    assert.equal(r.geofenceExempt, true);
+    assert.equal(r.geofenceExemptionReason, 'test');
+    assert.equal(r.insideAllowedRadius, false);
 });
 
 test('the test site never becomes the WH3 point or a real site', () => {

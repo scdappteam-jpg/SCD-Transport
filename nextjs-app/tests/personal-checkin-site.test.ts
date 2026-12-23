@@ -30,7 +30,8 @@ test('the personal site works even when the employee has other assigned sites', 
 
 test('other staff, test accounts and Admin cannot use someone else\'s personal site', () => {
     for (const id of ['E001', 'T1', 'A1']) {
-        assert.throws(() => hr.attendanceLocation(db(), id, at150m[0], at150m[1]), /นอกจุดลงเวลา/, id);
+        // Test accounts may check in anywhere, but the personal site is still not theirs.
+        if (id !== 'T1') assert.throws(() => hr.attendanceLocation(db(), id, at150m[0], at150m[1]), /นอกจุดลงเวลา/, id);
         assert.equal(hr.attendanceLocation(db(), id, at150m[0], at150m[1], { enforce: false }).nearestLocation.id, 'LOC-WH3', id);
     }
 });

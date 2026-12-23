@@ -1,3 +1,6 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
+const checkinAnywhere = require('./checkin-anywhere.cjs');
+
 function fail(message, statusCode = 403) {
     throw Object.assign(new Error(message), { statusCode });
 }
@@ -140,7 +143,8 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
     };
     const latitude = coordinate(latitudeValue, 90), longitude = coordinate(longitudeValue, 180);
     const employee = (db.users || []).find(user => user.id === employeeId);
-    const geofenceExempt = employee?.role === 'Driver';
+    const geofenceExemptionReason = checkinAnywhere.reason(db, employee);
+    const geofenceExempt = geofenceExemptionReason !== '';
     const assigned = db.hr?.employeeProfiles?.[employeeId]?.assignedLocationIds || [];
     const radians = value => value * Math.PI / 180;
     // Test accounts and Admin may use test-only sites even when they have assigned sites.
@@ -170,7 +174,7 @@ function attendanceLocation(db, employeeId, latitudeValue, longitudeValue, optio
         enforcementEnabled,
         globalEnforcementEnabled,
         geofenceExempt,
-        geofenceExemptionReason: geofenceExempt ? 'driver' : ''
+        geofenceExemptionReason
     };
 }
 

@@ -96,7 +96,8 @@ function dayView(db, actor, date, { canView, nowIso = new Date().toISOString() }
             checkInTime: record.checkInTime,
             checkOutTime: record.checkOutTime || '',
             lateMinutes: Math.max(0, Math.round(Number(record.shiftLateMinutes) || 0)),
-            location: String(record.checkInLocationName || record.zone || ''),
+            // Allowed to check in anywhere: do not name the nearest site as if they were there.
+            location: record.geofenceExempt && record.attendanceStatus === 'outside_zone' ? 'นอกจุด (อนุญาต)' : String(record.checkInLocationName || record.zone || ''),
             driver: record.attendanceStatus === 'driver_mobile',
             period: periodOf(record),
             closedBySystem: record.missingCheckOut === true,
