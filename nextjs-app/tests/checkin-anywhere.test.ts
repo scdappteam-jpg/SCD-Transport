@@ -10,6 +10,7 @@ const dashboard = require('../src/server/attendance-dashboard.cjs');
 
 const users = [
     { id: 'drv', role: 'Driver' }, { id: 'wdrv', role: 'Driver', driverGroup: 'Warehouse' },
+    { id: 'sitwdrv', role: 'Driver', driverGroup: 'Warehouse', code: 'SIT_WDRV_01', isTestAccount: true }, { id: 'whemp', role: 'Employee', code: 'SCD907' },
     { id: 'sit', role: 'WH3_TeamLeader', code: 'SIT_WHL_01', isTestAccount: true },
     { id: 'sitplain', role: 'Team_Transport', code: 'SIT_TRANSPORT_02', name: 'SIT_Transport_02' },
     { id: 'empdrv', role: 'Employee', code: 'SCD901' }, { id: 'six', role: 'Employee', code: 'SCD902' }, { id: 'eng', role: 'Employee', code: 'SCD903' },
@@ -22,6 +23,7 @@ const db = {
         settings: { attendance: { enforceAssignedLocations: true } },
         checkInLocations: [{ id: 'W', name: 'WH3', latitude: 13.7044, longitude: 100.7511, radiusMeters: 100 }],
         employeeProfiles: {
+            whemp: { ...position('ขับรถ'), department: 'คลังสินค้า WH3' },
             empdrv: position('ขับรถ'), six: position('ขับ 6 ล้อ (ชุด A)'), eng: position('Driver'),
             lift: position('หัวหน้าทีมหาของ (โฟล์คลิฟท์) ทีม A'), clerk: position('ธุรการ / แมสเซนเจอร์')
         }
@@ -29,8 +31,8 @@ const db = {
 };
 const FAR = { latitude: 18.79, longitude: 98.98 };
 
-test('every driver and test account can check in and out anywhere', () => {
-    for (const id of ['drv', 'wdrv', 'sit', 'sitplain', 'empdrv', 'six', 'eng']) {
+test('Transport drivers and test accounts can check in and out anywhere', () => {
+    for (const id of ['drv', 'sitwdrv', 'sit', 'sitplain', 'empdrv', 'six', 'eng']) {
         const r = hr.attendanceLocation(db, id, FAR.latitude, FAR.longitude);
         assert.equal(r.geofenceExempt, true, id);
         assert.equal(r.insideAllowedRadius, false, id);
@@ -38,8 +40,8 @@ test('every driver and test account can check in and out anywhere', () => {
     assert.deepEqual(['drv', 'sit', 'empdrv'].map(id => anywhere.reason(db, users.find(u => u.id === id))), ['driver', 'test', 'driver-job']);
 });
 
-test('everyone else still has to be at their site', () => {
-    for (const id of ['lift', 'clerk', 'admin']) {
+test('WH drivers and everyone else have to be at their site', () => {
+    for (const id of ['wdrv', 'whemp', 'lift', 'clerk', 'admin']) {
         assert.throws(() => hr.attendanceLocation(db, id, FAR.latitude, FAR.longitude), /นอกจุดลงเวลา/, id);
         assert.equal(hr.attendanceLocation(db, id, 13.7044, 100.7511).insideAllowedRadius, true, id);
     }
@@ -55,7 +57,10 @@ test('they do not set off "outside the work area" alerts', () => {
 test('the attendance page does not name a site the driver was not at', () => {
     const at = '2026-12-23T02:00:00.000Z';
     const row = { id: 'A1', userId: 'empdrv', date: '2026-12-23', checkInTime: at, checkInLocationName: 'WH3', geofenceExempt: true, attendanceStatus: 'outside_zone', shiftStart: '09:00' };
-    const view = dashboard.dayView({ ...db, attendance: [row] }, users[9], '2026-12-23', { canView: () => true, nowIso: at });
+    const view = dashboard.dayView({ ...db, attendance: [row] }, users.find(u => u.id === 'admin'), '2026-12-23', { canView: () => true, nowIso: at });
     assert.equal(view.rows[0].location, 'นอกจุด (อนุญาต)');
     assert.equal(view.rows[0].period, 'morning', 'keeps the shift the driver picked');
+    const wh = { id: 'A2', userId: 'wdrv', role: 'Driver', date: '2026-12-23', checkInTime: at, checkInLocationName: 'WH3', attendanceStatus: 'normal' };
+    const whView = dashboard.dayView({ ...db, attendance: [wh] }, users.find(u => u.id === 'admin'), '2026-12-23', { canView: () => true, nowIso: at });
+    assert.deepEqual([whView.rows[0].driver, whView.rows[0].period, whView.rows[0].location], [true, 'driver', 'WH3'], 'a WH driver still counts as a driver without a shift');
 });
