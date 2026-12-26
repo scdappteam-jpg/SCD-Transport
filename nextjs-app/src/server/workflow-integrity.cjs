@@ -41,6 +41,7 @@ function inbound(job,phase,payload={}) {
 function terminal(job,payload={},complete=false) {
     if (!job.csConfirmed || job.csRejected) fail(`House ${job.houseNumber} ยังไม่ผ่าน CS`);
     if (!receipts.house(job).complete) fail(`House ${job.houseNumber} ยังไม่ยืนยันยอดรับจริงครบที่ WH3`);
+    require('./terminal-reject.cjs').assertNone(job);
     if (!job.terminalArrivedAt) fail('ต้องยืนยันถึง Terminal ก่อนเริ่มหรือบันทึกการชั่ง');
     if (payload.packing && (job.invoiceId || ['InvoiceSent','Billed'].includes(job.status))) fail('งานมีเอกสารวางบิลแล้ว ต้องตรวจฝ่ายบัญชีก่อนแก้ Packing');
     if (complete && !payload.packing) {

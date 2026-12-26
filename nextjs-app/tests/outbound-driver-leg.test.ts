@@ -58,6 +58,8 @@ test('one tap covers the whole truck, in order, only for the assigned driver', (
   assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'docs' }, 'T1'), /เปิดประตูลงของ/, 'unloading comes before the documents');
   rec(db, d1, { houseNumber: 'H1', event: 'open' }, '2026-12-19T04:00:00Z');
   rec(db, d1, { houseNumber: 'H1', event: 'unloaded' }, '2026-12-19T05:00:00Z');
+  assert.throws(() => rec(db, d1, { houseNumber: 'H1', event: 'docs' }, 'T1'), /เซ็นใบ Cargo/, 'the signed form is photographed before it goes in the basket');
+  rec(db, d1, { houseNumber: 'H1', event: 'signed' }, '2026-12-19T05:30:00Z');
   rec(db, d1, { houseNumber: 'H1', event: 'docs' }, '2026-12-19T06:00:00Z');
   runs = leg.runsFor(db, 'd1', Date.parse('2026-12-19T07:00:00Z'));
   assert.equal(runs[0].next, 'done');
@@ -105,7 +107,7 @@ test('the server, the driver phone and the WH3/Terminal steps are wired up', () 
   assert.match(api, /req\.method === "POST" && pathname === "\/api\/outbound\/driver-leg"/);
   assert.match(html, /id="foOutboundLegCard" hidden/);
   assert.match(mobile, /renderDriverOutboundLeg\(false\);\n\s+const rec = foMyRecordToday\(\);/);
-  for (const label of ['ออกรถจาก WH3 แล้ว', 'ถึงทางเข้า Terminal แล้ว', 'ถึงจุดลงของ เปิดประตูแล้ว', 'ลงของเสร็จแล้ว', 'ส่งเอกสารกลับ WH3 แล้ว']) assert.ok(mobile.includes(label), label);
+  for (const label of ['ออกรถจาก WH3 แล้ว', 'ถึงทางเข้า Terminal แล้ว', 'ถึงจุดลงของ เปิดประตูแล้ว', 'ลงของเสร็จแล้ว', 'Terminal เซ็นใบ Cargo แล้ว', 'ใส่ตะกร้าแล้ว จบงาน', 'รับของ Reject แล้ว กลับ WH3']) assert.ok(mobile.includes(label), label);
   assert.match(wizard, /คนขับแจ้งถึง Terminal/);
   assert.match(wizard, /เชื่อมบัญชีคนขับแล้ว/);
 });

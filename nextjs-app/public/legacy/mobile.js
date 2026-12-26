@@ -2075,7 +2075,11 @@ function lithiumDocStillNeeded(job) {
 }
 
 // What WH3 already confirmed comes pre-ticked at the Terminal; Check House only unticks what is missing.
-const WH3_TO_TERMINAL_DOC = { permit: "permit", outbound_weighing_slip: "weigh_slip", airline_specific: "airline", security_original: "security", lithium_document: "lithium_doc" };
+const WH3_TO_TERMINAL_DOC = { permit: "permit", lithium_document: "lithium_doc" };
+// Same rule as src/server/outbound-documents.cjs.
+function outboundNeedsLithium(job) {
+    return Boolean(job?.requiresLithiumDocs || /lithium|battery/i.test(String(job?.productType || job?.pickupCase || "")));
+}
 function prefillTerminalDocChecks(job) {
     if (!job || $("#terminalHouse")?.dataset.docPrefill === job.houseNumber) return;
     const done = new Set(Object.entries(WH3_TO_TERMINAL_DOC).filter(([wh3]) => (job.wh3PreDispatchChecklist || []).includes(wh3)).map(([, terminal]) => terminal));
@@ -2093,11 +2097,9 @@ function updateTerminalRequirements() {
         BFS: "BFS: ระวังคิว/รถพ่วง เป้าลงสินค้า 30 นาที รวมงานสินค้าเดียวกันหลายคัน"
     };
     if ($("#terminalProfileNote")) $("#terminalProfileNote").textContent = terminalNotes[terminal] || terminalNotes.TG;
-    $$(".bfs-only-check").forEach(item => {
-        item.style.display = terminal === "BFS" ? "" : "none";
-    });
-    $$(".tgint-only-check").forEach(item => {
-        item.style.display = terminal === "TGINT" ? "" : "none";
+    const needsLithium = outboundNeedsLithium(job);
+    $$(".lithium-only-check").forEach(item => {
+        item.style.display = needsLithium ? "" : "none";
     });
     const aotLink = $("#mobileAotQueueLink");
     if (aotLink) {
@@ -2619,15 +2621,13 @@ function bindEvents() {
             throw new Error("ต้องแนบเอกสารลิเธียม / Lithium document required");
         }
         const checkedDocs = $$(".terminal-doc-check:checked").map(cb => cb.value);
-        const requiredDocs = [ "permit", "cargo_transfer", "weigh_slip", "airline", "security" ];
+        const requiredDocs = [ "cargo_transfer", "permit", ...(outboundNeedsLithium(job) ? [ "lithium_doc" ] : []) ];
         const missingDocs = requiredDocs.filter(d => !checkedDocs.includes(d));
         if (missingDocs.length > 0) {
             const labels = {
                 permit: "Permit",
-                cargo_transfer: "Cargo Transfer",
-                weigh_slip: "ใบชั่ง",
-                airline: "ใบ Airline",
-                security: "ใบ Security"
+                cargo_transfer: "ใบ Cargo (Airway Bill)",
+                lithium_doc: "ใบ Lithium"
             };
             throw new Error("ยังไม่ติ๊ก: " + missingDocs.map(d => labels[d]).join(", "));
         }
@@ -2677,7 +2677,7 @@ function bindEvents() {
     }));
     $("#wh3DispatchCheckBtn")?.addEventListener("click", event => runAction(event.currentTarget, async () => {
         const evidenceFiles = await filesToCompressedBase64($("#wh3DispatchEvidence"));
-        const checklist = $$(".wh3-dispatch-check:checked").map(item => item.value);
+        const checklist = $$(".wh3-dispatch-check:checked").map(item => item.value).filter(value => value !== "lithium_document" || outboundNeedsLithium(findAnyJob(terminalHouseValue())));
         await api("/api/outbound/wh3-dispatch-check", {
             houseNumber: terminalHouseValue(),
             userId: state.currentUserId,
@@ -4481,14 +4481,15 @@ const OUTBOUND_LEG_STEPS = [
     { key: "arrive", label: "ถึงทางเข้า Terminal", photo: "ถ่ายรูปที่ทางเข้า Terminal", button: "ถึงทางเข้า Terminal แล้ว" },
     { key: "open", label: "เปิดประตูลงของ", photo: "ถ่ายรูปตอนเปิดประตู ที่จุดลงของ", button: "ถึงจุดลงของ เปิดประตูแล้ว" },
     { key: "unloaded", label: "ลงของเสร็จ", photo: "ถ่ายรูปหลังลงของเสร็จ", button: "ลงของเสร็จแล้ว" },
-    { key: "docs", label: "ส่งเอกสารกลับ WH3", photo: "ถ่ายรูปใบงานจริงที่เตรียมส่งกลับ ให้ครบทุกใบ", button: "ส่งเอกสารกลับ WH3 แล้ว" }
+    { key: "signed", label: "Terminal เซ็นใบ Cargo", photo: "ให้ Terminal เซ็นใบ Cargo แล้วถ่ายรูปใบที่เซ็น", button: "Terminal เซ็นใบ Cargo แล้ว" },
+    { key: "docs", label: "ส่งใบ Cargo กลับ WH3", photo: "ใส่ใบ Cargo ที่เซ็นแล้วลงตะกร้าที่ WH3 แล้วถ่ายรูป", button: "ใส่ตะกร้าแล้ว จบงาน" },
 ];
-let outboundLegState = { runs: [], at: 0, busy: false, userId: "", failed: false };
+let outboundLegState = { rejects: [], runs: [], at: 0, busy: false, userId: "", failed: false };
 
 async function loadDriverOutboundLeg(force) {
     const userId = currentUser()?.id || "";
     // Another driver signed in on the same phone: never show the last driver's jobs.
-    if (outboundLegState.userId !== userId) outboundLegState = { ...outboundLegState, runs: [], at: 0, userId, failed: false };
+    if (outboundLegState.userId !== userId) outboundLegState = { ...outboundLegState, runs: [], rejects: [], at: 0, userId, failed: false };
     const before = outboundLegState.at;
     if (!force && Date.now() - before < 25e3) return outboundLegState.runs;
     try {
@@ -4496,7 +4497,7 @@ async function loadDriverOutboundLeg(force) {
         if (userId === (currentUser()?.id || "")) refreshDriverPickupJobs(res.pickupSignature);
         // A step saved, or another driver signed in, while this was loading: keep the newer state.
         if (outboundLegState.userId === userId && outboundLegState.at === before && !outboundLegState.busy) {
-            outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], at: Date.now(), failed: false };
+            outboundLegState = { ...outboundLegState, runs: Array.isArray(res.runs) ? res.runs : [], rejects: Array.isArray(res.rejects) ? res.rejects : [], at: Date.now(), failed: false };
         }
     } catch (e) {
         if (outboundLegState.userId === userId) outboundLegState = { ...outboundLegState, failed: true };
@@ -4581,6 +4582,8 @@ function driverOutboundLegHtml(runs) {
         const nextStep = OUTBOUND_LEG_STEPS.find(step => step.key === run.next);
         const pick = many ? `<p class="fo-leg-photo">เลือก House ที่ทำพร้อมกัน</p>${group.map(r => `<label class="fo-leg-pick"><input type="checkbox" class="fo-leg-house" value="${escapeHtmlMobile(r.houses[0])}" checked><span>${escapeHtmlMobile(r.houses.join(", "))}</span></label>`).join("")}` : "";
         const hint = run.next === "docs" ? "มีกี่ใบถ่ายให้ครบ กดถ่ายเพิ่มได้" + (many ? " · ใช้กับทุก House ที่เลือก" : "") : many ? "ถ่ายครั้งเดียว ใช้กับทุก House ที่เลือก" : "ถ่ายได้หลายรูป";
+        // The papers to carry are named before the truck leaves; the Terminal needs nothing else.
+        const papers = run.next === "depart" ? `<p class="fo-leg-wait">เอกสารที่ต้องถือไป: ใบ Cargo (Airway Bill), ใบ Permit${group.some(r => r.lithium) ? ", ใบ Lithium" : ""}</p>` : "";
         const action = run.next === "wait-load"
             ? `<p class="fo-leg-wait">รอ WH3 กด "โหลดเสร็จ ออกจาก WH3" ก่อน</p>`
             : nextStep ? `${pick}<p class="fo-leg-photo">${nextStep.photo}<small>${hint}</small></p><input type="file" class="fo-leg-file" accept="image/*" capture="environment" multiple data-title="${nextStep.photo}" hidden><button type="button" class="fo-leg-btn" data-house="${escapeHtmlMobile(run.houses[0])}" data-event="${nextStep.key}">${nextStep.button}</button>`
@@ -4588,7 +4591,7 @@ function driverOutboundLegHtml(runs) {
         return `<div class="fo-leg-run">
           <div class="fo-leg-title"><b>${many ? group.reduce((sum, r) => sum + r.houses.length, 0) + " House" : escapeHtmlMobile(run.houses.join(", "))}</b><span>${escapeHtmlMobile([run.terminal && "ไป " + run.terminal, run.plate, !many && run.queueNo && "คิว " + run.queueNo].filter(Boolean).join(" · "))}</span></div>
           <ol class="fo-leg-steps">${steps.map(step => `<li class="${step.at ? "done" : ""}"><span>${step.label}</span><b>${step.at || "—"}</b></li>`).join("")}</ol>
-          ${action}</div>`;
+          ${papers}${action}</div>`;
     }).join("");
 }
 
@@ -4596,7 +4599,7 @@ function driverOutboundLegHtml(runs) {
 function renderOutboundLegLink(runs) {
     const link = $("#foOutboundLegLink");
     if (!link) return;
-    const houses = runs.filter(run => run.next !== "done").reduce((sum, run) => sum + run.houses.length, 0);
+    const houses = runs.filter(run => run.next !== "done").reduce((sum, run) => sum + run.houses.length, 0) + (runs.rejects || []).length;
     link.hidden = !houses;
     if (!houses) return;
     link.innerHTML = `<span><b>งานขาออก ส่ง Terminal</b><small>${houses} House</small></span><strong>เปิดงาน →</strong>`;
@@ -4610,8 +4613,9 @@ async function renderDriverOutboundLeg(force, saved = false) {
     if (!user || user.role !== "Driver") { card.hidden = true; renderOutboundLegLink([]); return; }
     const runs = await loadDriverOutboundLeg(force);
     if (currentUser()?.id !== user.id) return;
-    renderOutboundLegLink(runs);
-    const empty = !runs.length;
+    const rejects = outboundLegState.rejects;
+    renderOutboundLegLink(Object.assign([...runs], { rejects }));
+    const empty = !runs.length && !rejects.length;
     card.hidden = empty && user.driverGroup !== "Warehouse";
     if (card.hidden) return;
     if (!document.getElementById("foLegStyle")) {
@@ -4625,7 +4629,7 @@ async function renderDriverOutboundLeg(force, saved = false) {
         document.head.appendChild(style);
     }
     // Home redraws often: leave the card alone while nothing changed or photos are waiting to be sent.
-    const signature = JSON.stringify([user.id, runs, empty && outboundLegState.failed]);
+    const signature = JSON.stringify([user.id, runs, rejects, empty && outboundLegState.failed]);
     if (card.dataset.signature === signature) return;
     const holding = [...card.querySelectorAll(".fo-leg-file")].some(input => input.files?.length);
     if (holding && !saved && card.dataset.user === user.id) return;
@@ -4644,9 +4648,44 @@ async function renderDriverOutboundLeg(force, saved = false) {
         });
         return;
     }
-    card.innerHTML = driverOutboundLegHtml(runs);
+    card.innerHTML = driverRejectHtml(rejects) + (runs.length ? driverOutboundLegHtml(runs) : "");
     card.querySelectorAll(".fo-leg-file").forEach(input => window.LivePhoto?.attach(input, { title: input.dataset.title }));
-    card.querySelectorAll(".fo-leg-btn").forEach(button => button.addEventListener("click", () => pressDriverOutboundLeg(button)));
+    card.querySelectorAll(".fo-leg-btn").forEach(button => button.addEventListener("click", () => button.dataset.reject ? pressDriverReject(button) : pressDriverOutboundLeg(button)));
+}
+
+// Goods the Terminal rejected: the driver takes the printed document there and brings the goods back.
+function driverRejectHtml(rejects) {
+    if (!rejects.length) return "";
+    return `<div class="fo-card-head"><strong>รับของ Reject กลับ WH3</strong><span>${rejects.length} House</span></div>` + rejects.map(item => `<div class="fo-leg-run">
+          <div class="fo-leg-title"><b>${escapeHtmlMobile(item.house)}</b><span>${escapeHtmlMobile([item.terminal && "ที่ " + item.terminal, item.reason, item.note].filter(Boolean).join(" · "))}</span></div>
+          <p class="fo-leg-wait">ถือเอกสาร Reject ที่ WH3 พิมพ์ให้ ไปยืนยันกับ Terminal แล้วรับของกลับ</p>
+          <p class="fo-leg-photo">ถ่ายรูปของที่รับคืน และเอกสารที่ Terminal ยืนยัน<small>ถ่ายได้หลายรูป</small></p>
+          <input type="file" class="fo-leg-file" accept="image/*" capture="environment" multiple data-title="ถ่ายรูปของที่รับคืน และเอกสารที่ Terminal ยืนยัน" hidden>
+          <button type="button" class="fo-leg-btn" data-reject="${escapeHtmlMobile(item.house)}">รับของ Reject แล้ว กลับ WH3</button></div>`).join("");
+}
+
+async function pressDriverReject(button) {
+    if (outboundLegState.busy) return;
+    const input = button.closest(".fo-leg-run")?.querySelector(".fo-leg-file"), label = button.textContent;
+    if (!input?.files?.length) return toast("ถ่ายรูปของที่รับคืน และเอกสารที่ Terminal ยืนยัน อย่างน้อย 1 รูปก่อน");
+    if (input.files.length > 10) return toast("แนบได้ไม่เกิน 10 รูป");
+    outboundLegState.busy = true;
+    button.disabled = true;
+    button.textContent = "กำลังบันทึก…";
+    let saved = false;
+    try {
+        const res = await api("/api/outbound/terminal-reject", { houseNumber: button.dataset.reject, action: "collected", files: await filesToCompressedBase64(input) });
+        outboundLegState = { ...outboundLegState, rejects: Array.isArray(res.rejects) ? res.rejects : [], at: Date.now() };
+        saved = true;
+        toast("บันทึกแล้ว นำของกลับไปเก็บที่ WH3");
+    } catch (e) {
+        toast(e.message || "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง");
+    } finally {
+        outboundLegState.busy = false;
+        button.disabled = false;
+        button.textContent = label;
+        renderDriverOutboundLeg(false, saved);
+    }
 }
 
 async function pressDriverOutboundLeg(button) {

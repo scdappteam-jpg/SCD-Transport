@@ -1,22 +1,24 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 // The driver's own buttons on the outbound leg, WH3 -> Terminal -> documents back at WH3.
 // WH3 and Terminal already record loading and arrival; these add the driver's side:
-// left WH3, reached the Terminal gate, doors open at the unloading point, unloading done, and
-// documents handed back at WH3, each with one or more photos. One tap covers every House on
+// left WH3, reached the Terminal gate, doors open at the unloading point, unloading done, the
+// Cargo form signed by the Terminal, and that form handed back at WH3 (basket), each with one or more photos. One tap covers every House on
 // the same truck (the Cargo Transfer group). The driver account is linked when the AOT
 // queue is booked or the Cargo Transfer is issued, by matching the typed driver name,
 // employee code or vehicle plate to exactly one active Warehouse driver account
 // (Transport drivers do inbound pickup only).
 const driverGroup = require('./driver-group.cjs');
 const cargoTransfer = require('./cargo-transfer.cjs');
+const outboundDocuments = require('./outbound-documents.cjs');
 const EVENTS = {
     depart: { field: 'driverDepartedWh3At', label: 'ออกรถจาก WH3', photo: 'รูปรถปิดประตูแล้ว', fileType: 'DriverDepartPhoto', activity: 'DriverDepartedWH3' },
     arrive: { field: 'driverArrivedTerminalAt', label: 'ถึงทางเข้า Terminal', photo: 'รูปที่ทางเข้า Terminal', fileType: 'DriverTerminalGatePhoto', activity: 'DriverArrivedTerminal' },
     open: { field: 'driverUnloadOpenedAt', label: 'เปิดประตูลงของ', photo: 'รูปตอนเปิดประตูที่จุดลงของ', fileType: 'DriverDoorOpenPhoto', activity: 'DriverUnloadOpened' },
     unloaded: { field: 'driverUnloadedAt', label: 'ลงของเสร็จ', photo: 'รูปหลังลงของเสร็จ', fileType: 'DriverUnloadDonePhoto', activity: 'DriverUnloaded' },
-    docs: { field: 'docsReturnedWh3At', label: 'ส่งเอกสารกลับ WH3', photo: 'รูปเอกสารที่ส่งกลับ', fileType: 'DriverReturnDocPhoto', activity: 'DocsReturnedWH3' },
+    signed: { field: 'cargoSignedAt', label: 'Terminal เซ็นใบ Cargo', photo: 'รูปใบ Cargo ที่ Terminal เซ็นแล้ว', fileType: 'CargoTransferSigned', activity: 'CargoSignedAtTerminal' },
+    docs: { field: 'docsReturnedWh3At', label: 'ส่งใบ Cargo ที่เซ็นแล้วกลับ WH3', photo: 'รูปใบ Cargo ที่ใส่ตะกร้าแล้ว', fileType: 'DriverReturnDocPhoto', activity: 'DocsReturnedWH3' },
 };
-const ORDER = ['depart', 'arrive', 'open', 'unloaded', 'docs'];
+const ORDER = ['depart', 'arrive', 'open', 'unloaded', 'signed', 'docs'];
 const MAX_PHOTOS = 10;
 const KEEP_MS = 3 * 864e5;
 const norm = value => String(value || '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -127,9 +129,9 @@ function runsFor(db, driverId, nowMs = Date.now()) {
         const all = field => jobs.every(j => j[field]) ? jobs.map(j => j[field]).sort().at(-1) : '';
         const run = {
             key, houses: jobs.map(j => j.houseNumber).sort(), terminal: first.terminalDestination || '',
-            plate: first.aotVehiclePlate || '', queueNo: first.aotQueueNo || '', flightNo: first.flightNo || '',
+            plate: first.aotVehiclePlate || '', queueNo: first.aotQueueNo || '', flightNo: first.flightNo || '', lithium: jobs.some(j => outboundDocuments.needsLithium(j)),
             loadedAt: all('goodsLoadedAt'), depart: all('driverDepartedWh3At'), arrive: all('driverArrivedTerminalAt'),
-            open: all('driverUnloadOpenedAt'), unloaded: all('driverUnloadedAt'), docs: all('docsReturnedWh3At'), terminalClosedAt: all('terminalClosedAt'),
+            open: all('driverUnloadOpenedAt'), unloaded: all('driverUnloadedAt'), signed: all('cargoSignedAt'), docs: all('docsReturnedWh3At'), terminalClosedAt: all('terminalClosedAt'),
         };
         return { ...run, next: next(run) };
     }).filter(run => run.next !== 'done' || run.docs).sort((a, b) => (a.next === 'done') - (b.next === 'done') || String(b.loadedAt).localeCompare(String(a.loadedAt)));

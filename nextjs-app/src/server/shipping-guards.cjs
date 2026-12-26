@@ -1,5 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- CommonJS compatibility service. */
 const receipts = require('./inbound-receipts.cjs');
+const outboundQc = require('./outbound-qc.cjs');
+const terminalReject = require('./terminal-reject.cjs');
 
 function fail(message, statusCode = 409) {
     const error = new Error(message);
@@ -8,13 +10,24 @@ function fail(message, statusCode = 409) {
 }
 
 function received(job) {
+    terminalReject.assertNone(job);
     if (!job.csConfirmed) fail(`House ${job.houseNumber} ยังรอ CS ยืนยัน`);
     if (!receipts.house(job).complete) fail(`House ${job.houseNumber} ยังไม่ยืนยันยอดรับจริงครบทุกหน่วยที่ WH3`);
+}
+
+// Picking takes the goods out for a new trip: the outbound QC starts over.
+function pick(db, job) {
+    if (job.goodsLoadedAt || job.wh3LoadingStartedAt) fail('โหลดขึ้นรถแล้ว เบิกซ้ำไม่ได้');
+    terminalReject.begin(job);
+    // Pressed twice, or picked before this step existed: nothing starts over.
+    if (!job.outboundPickedAt) outboundQc.begin(db, job);
 }
 
 function load(job, payload) {
     received(job);
     if (!job.aotApprovedAt) fail('ต้องอนุมัติคิว AOT ก่อนโหลดสินค้า');
+    // Nothing goes on the truck before the outbound QC has passed.
+    if (!payload.arrived && payload.phase !== 'queue') outboundQc.assertPassed(job);
     // Leaving WH3 needs the Cargo Transfer issued, the same rule as Operations Control (wh3-depart).
     if (!payload.phase && !payload.arrived && !job.goodsLoadedAt && !job.cargoTransferIssuedAt) fail('ต้องออกใบ Cargo Transfer ก่อนยืนยันโหลดออกจาก WH3');
     if (payload.arrived && !job.goodsLoadedAt) fail('ต้องยืนยันโหลดออกจาก WH3 ก่อนยืนยันถึง Terminal');
@@ -59,7 +72,7 @@ function loading(db, job, payload) {
     if (!master) fail('House นี้ยังไม่มี Master ที่ยืนยันสำหรับปิดงาน');
     if (!flight) fail('House นี้ยังไม่มี Flight ที่ยืนยันสำหรับปิดงาน');
     if ((payload.master && masterKey(payload.master) !== master) || (payload.flightNo && String(payload.flightNo).trim() !== flight)) fail('Master หรือ Flight เปลี่ยนแล้ว กรุณารีเฟรชก่อนปิดงาน');
-    const jobs = (db.jobs || []).filter(item => masterKey(item.mawbNumber || item.masterNumber) === master && String(item.flightNo || '').trim() === flight);
+    const jobs = (db.jobs || []).filter(item => masterKey(item.mawbNumber || item.masterNumber) === master && String(item.flightNo || '').trim() === flight && (item === job || !terminalReject.out(item)));
     if (payload.expectedHouses && (!Array.isArray(payload.expectedHouses) || payload.expectedHouses.length !== jobs.length || new Set(payload.expectedHouses).size !== jobs.length || jobs.some(item => !payload.expectedHouses.includes(item.houseNumber)))) fail('ชุด House ของ Master เปลี่ยนแล้ว กรุณารีเฟรชก่อนปิดงาน');
     for (const item of jobs) {
         if (item.invoiceId || ['InvoiceDrafted', 'InvoiceSent', 'Billed'].includes(item.status)) fail(`House ${item.houseNumber} มีเอกสารวางบิลแล้ว ห้ามปิด Terminal ซ้ำ`);
@@ -77,4 +90,4 @@ function loading(db, job, payload) {
     return jobs;
 }
 
-module.exports = { load, xray, loading };
+module.exports = { pick, load, xray, loading };

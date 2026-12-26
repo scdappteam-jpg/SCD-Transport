@@ -94,6 +94,8 @@ const attendanceFailures = require("./attendance-failures.cjs");
 const attendancePhotoUpload = require("./attendance-photo-upload.cjs");
 const attendanceRecheckin = require("./attendance-recheckin.cjs");
 const outboundDriverLeg = require("./outbound-driver-leg.cjs");
+const outboundDocuments = require("./outbound-documents.cjs");
+const terminalReject = require("./terminal-reject.cjs");
 const driverPickupSignal = require("./driver-pickup-signal.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
@@ -1974,35 +1976,26 @@ const TERMINAL_PROFILES = {
         label: "TG",
         note: "TG flow: booking, plate/bay confirm, original documents, weighing, dimension, X-Ray, Re-X-Ray, loading.",
         statuses: [ "BookingRequested", "TerminalConfirmed", "LoadedFromWH3", "ArrivedAtTerminal", "WeighingCompleted", "DimensionCompleted", "XRayPassed", "LoadingCompleted", "LoadingDetailCompleted" ],
-        checklist: [ "outbound_weighing_slip", "security_original", "airline_specific", "permit" ],
+        checklist: [ "cargo_transfer", "permit" ],
         slaMinutes: 180
     },
     TGINT: {
         label: "TG Inter",
         note: "TG Inter requires tighter document tracking and frequent Re-X-Ray monitoring.",
         statuses: [ "BookingRequested", "TerminalConfirmed", "LoadedFromWH3", "ArrivedAtTerminal", "WeighingCompleted", "DimensionCompleted", "XRayPassed", "ReXRayRequired", "LoadingCompleted", "LoadingDetailCompleted" ],
-        checklist: [ "outbound_weighing_slip", "security_original", "airline_specific", "permit", "tginter_document_tracking" ],
+        checklist: [ "cargo_transfer", "permit" ],
         slaMinutes: 180
     },
     BFS: {
         label: "BFS",
         note: "BFS focus: queue risk, narrow trailer parking, short unloading target, and grouping same-product multi-vehicle jobs.",
         statuses: [ "BookingRequested", "TerminalConfirmed", "LoadedFromWH3", "ArrivedAtTerminal", "WeighingCompleted", "DimensionCompleted", "XRayPassed", "LoadingCompleted", "LoadingDetailCompleted" ],
-        checklist: [ "outbound_weighing_slip", "security_original", "airline_specific", "permit", "bfs_grouping_checked" ],
+        checklist: [ "cargo_transfer", "permit" ],
         slaMinutes: 30
     }
 };
 
-const WH3_DOCUMENT_LABELS = {
-    outbound_weighing_slip: "ใบชั่งสินค้าขาออกจาก WH3",
-    security_original: "ใบ Security ตัวจริง",
-    airline_specific: "ใบ Airline ตรงสายการบิน/สาขาปลายทาง",
-    permit: "ใบ Permit",
-    manifest_review: "Manifest / ตรวจยอดก่อนโหลด",
-    lithium_document: "Lithium / เอกสารสินค้าพิเศษ",
-    tginter_document_tracking: "ติดตามเอกสาร TG Inter",
-    bfs_grouping_checked: "รวมกลุ่มรถ BFS สินค้าเดียวกัน"
-};
+const WH3_DOCUMENT_LABELS = outboundDocuments.LABELS;
 
 function normalizeTerminal(value) {
     const text = String(value || "").trim().toUpperCase().replace(/[\s_-]/g, "");
@@ -2011,13 +2004,8 @@ function normalizeTerminal(value) {
     return "TG";
 }
 
-function requiredWh3Checklist(job = {}, terminalValue) {
-    const terminal = normalizeTerminal(terminalValue || job.terminalDestination || job.destination || job.routeType || "TG");
-    const base = new Set([ ...TERMINAL_PROFILES[terminal]?.checklist || TERMINAL_PROFILES.TG.checklist, "manifest_review" ]);
-    if (job.requiresLithiumDocs || /lithium|battery|wd|special/i.test(String(job.productType || job.pickupCase || ""))) {
-        base.add("lithium_document");
-    }
-    return [ ...base ];
+function requiredWh3Checklist(job = {}) {
+    return outboundDocuments.wh3Required(job);
 }
 
 function checklistStatus(checked = [], required = []) {
@@ -2321,12 +2309,12 @@ function buildMobileDashboard(db, viewer) {
         // WaitingRelease/WaitingDock/Unloading were never emitted by the
         // current Driver → WH3 flow, so Warehouse users could not find a job
         // after the driver received the release document.
-        WH_Staff: job => [ "ReturningWH3", "ArrivedWH3", "AwaitingReleaseDocument", "WaitingForDock", "ReceivedAtWH3", "DocumentChecked", "PendingEI", "InboundOpened", "HouseIdentified", "Stored", "ReadyForTerminal", "Inbound", "OutboundLocated", "OutboundPicking", "EIApproved", "AOTQueueBooked", "AOTQueueApproved" ].includes(job.status),
-        WH3_TeamLeader: job => [ "ReturningWH3", "ArrivedWH3", "AwaitingReleaseDocument", "WaitingForDock", "ReceivedAtWH3", "DocumentChecked", "PendingEI", "InboundOpened", "HouseIdentified", "Stored", "ReadyForTerminal", "Inbound", "OutboundLocated", "OutboundPicking", "EIApproved", "AOTQueueBooked", "AOTQueueApproved" ].includes(job.status),
+        WH_Staff: job => [ "ReturnInProgress", "ReturningWH3", "ArrivedWH3", "AwaitingReleaseDocument", "WaitingForDock", "ReceivedAtWH3", "DocumentChecked", "PendingEI", "InboundOpened", "HouseIdentified", "Stored", "ReadyForTerminal", "Inbound", "OutboundLocated", "OutboundPicking", "EIApproved", "AOTQueueBooked", "AOTQueueApproved" ].includes(job.status),
+        WH3_TeamLeader: job => [ "ReturnInProgress", "ReturningWH3", "ArrivedWH3", "AwaitingReleaseDocument", "WaitingForDock", "ReceivedAtWH3", "DocumentChecked", "PendingEI", "InboundOpened", "HouseIdentified", "Stored", "ReadyForTerminal", "Inbound", "OutboundLocated", "OutboundPicking", "EIApproved", "AOTQueueBooked", "AOTQueueApproved" ].includes(job.status),
         Team_Transport: job => ![ "Billed", "Completed", "Cancelled" ].includes(job.status),
         EI_Customer: job => [ "ReadyForTerminal", "OutboundLocated", "OutboundPicking", "OutboundConfirmed", "EIApprovalPending", "EIApproved", "AOTQueueBooked", "AOTQueueApproved" ].includes(job.status),
-        Check_House: job => [ "AOTQueueApproved", "GoodsLoaded", "TerminalArrived", "WeightDimensionRecorded", "XRayPassed", "XRayHold", "ReXRayRequired", "PackingConsolidation", "OutboundLoading", "AtTerminal", "Weighing", "XRay", "ReadyForBilling" ].includes(job.status),
-        Terminal: job => [ "AOTQueueApproved", "GoodsLoaded", "TerminalArrived", "WeightDimensionRecorded", "XRayPassed", "XRayHold", "ReXRayRequired", "PackingConsolidation", "OutboundLoading", "AtTerminal", "Weighing", "XRay", "ReadyForBilling" ].includes(job.status),
+        Check_House: job => [ "ReturnInProgress", "AOTQueueApproved", "GoodsLoaded", "TerminalArrived", "WeightDimensionRecorded", "XRayPassed", "XRayHold", "ReXRayRequired", "PackingConsolidation", "OutboundLoading", "AtTerminal", "Weighing", "XRay", "ReadyForBilling" ].includes(job.status),
+        Terminal: job => [ "ReturnInProgress", "AOTQueueApproved", "GoodsLoaded", "TerminalArrived", "WeightDimensionRecorded", "XRayPassed", "XRayHold", "ReXRayRequired", "PackingConsolidation", "OutboundLoading", "AtTerminal", "Weighing", "XRay", "ReadyForBilling" ].includes(job.status),
         Billing: job => job.readyForBilling || [ "PendingBillingReview", "BillingReviewed", "InvoiceDrafted", "InvoiceSent" ].includes(job.status)
     }[role];
     const source = role === "Driver" ? splitLegs.workItems(db.jobs).map(splitLegs.plain) : (db.jobs || []);
@@ -7677,6 +7665,11 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
+        try {
+            terminalReject.assertNone(job);
+            const missing = Array.isArray(payload.terminalDocChecklist) ? outboundDocuments.terminalMissing(job, payload.terminalDocChecklist) : "";
+            if (missing) return sendJson(res, 422, { error: `เอกสารที่ Terminal ยังไม่ครบ: ${missing}` });
+        } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         // A Lithium document attached earlier (Console Office or Cargo Transfer) counts: no second upload.
         const missingLithiumDocs = job.requiresLithiumDocs && !payload.lithiumDocBase64 && !lithiumControl.hasDocument(db, job);
         if (missingLithiumDocs) return sendJson(res, 422, {
@@ -7719,7 +7712,7 @@ async function handleApi(req, res, pathname) {
             error: "ไม่พบงาน House นี้"
         });
         const terminal = normalizeTerminal(payload.terminalDestination || job.terminalDestination || job.destination || "TG");
-        const required = requiredWh3Checklist(job, terminal);
+        const required = requiredWh3Checklist(job);
         const checked = Array.isArray(payload.checklist) ? payload.checklist : [];
         const missing = required.filter(item => !checked.includes(item));
         if (missing.length) {
@@ -7860,6 +7853,8 @@ async function handleApi(req, res, pathname) {
                 error: "ต้องยืนยัน Location และสแกนป้ายสินค้าก่อนเบิก"
             });
         }
+        try { shippingGuards.pick(db, job); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         saveBase64Files(db, {
             houseNumber: job.houseNumber,
             fileType: "OutboundDocument",
@@ -8045,14 +8040,14 @@ async function handleApi(req, res, pathname) {
         });
     }
     if (req.method === "GET" && pathname === "/api/outbound/drivers") {
-        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "Team_Transport" ]);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "Team_Transport" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูรายชื่อคนขับขาออก" });
         return sendJson(res, 200, { drivers: outboundDriverLeg.choices(db.users) });
     }
     if (req.method === "GET" && pathname === "/api/outbound/driver-leg") {
         const actor = requireSessionRole(db, req, [ "Driver", "Admin", "Executive" ]);
         if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูงานขาออกของคนขับ" });
-        return sendJson(res, 200, { runs: outboundDriverLeg.runsFor(db, actor.id), ...(actor.role === "Driver" ? { pickupSignature: driverPickupSignal.signature(db, actor.id) } : {}) });
+        return sendJson(res, 200, { runs: outboundDriverLeg.runsFor(db, actor.id), rejects: terminalReject.forDriver(db, actor.id), ...(actor.role === "Driver" ? { pickupSignature: driverPickupSignal.signature(db, actor.id) } : {}) });
     }
     if (req.method === "POST" && pathname === "/api/outbound/driver-leg") {
         const payload = await parseBody(req);
@@ -8066,6 +8061,42 @@ async function handleApi(req, res, pathname) {
             writeDb(db);
         }
         return sendJson(res, 200, { ok: true, idempotent: result.idempotent, houses: result.jobs.map(job => job.houseNumber), runs: outboundDriverLeg.runsFor(db, actor.id) });
+    }
+    if (req.method === "POST" && pathname === "/api/outbound/qc") {
+        const outboundQc = require("./outbound-qc.cjs");
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, outboundQc.ROLES);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ตรวจ QC ขาออก" });
+        const job = findJob(db, payload.houseNumber);
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        let result;
+        try { result = outboundQc.save(db, job, actor, payload, nowIso(), files => saveBase64Files(db, { houseNumber: job.houseNumber, fileType: "OutboundQcPhoto", files })); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+        if (!result.replayed) {
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: job.outboundQc.passed ? "OutboundQcPassed" : "OutboundQcFailed", note: job.outboundQc.note });
+            if (!job.outboundQc.passed) await createAlert(db, `QC ขาออกไม่ผ่าน House ${job.houseNumber}: ${job.outboundQc.note}`, "warning", { houseNumber: job.houseNumber });
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, replayed: result.replayed, job: normalizeJob(job), ...mutationDashboard(req, db) });
+    }
+    if (req.method === "POST" && pathname === "/api/outbound/terminal-reject") {
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Terminal", "WH3_TeamLeader", "WH_Staff", "Driver" ]);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดำเนินการงาน Reject" });
+        const job = findJob(db, payload.houseNumber);
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        let result;
+        const at = nowIso();
+        try { result = terminalReject.act(db, actor, job, payload, at, (fileType, files) => saveBase64Files(db, { houseNumber: job.houseNumber, fileType, files })); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+        if (!result.replayed) {
+            job.updatedAt = at;
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: terminalReject.ACTIONS[payload.action].activity, note: job.terminalReject?.note || "" });
+            if (result.alert) await createAlert(db, result.alert, "warning", { houseNumber: job.houseNumber });
+            writeDb(db);
+        }
+        if (actor.role === "Driver") return sendJson(res, 200, { ok: true, replayed: result.replayed, rejects: terminalReject.forDriver(db, actor.id) });
+        return sendJson(res, 200, { ok: true, replayed: result.replayed, job: normalizeJob(job), ...mutationDashboard(req, db) });
     }
     if (req.method === "POST" && pathname === "/api/outbound/load-bay") {
         const payload = await parseBody(req);

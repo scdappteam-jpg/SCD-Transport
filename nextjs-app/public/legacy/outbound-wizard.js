@@ -13,17 +13,25 @@
     { key: 'locate', title: 'หาสินค้าที่ Location', hint: 'ไปที่ Location ตามด้านล่าง แล้วยิงป้าย House ที่ตัวสินค้า', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_locate' },
     { key: 'pick', title: 'เบิกสินค้าออกจากคลัง', hint: 'ถ่ายรูปเอกสารขาออก ใส่หมายเหตุ Cargo Transfer / Permit ถ้ามี แล้วกดเบิก', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_picking' },
     { key: 'ei', title: 'แนบเอกสาร EI เซ็น', hint: 'ถ่ายรูปเอกสารที่ EI เซ็นแล้ว แนบ แล้วกดยืนยัน', roles: ['Admin', 'Executive', 'EI_Customer', 'WH3_TeamLeader', 'WH_Staff'], who: 'EI หรือ WH3 (แนบเอกสารที่ EI เซ็น)', stage: 'outbound_picking' },
-    { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กเอกสารตัวจริงให้ครบ แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
+    { key: 'wh3docs', title: 'เอกสารตัวจริงก่อนออก WH3', hint: 'เลือก Terminal ปลายทาง ติ๊กใบ Permit และ Lithium (ถ้ามี) แล้วกดยืนยัน', roles: WH, who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'book', title: 'จองคิว AOT', hint: 'จองคิวในระบบ AOT (EZ Queue) แล้วเลือกคนขับ Warehouse และใส่ทะเบียนรถ งานจะขึ้นในมือถือคนขับคนนั้น', roles: ['Admin', 'Executive', 'WH3_TeamLeader', 'Team_Transport'], who: 'หัวหน้า WH3 หรือทีมขนส่ง', stage: 'outbound_delivery' },
     { key: 'approve', title: 'อนุมัติคิว', hint: 'ตรวจทะเบียนรถและปลายทาง แล้วกดอนุมัติคิว', roles: ['Admin', 'Executive', 'WH3_TeamLeader'], who: 'หัวหน้า WH3 หรือแอดมิน', stage: 'outbound_delivery' },
+    { key: 'oqc', title: 'QC ขาออก ก่อนขึ้นรถ', hint: 'ยิงป้าย House ที่ตัวสินค้า นับชิ้น ถ่ายรูป แล้วกดผ่าน ถ้ามีปัญหาเปิด "ไม่ผ่าน"', roles: WH, who: 'พนักงาน WH ที่ไม่ได้ทำขาเข้าของ House นี้', stage: 'outbound_delivery' },
     { key: 'load', title: 'โหลดขึ้นรถ ออกจาก WH3', hint: 'กดเริ่มโหลดตอนเริ่มขึ้นของ เมื่อโหลดเสร็จถ่ายรูปท้ายรถก่อนปิด แล้วกดออกจาก WH3', roles: WH.concat(['Terminal', 'Team_Transport']), who: 'พนักงาน WH3', stage: 'outbound_delivery' },
     { key: 'arrive', title: 'รับคิวและถึง Terminal', hint: 'กดเมื่อได้รับคิว Terminal แล้ว และกดอีกครั้งเมื่อรถถึง Terminal', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_delivery' },
-    { key: 'tdocs', title: 'ตรวจเอกสาร Terminal', hint: 'ติ๊กเอกสารที่มากับสินค้าให้ครบ แนบเอกสาร Lithium ถ้ามี แล้วกดตรวจ', roles: TERMINAL.concat(['WH3_TeamLeader', 'WH_Staff', 'Check_House']), who: 'ทีม Terminal หรือ Check House', stage: 'outbound_terminal' },
+    { key: 'tdocs', title: 'ตรวจเอกสาร Terminal', hint: 'ติ๊กใบ Cargo, Permit และ Lithium (ถ้ามี) แล้วกดตรวจ', roles: TERMINAL.concat(['WH3_TeamLeader', 'WH_Staff', 'Check_House']), who: 'ทีม Terminal หรือ Check House', stage: 'outbound_terminal' },
     { key: 'weigh', title: 'ลงสินค้า ชั่งและวัด', hint: 'กดเริ่มลงสินค้า เมื่อลงเสร็จใส่น้ำหนักและขนาด แล้วกดบันทึก', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
     { key: 'xray', title: 'ผล X-Ray', hint: 'เลือกผลตรวจ X-Ray ของ House นี้', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
     { key: 'close', title: 'Loading Detail และปิดงาน', hint: 'ใส่เลข ULD / Pallet ถ่ายรูปพาเลท แนบ Loading Detail 2 ใบ แล้วกดปิดงาน', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_close' },
     { key: 'done', title: 'ส่งออกเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย', roles: null }
   ];
+  // Goods the Terminal rejected go back to WH3 in three steps of their own (terminal-reject.cjs).
+  var REJECT_STEPS = [
+    { key: 'rprint', title: 'พิมพ์เอกสาร Reject', hint: 'เปิดเอกสารแล้วพิมพ์ เลือกคนขับ แล้วให้คนขับถือไปที่ Terminal', roles: WH, who: 'พนักงาน WH3' },
+    { key: 'rdriver', title: 'คนขับไปรับของกลับ', hint: '', roles: [], who: 'คนขับ' },
+    { key: 'rstore', title: 'เก็บของ Reject เข้าคลัง', hint: 'รับของจากคนขับ เก็บเข้า Location แล้วยิงหรือพิมพ์ Location', roles: WH, who: 'พนักงาน WH3' }
+  ];
+  var REASONS = [['DocumentIssue', 'เอกสารไม่ครบ'], ['XRayFailed', 'X-Ray ไม่ผ่าน'], ['Damaged', 'สินค้าเสียหาย'], ['Size', 'ขนาดหรือน้ำหนักไม่ตรง'], ['Other', 'อื่น ๆ']];
   var ROLES = ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff', 'Team_Transport', 'EI_Customer', 'Check_House', 'Terminal'];
 
   // Which step a House is on, from its saved state. Each step ends on the field its server
@@ -31,12 +39,14 @@
   function stepFor(job) {
     if (!job) return 'scan';
     if (job.terminalClosedAt) return 'done';
+    var back = job.terminalReject;
+    if (back && !back.storedAt) return back.collectedAt ? 'rstore' : back.printedAt ? 'rdriver' : 'rprint';
     if (!job.outboundPickedAt) return job.locationId && !job.outboundFoundAt ? 'locate' : 'pick';
     if (!job.eiApproved) return 'ei';
     if (!job.wh3PreDispatchReady) return 'wh3docs';
     if (!job.aotBookedAt) return 'book';
     if (!job.aotApprovedAt) return 'approve';
-    if (!job.goodsLoadedAt) return 'load';
+    if (!job.goodsLoadedAt) return job.outboundQcRequired && !(job.outboundQc && job.outboundQc.passed) ? 'oqc' : 'load';
     if (!job.terminalArrivedAt) return 'arrive';
     if (!job.documentValidated) return 'tdocs';
     if (!job.weighEndedAt) return 'weigh';
@@ -62,7 +72,7 @@
   }
   // The job cannot close without a Master. Said from the first outbound step, while the goods are still at WH3.
   function masterNotice(job, key) {
-    var before = ['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'load'].indexOf(key) >= 0;
+    var before = ['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'oqc', 'load'].indexOf(key) >= 0;
     if (!before && ['arrive', 'tdocs', 'weigh', 'xray'].indexOf(key) < 0) return '';
     var flight = String(job.flightNo || '').trim(), noFlight = !flight || /^TBC$/i.test(flight);
     if (job.mawbNumber && !noFlight) return '';
@@ -74,7 +84,7 @@
   function flightGroup(job, all) {
     var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
     if (!m || !f) return [job];
-    var list = (all || []).filter(function (x) { return masterKey(x.mawbNumber || x.masterNumber) === m && String(x.flightNo || '').trim() === f && x.status !== 'Cancelled'; });
+    var list = (all || []).filter(function (x) { return masterKey(x.mawbNumber || x.masterNumber) === m && String(x.flightNo || '').trim() === f && x.status !== 'Cancelled' && (x === job || !x.terminalReject); });
     return list.length ? list : [job];
   }
   function notReady(x) {
@@ -104,7 +114,7 @@
     if (!job || job.status === 'Cancelled') return '';
     // Said from the first outbound step, so the form is ready before the truck is at the bay.
     var early = [masterNotice(job, key)];
-    if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) early.push('ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE);
+    if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'oqc'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) early.push('ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE);
     early = early.filter(Boolean);
     if (early.length) return early.join('\n');
     if (key === 'close') {
@@ -115,9 +125,14 @@
   }
 
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
-  function canAct(key, role) { var s = STEPS[indexOf(key)]; return !s.roles || s.roles.indexOf(role) >= 0; }
+  function stepOf(key) { return REJECT_STEPS.filter(function (s) { return s.key === key; })[0] || STEPS[indexOf(key)]; }
+  // What this person did on the House on the way in; whoever did any of it may not do the outbound QC.
+  function inboundWork(job, userId) { return (job && job.outboundQcInboundWork && job.outboundQcInboundWork[userId]) || []; }
+  function myTurn(job, key, role, userId) { return canAct(key, role) && !(key === 'oqc' && inboundWork(job, userId).length); }
+  function canReject(job, key, role) { return Boolean(job && job.terminalArrivedAt && !job.terminalReject && ['tdocs', 'weigh', 'xray', 'close'].indexOf(key) >= 0 && TERMINAL.indexOf(role) >= 0); }
+  function canAct(key, role) { var s = stepOf(key); return !s.roles || s.roles.indexOf(role) >= 0; }
 
-  var api = { STEPS: STEPS, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan, canChangeDriver: canChangeDriver, pickedDriver: pickedDriver };
+  var api = { STEPS: STEPS, REJECT_STEPS: REJECT_STEPS, myTurn: myTurn, canReject: canReject, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan, canChangeDriver: canChangeDriver, pickedDriver: pickedDriver };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.OutboundWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -177,6 +192,8 @@
     '#owRoot .ow-xray{display:grid;gap:10px;margin-top:14px}#owRoot .ow-xray button{min-height:56px;font-size:18px;font-weight:700;border-radius:14px;width:100%}' +
     '#owRoot .ow-full{display:block;margin:18px auto 0;background:none!important;color:#64748b!important;border:0!important;box-shadow:none!important;font-size:14px;text-decoration:underline;min-height:44px;width:auto}' +
     '#owRoot button.ow-pick{display:block;width:100%;text-align:left;font:inherit;box-shadow:none;min-height:64px}#owRoot .ow-list-h{margin:18px 0 4px;color:#334155;font-weight:600}#owRoot .ow-empty{margin:18px 0;color:#64748b}' +
+    '#owRoot .ow-second{width:100%;min-height:48px;margin-top:10px;background:#fff!important;color:#b91c1c!important;border:2px solid #b91c1c!important;border-radius:12px;box-shadow:none!important;font-size:16px;font-weight:700}#owRoot .ow-second[hidden]{display:none}' +
+    '#owRoot a.ow-doc{display:flex;align-items:center;justify-content:center;min-height:52px;margin:8px 0;border:2px solid #0b4ea2;border-radius:12px;background:#fff;color:#0b4ea2;font-size:16px;font-weight:700;text-decoration:none}' +
     '#owBack2{display:block;width:100%;margin:0 0 10px;min-height:48px;border-radius:12px;font-weight:700}';
 
   function el(tag, attrs, html) { var e = document.createElement(tag); for (var k in attrs || {}) e.setAttribute(k, attrs[k]); if (html != null) e.innerHTML = html; return e; }
@@ -195,9 +212,11 @@
   function live(id, title) { if (window.LivePhoto) window.LivePhoto.attach($(id), { title: title }); }
   var photoHouse = '';
   function clearCargoPhotos(house) {
-    if (photoHouse && photoHouse !== house) ['preLoadPhoto', 'palletPhoto'].forEach(function (id) { if (hasFile(id)) { $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); } });
+    if (photoHouse && photoHouse !== house) { ['preLoadPhoto', 'palletPhoto', 'oqcPhoto', 'rejFile'].forEach(clearFile); clearOwn(); }
     photoHouse = house;
   }
+  function clearFile(id) { if (hasFile(id)) { $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); } }
+  function clearOwn() { ['oqcScan', 'oqcPieces', 'oqcNote', 'rejNote', 'rejLocation'].forEach(function (id) { $(id).value = ''; }); rejectOpen = false; changing = ''; }
   function keep(box, ids) { var k = el('div', { hidden: '' }); ids.forEach(function (id) { take(k, id); }); box.appendChild(k); }
 
   function build() {
@@ -209,7 +228,7 @@
     rootEl.innerHTML = '<div class="ow-bar" id="owBar"></div><div class="ow-k" id="owK" data-no-i18n></div><h2 class="ow-title" id="owTitle" data-no-i18n></h2>' +
       '<p class="ow-hint" id="owHint" data-no-i18n></p><div id="owHouse" data-no-i18n></div><div id="owBlock" class="ow-block" data-no-i18n hidden></div>' +
       '<div id="owWait" class="ow-wait" data-no-i18n hidden></div><div id="owBody"></div><p class="ow-why" id="owWhy" role="alert" data-no-i18n hidden></p>' +
-      '<button type="button" class="ow-go" id="owGo" data-no-i18n></button><div class="ow-sub" data-no-i18n><button type="button" id="owBackBtn">← สแกน House อื่น</button><button type="button" id="owReturn">สินค้าตีกลับ</button></div>' +
+      '<button type="button" class="ow-go" id="owGo" data-no-i18n></button><button type="button" class="ow-second" id="owReject" data-no-i18n hidden></button><div class="ow-sub" data-no-i18n><button type="button" id="owBackBtn">← สแกน House อื่น</button><button type="button" id="owReturn">สินค้าตีกลับ</button></div>' +
       '<button type="button" class="ow-full" id="owFull" data-no-i18n>เปิดเมนูเต็ม (แบบเดิม)</button>';
     panel.insertBefore(rootEl, panel.firstChild);
     var body = $('owBody');
@@ -262,6 +281,8 @@
     var approveForm = el('div', { class: 'ow-form' }); approve.appendChild(approveForm);
     keep(approveForm, ['aotApproveBtn']);
 
+    buildQc(form('oqc'));
+
     var load = step('load');
     load.appendChild(el('div', { id: 'owLoadInfo', 'data-no-i18n': '' }));
     buildCtf(load);
@@ -307,6 +328,7 @@
     keep(close, ['loadingBtn']);
     if ($('closeBlockNote')) keep(close, ['closeBlockNote']);
 
+    buildReject(step, form);
     step('done').appendChild(el('div', { id: 'owDone', 'data-no-i18n': '' }));
 
     buildChange($('owBody'));
@@ -321,6 +343,94 @@
     $('owFull').addEventListener('click', function () { try { sessionStorage.setItem(OFF_KEY, '1'); } catch (e) {} location.reload(); });
     $('terminalHouse').addEventListener('keydown', function (e) { if (e.key === 'Enter' && current === 'scan') { e.preventDefault(); onGo(); } });
     document.body.classList.add('ow-on');
+  }
+
+  // QC before the goods go on the truck: scan the label, count, photo, then pass or say what is wrong.
+  function buildQc(box) {
+    box.appendChild(el('div', { id: 'oqcInfo', 'data-no-i18n': '' }));
+    take(box, el('input', { id: 'oqcScan', type: 'text', autocomplete: 'off', placeholder: 'ยิงป้าย House' }), 'ยิงป้าย House ที่ตัวสินค้า');
+    take(box, el('input', { id: 'oqcPieces', type: 'number', inputmode: 'numeric', min: '0', step: '1' }), 'นับได้กี่ชิ้น');
+    take(box, el('input', { id: 'oqcPhoto', type: 'file', accept: 'image/*', capture: 'environment', multiple: 'multiple' }), 'ถ่ายรูปสินค้าก่อนขึ้นรถ');
+    live('oqcPhoto', 'ถ่ายรูปสินค้าก่อนขึ้นรถ');
+    var bad = el('details', { id: 'oqcBad', 'data-no-i18n': '' }, '<summary>ไม่ผ่าน</summary>');
+    take(bad, el('input', { id: 'oqcNote', type: 'text', maxlength: '500', autocomplete: 'off', placeholder: 'เช่น กล่องบุบ 1 ใบ' }), 'ไม่ผ่านเพราะอะไร');
+    bad.appendChild(el('button', { type: 'button', class: 'ow-second', id: 'oqcFail' }, 'บันทึกว่าไม่ผ่าน'));
+    box.appendChild(bad);
+    keep(box, [el('button', { type: 'button', id: 'oqcSaveBtn' }, 'บันทึก QC ขาออก')]);
+    $('oqcFail').addEventListener('click', function () { checkQc(false); });
+    $('oqcSaveBtn').addEventListener('click', function (event) {
+      var j = job(), passed = qcPassed;
+      if (!j) return;
+      runAction(event.currentTarget, async function () {
+        await window.api('/api/outbound/qc', { houseNumber: j.houseNumber, scannedHouse: normalizeHouseBarcode(val('oqcScan')), pieces: Number(val('oqcPieces')), passed: passed, note: val('oqcNote'), photos: await filesToCompressedBase64($('oqcPhoto')) });
+        clearFile('oqcPhoto'); clearOwn(); $('oqcBad').open = false;
+        toast(passed ? 'QC ขาออกผ่านแล้ว โหลดขึ้นรถได้' : 'บันทึกว่าไม่ผ่านแล้ว แก้ไขแล้วตรวจใหม่');
+      });
+    });
+  }
+  var qcPassed = true;
+  function checkQc(passed) {
+    why('');
+    if (!val('oqcScan')) return why('ยิงป้าย House ที่ตัวสินค้าก่อน', 'oqcScan');
+    if (!/^\d+$/.test(val('oqcPieces'))) return why('ใส่จำนวนชิ้นที่นับได้ก่อน', 'oqcPieces');
+    if (!hasFile('oqcPhoto')) return why('ถ่ายรูปสินค้าก่อนขึ้นรถก่อน', 'oqcPhoto');
+    if (!passed && val('oqcNote').length < 5) return why('บอกเหตุผลที่ไม่ผ่าน อย่างน้อย 5 ตัวอักษร', 'oqcNote');
+    qcPassed = passed;
+    press(job(), 'oqc', 'oqcSaveBtn');
+  }
+
+  // Goods the Terminal rejected: Terminal reports it here, WH3 prints and later stores the goods again.
+  var rejectOpen = false, changing = '';
+  function sendReject(id, body, done) {
+    $(id).addEventListener('click', function (event) {
+      var j = job();
+      if (!j) return;
+      runAction(event.currentTarget, async function () {
+        await window.api('/api/outbound/terminal-reject', Object.assign({ houseNumber: j.houseNumber }, await body()));
+        clearFile('rejFile'); clearOwn();
+        toast(done);
+      });
+    });
+  }
+  function buildReject(step, form) {
+    var report = form('report');
+    take(report, el('select', { id: 'rejReason', 'data-no-i18n': '' }, '<option value="">เลือกสาเหตุ</option>' + REASONS.map(function (x) { return '<option value="' + x[0] + '">' + x[1] + '</option>'; }).join('')), 'สาเหตุที่ Reject');
+    take(report, el('input', { id: 'rejNote', type: 'text', maxlength: '500', autocomplete: 'off' }), 'รายละเอียด (ถ้ามี)');
+    take(report, el('input', { id: 'rejFile', type: 'file', accept: 'image/*,application/pdf', multiple: 'multiple' }), 'เอกสาร Reject (รูปหรือ PDF) WH3 จะพิมพ์จากไฟล์นี้');
+    var print = step('rprint');
+    print.appendChild(el('div', { id: 'rejInfo', 'data-no-i18n': '' }));
+    var printForm = el('div', { class: 'ow-form' }); print.appendChild(printForm);
+    take(printForm, el('select', { id: 'rejDriver', 'data-no-i18n': '' }), 'คนขับที่ไปรับของกลับ (Warehouse)');
+    step('rdriver').appendChild(el('div', { id: 'rejWaitInfo', 'data-no-i18n': '' }));
+    var store = step('rstore');
+    store.appendChild(el('div', { id: 'rejStoreInfo', 'data-no-i18n': '' }));
+    var storeForm = el('div', { class: 'ow-form' }); store.appendChild(storeForm);
+    take(storeForm, el('input', { id: 'rejLocation', type: 'text', autocomplete: 'off', placeholder: 'เช่น A-01-01' }), 'Location ที่เก็บ');
+    keep(store, ['rejReportBtn', 'rejCancelBtn', 'rejPrintBtn', 'rejStoreBtn'].map(function (id) { return el('button', { type: 'button', id: id }); }));
+    sendReject('rejReportBtn', async function () { return { action: 'report', reason: val('rejReason'), note: val('rejNote'), files: await filesToCompressedBase64($('rejFile')) }; }, 'ส่งเอกสาร Reject ให้ WH3 แล้ว');
+    sendReject('rejCancelBtn', async function () { return { action: 'cancel' }; }, 'ยกเลิก Reject แล้ว');
+    sendReject('rejPrintBtn', async function () { return { action: 'printed', driverId: val('rejDriver') }; }, 'ส่งงานให้คนขับแล้ว');
+    sendReject('rejStoreBtn', async function () { return { action: 'stored', locationId: val('rejLocation') }; }, 'เก็บเข้าคลังแล้ว พร้อมส่งออกรอบใหม่');
+    $('owReject').addEventListener('click', function () {
+      var j = job(), key = stepFor(j);
+      why('');
+      if (canReject(j, key, role())) rejectOpen = !rejectOpen;
+      else if (key === 'rdriver' && WH.indexOf(role()) >= 0 && TERMINAL.indexOf(role()) < 0) changing = changing ? '' : j.houseNumber;
+      else if (j && window.confirm('ยกเลิก Reject ของ House ' + j.houseNumber + ' ใช่ไหม')) press(j, key, 'rejCancelBtn');
+      current = ''; render();
+    });
+  }
+  function rejectInfo(j) {
+    var b = j.terminalReject;
+    return rows([['สาเหตุ', b.reasonLabel], ['รายละเอียด', b.note], ['Terminal', b.terminal], ['แจ้งเมื่อ', time(b.reportedAt)]].concat(b.driverName ? [['คนขับ', b.driverName]] : []).concat(b.collectedAt ? [['รับของกลับเมื่อ', time(b.collectedAt)]] : []));
+  }
+  function secondButton(key, j, r) {
+    var b = $('owReject'), label = '';
+    if (key === 'report') label = 'ไม่ใช่ Reject กลับไปขั้นเดิม';
+    else if (canReject(j, key, r)) label = 'Terminal Reject ของ House นี้';
+    else if (changing && key === 'rprint') label = 'ไม่เปลี่ยนคนขับ';
+    else if (key === 'rprint' || key === 'rdriver') label = TERMINAL.indexOf(r) >= 0 ? 'ยกเลิก Reject (แจ้งผิด)' : key === 'rdriver' && WH.indexOf(r) >= 0 ? 'เปลี่ยนคนขับ' : '';
+    b.hidden = !label; b.textContent = label;
   }
 
   // Outbound drivers come from the Warehouse driver accounts: picking one is what puts the job on
@@ -347,7 +457,7 @@
     driversAt = Date.now();
     window.api('/api/outbound/drivers', null, 'GET').then(function (d) {
       drivers = d.drivers || [];
-      fillDrivers('owDriver', $('owDriver').value); fillDrivers('owNewDriver', $('owNewDriver').value);
+      fillDrivers('owDriver', $('owDriver').value); fillDrivers('owNewDriver', $('owNewDriver').value); var back = job(); fillDrivers('rejDriver', $('rejDriver').value || (back && back.terminalReject && (back.terminalReject.driverId || back.outboundDriverId)));
       driverHouse = ''; render();
     }).catch(function () {});
   }
@@ -469,7 +579,7 @@
 
   // The stage timer (KPI) starts with the first action of a stage; nobody presses "เริ่มขั้นตอน" any more.
   function startStage(j, key) {
-    var s = STEPS[indexOf(key)];
+    var s = stepOf(key);
     var tracked = j && s.stage && j.stepTracking && j.stepTracking[s.stage];
     if (!s.stage || (tracked && tracked.status && tracked.status !== 'NotStarted')) return Promise.resolve();
     return window.api('/api/activity/step', { houseNumber: j.houseNumber, userId: state.currentUserId, stepKey: s.stage, stepName: s.title, action: 'start' }).catch(function () {});
@@ -521,6 +631,22 @@
       }];
       case 'approve': return ['อนุมัติคิว', 'aotApproveBtn'];
       // Master or Flight changed after QC: the server refuses to release goods until the pair is scanned.
+      case 'oqc': return ['ผ่าน QC ขาออก', function () { checkQc(true); }];
+      case 'report': return ['ส่งให้ WH3', function () {
+        if (!val('rejReason')) return why('เลือกสาเหตุที่ Reject ก่อน', 'rejReason');
+        if (val('rejReason') === 'Other' && val('rejNote').length < 5) return why('บอกสาเหตุ อย่างน้อย 5 ตัวอักษร', 'rejNote');
+        if (!hasFile('rejFile')) return why('แนบเอกสาร Reject ก่อน', 'rejFile');
+        press(j, key, 'rejReportBtn');
+      }];
+      case 'rprint': return ['พิมพ์แล้ว ส่งงานให้คนขับ', function () {
+        if (!val('rejDriver')) return why(pickFirst(), 'rejDriver');
+        press(j, key, 'rejPrintBtn');
+      }];
+      case 'rstore': return ['เก็บเข้า Location แล้ว', function () {
+        if (!val('rejLocation')) return why('ยิงหรือพิมพ์ Location ก่อน', 'rejLocation');
+        press(j, key, 'rejStoreBtn');
+      }];
+      case 'rdriver': return [null];
       case 'load': if (j && j.pairScanRequired) return ['สแกนคู่ House + Master ก่อนโหลด', function () { pairScan(j); }];
       if (canIssueCtf(j, key, role())) return ['ออกใบ Cargo Transfer', function () { issueCtf(j, key); }];
       return j && j.wh3LoadingStartedAt ? ['โหลดเสร็จ ออกจาก WH3', function () {
@@ -591,7 +717,7 @@
   }
   function busyButton(key, j) {
     var a = action(key, j)[1];
-    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], load: ['ctfIssueBtn', 'loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
+    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], oqc: ['oqcSaveBtn'], report: ['rejReportBtn'], rprint: ['rejPrintBtn', 'rejCancelBtn'], rstore: ['rejStoreBtn'], load: ['ctfIssueBtn', 'loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
     return ids.some(function (id) {
       var b = $(id);
       if (b && !b.disabled) clicked[id] = false;
@@ -614,9 +740,10 @@
     jobsSig = sig;
     if (!list.length) { box.innerHTML = '<p class="ow-empty">ยังไม่มี House ที่รอส่งออก</p>'; return; }
     // My turn first, then the rest by flight time.
-    list.sort(function (a, b) { return (canAct(stepFor(b), r) ? 1 : 0) - (canAct(stepFor(a), r) ? 1 : 0); });
+    var me = (user() || {}).id;
+    list.sort(function (a, b) { return (myTurn(b, stepFor(b), r, me) ? 1 : 0) - (myTurn(a, stepFor(a), r, me) ? 1 : 0); });
     box.innerHTML = '<p class="ow-list-h">รอส่งออก ' + list.length + ' House · แตะเพื่อเปิดงาน</p>' + list.map(function (j) {
-      var s = STEPS[indexOf(stepFor(j))], mine = canAct(s.key, r);
+      var s = stepOf(stepFor(j)), mine = myTurn(j, s.key, r, me);
       var flight = j.flightNumber || j.flightNo || '';
       return '<button type="button" class="ow-card ow-pick" data-ow-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
         '<small>' + esc(j.customerName || '') + (flight ? ' · ' + esc(flight) : '') + (j.flightTime ? ' ' + esc(time(j.flightTime)) : '') + '</small>' +
@@ -637,6 +764,22 @@
 
   function stepInfo(key, j) {
     if (!j) return;
+    if (key === 'oqc') {
+      var q = j.outboundQc;
+      $('oqcInfo').innerHTML = q && !q.passed ? '<div class="ow-block">⚠ ตรวจครั้งก่อนไม่ผ่าน: ' + esc(q.note) + ' (' + esc(q.byName || q.by) + ' ' + esc(time(q.at)) + ')</div>' : '';
+    }
+    if (key === 'rprint') {
+      if (WH.indexOf(role()) >= 0) loadDrivers();
+      var sig = j.houseNumber + '|' + j.terminalReject.reportedAt;
+      if ($('rejInfo').getAttribute('data-sig') !== sig) {
+        $('rejInfo').setAttribute('data-sig', sig);
+        $('rejInfo').innerHTML = rejectInfo(j) + (j.terminalReject.files || []).map(function (f, i, all) { return '<a class="ow-doc" target="_blank" rel="noopener" href="' + esc(apiUrl(f.url)) + '">เปิดเอกสารเพื่อพิมพ์' + (all.length > 1 ? ' ' + (i + 1) : '') + '</a>'; }).join('');
+        fillDrivers('rejDriver', j.terminalReject.driverId || j.outboundDriverId);
+      }
+      if (drivers && !$('rejDriver').options.length) fillDrivers('rejDriver', j.outboundDriverId);
+    }
+    if (key === 'rdriver') $('rejWaitInfo').innerHTML = rejectInfo(j);
+    if (key === 'rstore') $('rejStoreInfo').innerHTML = rejectInfo(j) + (j.releasedLocationId ? '<p class="ow-done">Location เดิม: ' + esc(j.releasedLocationId) + '</p>' : '');
     if (key === 'approve') $('owApproveInfo').innerHTML = rows([['ปลายทาง', j.terminalDestination], ['ทะเบียนรถ', j.aotVehiclePlate || j.vehiclePlate], ['คนขับ', j.aotDriverName || j.driverName], ['เลขคิว', j.aotQueueNo], ['จองเมื่อ', time(j.aotBookedAt)]]);
     if (key === 'load') {
       var issue = canIssueCtf(j, key, role());
@@ -675,18 +818,22 @@
     clearCargoPhotos(j ? j.houseNumber : '');
     // A House leaves this person's list once it moves past their part (e.g. WH3 after it leaves WH3).
     var handed = !j && Boolean(state.outboundUnlockedHouse);
-    var key = handed ? 'done' : stepFor(j), idx = indexOf(key), info = STEPS[idx], r = role();
-    var mine = canAct(key, r);
+    var key = handed ? 'done' : stepFor(j), r = role(), me = (user() || {}).id;
+    if (rejectOpen && canReject(j, key, r)) key = 'report';
+    if (j && changing === j.houseNumber && key === 'rdriver') key = 'rprint';
+    var info = key === 'report' ? { key: key, title: 'Terminal Reject', hint: 'เลือกสาเหตุ แนบเอกสาร แล้วส่งให้ WH3 พิมพ์', roles: TERMINAL, who: 'ทีม Terminal' } : stepOf(key);
+    var track = REJECT_STEPS.indexOf(info) >= 0 ? REJECT_STEPS : STEPS, idx = Math.max(0, track.indexOf(info));
+    var mine = key === 'report' || myTurn(j, key, r, me);
     if (key !== current) {
       var moved = Boolean(current); // not on first load: the job menu above stays in view
       current = key;
       why('');
       document.querySelectorAll('#owBody .ow-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
-      $('owBar').innerHTML = STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'd' : i === idx ? 'a' : '') + '"></i>'; }).join('');
-      $('owK').textContent = key === 'done' ? '' : 'ขั้นที่ ' + (idx + 1) + ' จาก ' + (STEPS.length - 1) + (info.who ? ' · ' + info.who : '');
+      $('owBar').innerHTML = track.map(function (s, i) { return '<i class="' + (i < idx ? 'd' : i === idx ? 'a' : '') + '"></i>'; }).join('');
+      $('owK').textContent = key === 'done' ? '' : key === 'report' ? info.who : (track === STEPS ? 'ขั้นที่ ' : 'ของ Reject ขั้นที่ ') + (idx + 1) + ' จาก ' + (track === STEPS ? STEPS.length - 1 : track.length) + (info.who && key !== 'report' ? ' · ' + info.who : '');
       $('owTitle').textContent = info.title;
       $('owBackBtn').style.visibility = key === 'scan' ? 'hidden' : 'visible';
-      $('owReturn').style.visibility = key === 'scan' || key === 'done' || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
+      $('owReturn').style.visibility = key === 'scan' || track === REJECT_STEPS || key === 'report' || key === 'done' || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
       if (key === 'scan') { var input = $('terminalHouse'); if (input) setTimeout(function () { input.focus(); }, 50); }
       if (moved) showStepTop();
     }
@@ -696,6 +843,7 @@
     if (key === 'scan') renderJobs(); else jobsSig = '';
     stepInfo(key, j);
     renderDriver(key, j, r);
+    secondButton(key, j, r);
     var all = []; try { all = (state.dashboard && state.dashboard.jobs) || []; } catch (e) {}
     var block = key === 'scan' || key === 'done' || canIssueCtf(j, key, r) ? '' : blocker(j, key, all);
     // Someone who may scan gets the scan button; the reason stays on screen without locking it.
@@ -707,7 +855,10 @@
     // Not my turn: say who it is waiting for; the step's form stays hidden.
     var wait = $('owWait');
     wait.hidden = mine;
-    if (!mine) wait.innerHTML = '<b>รอ ' + esc(info.who || '') + '</b>ขั้นนี้เป็นหน้าที่ของ' + esc(info.who || '') + ' เมื่อทำเสร็จ หน้านี้จะไปขั้นต่อไปเอง';
+    var own = key === 'oqc' && canAct(key, r) ? inboundWork(j, me) : [];
+    if (own.length) wait.innerHTML = '<b>ให้พนักงาน WH คนอื่นตรวจ</b>คุณทำขาเข้าของ House นี้แล้ว (' + esc(own.join(', ')) + ') QC ขาออกต้องเป็นคนที่ไม่ได้ทำขาเข้า';
+    else if (key === 'rdriver') wait.innerHTML = '<b>รอคนขับ ' + esc(j.terminalReject.driverName) + '</b>งานขึ้นในมือถือคนขับแล้ว ให้ถือเอกสารที่พิมพ์ไปยืนยันกับ Terminal และรับของกลับ';
+    else if (!mine) wait.innerHTML = '<b>รอ ' + esc(info.who || '') + '</b>ขั้นนี้เป็นหน้าที่ของ' + esc(info.who || '') + ' เมื่อทำเสร็จ หน้านี้จะไปขั้นต่อไปเอง';
     document.querySelectorAll('#owBody .ow-form').forEach(function (f) { f.hidden = !mine; });
     if (key === 'done') $('owDone').innerHTML = j ? '<div class="ow-card"><b>' + esc(j.houseNumber) + ' ส่งออกเสร็จแล้ว ✓</b><small>ปิดงานเมื่อ ' + esc(time(j.terminalClosedAt)) + ' · พร้อมวางบิล</small></div>'
       : handed ? '<div class="ow-card"><b>' + esc(state.outboundUnlockedHouse) + ' ส่งต่อแล้ว ✓</b><small>ขั้นต่อไปเป็นหน้าที่ของทีมอื่น งานนี้จึงไม่อยู่ในรายการของคุณแล้ว</small></div>' : '';
