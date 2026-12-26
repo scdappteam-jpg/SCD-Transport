@@ -750,7 +750,8 @@
         '<small>' + (mine ? '▶ ถึงตาคุณ: ' : 'รอ ' + esc(s.who || '') + ': ') + esc(s.title) + '</small></button>';
     }).join('');
     box.querySelectorAll('[data-ow-house]').forEach(function (b) {
-      b.addEventListener('click', function () { $('terminalHouse').value = b.getAttribute('data-ow-house'); onGo(); });
+      // A second tap while the screen changes must not press the next step's button.
+      b.addEventListener('click', function () { if (current !== 'scan') return; $('terminalHouse').value = b.getAttribute('data-ow-house'); onGo(); });
     });
   }
 
