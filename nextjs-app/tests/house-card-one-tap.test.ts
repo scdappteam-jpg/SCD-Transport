@@ -19,3 +19,9 @@ for (const [file, attr, input] of [['outbound-wizard', 'data-ow-house', 'termina
         assert.deepEqual([...ctx.pressed], ['scan']);
     });
 }
+
+test("the House tick boxes on the driver's outbound card stay small enough to read the number", () => {
+  // Shared phone styles set every panel input to width:100%!important; this rule has to win over them.
+  const js = readFileSync("public/legacy/mobile.js", "utf8");
+  assert.match(js, /\.fo-leg-pick input\.fo-leg-house\{width:24px!important;height:24px!important;min-height:24px!important/);
+});
