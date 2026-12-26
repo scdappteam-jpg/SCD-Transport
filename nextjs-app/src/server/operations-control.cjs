@@ -1,6 +1,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- CommonJS compatibility service. */
 const receipts=require('./inbound-receipts.cjs');
 const outboundDriverLeg=require('./outbound-driver-leg.cjs');
+const outboundQc=require('./outbound-qc.cjs');
+const terminalReject=require('./terminal-reject.cjs');
 const integrity=require('./workflow-integrity.cjs');
 const crypto=require('node:crypto');
 const driverHistory=require('./operations-driver-history.cjs');
@@ -27,8 +29,11 @@ function evidence(file,label='หลักฐาน'){
 function selected(db,p){return integrity.selection(db,p,(d,h)=>d.jobs.find(j=>j.houseNumber===h));}
 function terminalJobs(db,p){
     const master=masterKey(p.master);if(!master)fail('กรุณาระบุ Master');
-    const candidates=db.jobs.filter(j=>masterKey(j.mawbNumber||j.masterNumber)===master);
-    if(!candidates.length)fail('ไม่พบ Master',404);
+    const everyHouse=db.jobs.filter(j=>masterKey(j.mawbNumber||j.masterNumber)===master);
+    if(!everyHouse.length)fail('ไม่พบ Master',404);
+    // Rejected Houses are on their way back to WH3: the rest of the Master goes on without them.
+    const candidates=everyHouse.filter(j=>!terminalReject.out(j));
+    if(!candidates.length)fail('ทุก House ของ Master นี้ถูก Reject จาก Terminal',409);
     const flights=[...new Set(candidates.map(j=>text(j.flightNo)))];
     if(flights.length>1&&!text(p.flightNo))fail('Master มีหลาย Flight ต้องเลือก Flight ที่จะทำงานให้ชัดเจน',409);
     const jobs=text(p.flightNo)?candidates.filter(j=>text(j.flightNo)===text(p.flightNo)):candidates;
@@ -75,8 +80,8 @@ function prepare(db,p,actor,at=new Date().toISOString()){
             if(event==='door-close'){if(!j.arrivedAtPickupAt||j.doorClosedPhotoAt)fail('ต้องถึงลูกค้าและยังไม่ปิดประตู',409);Object.assign(patch,{doorClosedPhotoAt:at,completedAt:at,status:'PickedUp',driverRouteStatus:'ReturningWH3',returningWh3At:at});}
             if(event==='wh3-arrive'){if(!j.doorClosedPhotoAt||j.arrivedWh3At)fail('ต้องปิดประตูก่อนกลับถึง WH3 และไม่บันทึกซ้ำ',409);Object.assign(patch,{arrivedWh3At:at,status:'AwaitingReleaseDocument',driverRouteStatus:'ArrivedWH3'});}
             if(event==='release-document'){if(!j.arrivedWh3At||j.releaseDocumentReceivedAt||j.status!=='AwaitingReleaseDocument')fail('ต้องถึง WH3 และอยู่ระหว่างรอใบตรวจปล่อย ห้ามบันทึกซ้ำ',409);Object.assign(patch,{releaseDocumentReceivedAt:at,status:'WaitingForDock',driverRouteStatus:'ReleasedForDock'});}
-            if(event==='wh3-load-start'){if(!receipts.house(j).complete||!j.aotApprovedAt||j.wh3LoadingStartedAt||j.goodsLoadedAt)fail('ต้องรับครบ อนุมัติ AOT และยังไม่เริ่มโหลด WH3',409);outboundDriverLeg.requireDriver(j);patch.wh3LoadingStartedAt=at;}
-            if(event==='wh3-depart'){if(!receipts.house(j).complete||!j.aotApprovedAt||!j.cargoTransferIssuedAt||j.goodsLoadedAt)fail('ต้องรับครบ อนุมัติ AOT ออก Cargo Transfer และยังไม่ออก WH3',409);outboundDriverLeg.requireDriver(j);Object.assign(patch,{releasedWh3At:at,goodsLoadedAt:at,status:'GoodsLoaded',driverRouteStatus:'EnRouteToTerminal'});}
+            if(event==='wh3-load-start'){if(!receipts.house(j).complete||!j.aotApprovedAt||j.wh3LoadingStartedAt||j.goodsLoadedAt)fail('ต้องรับครบ อนุมัติ AOT และยังไม่เริ่มโหลด WH3',409);outboundQc.assertPassed(j);outboundDriverLeg.requireDriver(j);patch.wh3LoadingStartedAt=at;}
+            if(event==='wh3-depart'){if(!receipts.house(j).complete||!j.aotApprovedAt||!j.cargoTransferIssuedAt||j.goodsLoadedAt)fail('ต้องรับครบ อนุมัติ AOT ออก Cargo Transfer และยังไม่ออก WH3',409);outboundQc.assertPassed(j);outboundDriverLeg.requireDriver(j);Object.assign(patch,{releasedWh3At:at,goodsLoadedAt:at,status:'GoodsLoaded',driverRouteStatus:'EnRouteToTerminal'});}
             if(event==='available'){if(!j.wh3UnloadCompletedAt&&!j.terminalClosedAt)fail('ต้องลงสินค้าที่ WH3 เสร็จ หรือปิดงาน Terminal ก่อนยืนยันรถว่าง',409);Object.assign(patch,{driverCompletedAt:at,vehicleAvailableAt:at,driverRouteStatus:'Available'});}
             patches.push(patch);
         }

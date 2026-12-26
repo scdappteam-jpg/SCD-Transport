@@ -18,7 +18,8 @@ const walk: [string, Record<string, unknown>][] = [
     ['wh3docs', { eiApproved: true }],
     ['book', { wh3PreDispatchReady: true }],
     ['approve', { aotBookedAt: T }],
-    ['load', { aotApprovedAt: T }],
+    ['oqc', { aotApprovedAt: T, outboundQcRequired: true }],
+    ['load', { outboundQc: { passed: true } }],
     ['arrive', { goodsLoadedAt: T }],
     ['tdocs', { terminalArrivedAt: T }],
     ['weigh', { documentValidated: true }],
@@ -27,14 +28,14 @@ const walk: [string, Record<string, unknown>][] = [
     ['done', { terminalClosedAt: T }]
 ];
 
-test('a House moves through the 13 steps in the order the server enforces', () => {
+test('a House moves through the 14 steps in the order the server enforces', () => {
     assert.equal(wizard.stepFor(null), 'scan');
     let job: Record<string, unknown> = { houseNumber: 'H1' };
     for (const [expected, patch] of walk) {
         job = { ...job, ...patch };
         assert.equal(wizard.stepFor(job), expected, JSON.stringify(patch));
     }
-    assert.equal(wizard.STEPS.length, 14, '13 numbered steps + done');
+    assert.equal(wizard.STEPS.length, 15, '14 numbered steps + done');
 });
 
 test('no Location skips the find step; failed or held X-Ray stays on X-Ray', () => {

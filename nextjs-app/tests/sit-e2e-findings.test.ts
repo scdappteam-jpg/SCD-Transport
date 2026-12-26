@@ -49,7 +49,7 @@ test('screens use clear labels: packing, Permit, QC photo, remove row, AOT queue
     assert.doesNotMatch(app, /u_admin_01/, 'Cargo Transfer sends the signed-in user');
     assert.match(app, /const sourceJobs = groupWizardSelectedJobs\(\);/, 'lanes carry only the picked Houses');
     assert.match(app, /carton: Object\.entries\(job\.packageCounts/, 'pickup form shows "1 PLT / 70 CTN"');
-    assert.match(html, /value="permit"> Permit \/ ใบอนุญาตส่งออก</);
+    assert.match(html, /value="permit"> ใบ Permit \(ใบอนุญาตส่งออก\) \/ Permit</);
     assert.match(html, /id="aotQueueNo"/);
     assert.match(mobile, /aotQueueNo: \$\("#aotQueueNo"\)/);
     assert.match(mobile, />ลบแถวนี้</);

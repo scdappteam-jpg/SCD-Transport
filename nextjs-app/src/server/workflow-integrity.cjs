@@ -30,7 +30,7 @@ function inbound(job,phase,payload={}) {
     if(phase==='close'&&!recorded(job.inboundOpenedAt))fail('ต้องเปิดงานขาเข้าหลังตรวจเอกสารก่อนปิดรับ');
     if(['receipt','close'].includes(phase)){
         whInbound.assertUnloaded(job);
-        if(phase==='close'){whInbound.assertNotHeld(job);if(!job.inboundInspection?.checkedAt)fail('ต้องตรวจสภาพสินค้าและเลขอ้างอิงก่อนปิดรับ');}
+        if(phase==='close'){whInbound.assertNotHeld(job);if(!job.inboundInspection?.checkedAt)fail('ต้องตรวจสภาพสินค้าและเลขอ้างอิงก่อนปิดรับ');require('./inbound-measure.cjs').assertMeasured(job);}
         if(!['Found','Missing'].includes(job.inboundDocStatus))fail('ต้องตรวจเอกสารขาเข้าก่อนยืนยันยอดรับ');
         if(!recorded(job.inboundOpenedAt))fail('ต้องเปิดงานขาเข้าหลังตรวจเอกสารก่อนยืนยันยอดรับ');
         const opened=Date.parse(job.inboundOpenedAt);
@@ -41,6 +41,7 @@ function inbound(job,phase,payload={}) {
 function terminal(job,payload={},complete=false) {
     if (!job.csConfirmed || job.csRejected) fail(`House ${job.houseNumber} ยังไม่ผ่าน CS`);
     if (!receipts.house(job).complete) fail(`House ${job.houseNumber} ยังไม่ยืนยันยอดรับจริงครบที่ WH3`);
+    require('./terminal-reject.cjs').assertNone(job);
     if (!job.terminalArrivedAt) fail('ต้องยืนยันถึง Terminal ก่อนเริ่มหรือบันทึกการชั่ง');
     if (payload.packing && (job.invoiceId || ['InvoiceSent','Billed'].includes(job.status))) fail('งานมีเอกสารวางบิลแล้ว ต้องตรวจฝ่ายบัญชีก่อนแก้ Packing');
     if (complete && !payload.packing) {

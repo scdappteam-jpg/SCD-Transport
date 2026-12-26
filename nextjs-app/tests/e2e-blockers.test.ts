@@ -64,7 +64,7 @@ test('a failed action never shows the success tick', () => {
 });
 
 test('outbound field labels keep a Thai part for the TH/EN toggle', () => {
-    for (const en of ['Outbound weighing slip issued by WH3', 'Security original', 'Confirm WH3 documents']) {
+    for (const en of ['Permit', 'Lithium declaration', 'Cargo form', 'Confirm WH3 documents']) {
         assert.match(mobileHtml, new RegExp(`[\\u0E00-\\u0E7F][^<>]* / ${en}`), en);
     }
     assert.doesNotMatch(mobileHtml, /terminalUnloadDoneBtn/);
