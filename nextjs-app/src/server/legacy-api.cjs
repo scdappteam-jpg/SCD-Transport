@@ -7325,6 +7325,8 @@ async function handleApi(req, res, pathname) {
         try { workflowIntegrity.inbound(job, 'open', payload); } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if(Number.isFinite(Date.parse(job.inboundOpenedAt))&&Date.parse(job.inboundOpenedAt)>=Date.parse(job.arrivedWh3At)&&(job.shipmentSource==='CustomerDirect'||Date.parse(job.inboundOpenedAt)>=Date.parse(job.releaseDocumentReceivedAt))&&(!job.inboundDocumentCheckedAt||Date.parse(job.inboundOpenedAt)>=Date.parse(job.inboundDocumentCheckedAt))&&(job.inboundDocStatus!=='Missing'||job.inboundEiConfirmedAt===job.inboundOpenedAt))return sendJson(res,200,{ok:true,replayed:true,job:normalizeJob(job)});
         job.inboundOpenedAt = nowIso();
+        // Houses opened from now on are measured (วัดได) before the receipt closes; see inbound-measure.cjs.
+        job.inboundMeasureRequired = true;
         job.inboundEiConfirmedAt = job.inboundDocStatus==='Missing'&&payload.eiConfirmed===true?job.inboundOpenedAt:null;
         job.inboundEiConfirmedBy = job.inboundEiConfirmedAt?actor.id:null;
         job.status = "InboundOpened";
@@ -7536,6 +7538,22 @@ async function handleApi(req, res, pathname) {
             location: newLocation || newWmLocation,
             previousLocationId: previousLocationId
         });
+    }
+    if (req.method === "POST" && pathname === "/api/inbound/measure") {
+        const measure = require("./inbound-measure.cjs");
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, measure.ROLES);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์บันทึกขนาดสินค้า" });
+        const job = findJob(db, payload.houseNumber);
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        let result;
+        try { result = measure.save(job, actor, payload, nowIso()); }
+        catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+        if (!result.replayed) {
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "InboundMeasured", dimensionText: job.dimensionText });
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, replayed: result.replayed, job: normalizeJob(job) });
     }
     if (req.method === "POST" && pathname === "/api/inbound/close") {
         await refreshDbIfSharedStateChanged();

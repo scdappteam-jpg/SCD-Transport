@@ -62,5 +62,5 @@ test('F4: wizard order is tag → put away → QC at the Location → close', ()
     assert.equal(wiz.stepFor({ job: { ...job, tagInspection: {}, locationId: 'A-01' }, receiptComplete: true }), 'qa');
     assert.equal(wiz.stepFor({ job: { ...job, tagInspection: {}, locationId: 'A-01', qaVerified: true }, receiptComplete: true }), 'close');
     assert.equal(wiz.stepFor({ job: { ...job, tagInspection: {}, locationId: 'A-01' }, receiptComplete: true, qaApproved: true }), 'close');
-    assert.deepEqual(wiz.STEPS.map((s: { key: string }) => s.key).join(','), 'scan,docs,open,inspect,count,tag,putaway,qa,close,done');
+    assert.deepEqual(wiz.STEPS.map((s: { key: string }) => s.key).join(','), 'scan,docs,open,inspect,count,measure,tag,putaway,qa,close,done');
 });

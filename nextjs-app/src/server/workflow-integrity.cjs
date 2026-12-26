@@ -30,7 +30,7 @@ function inbound(job,phase,payload={}) {
     if(phase==='close'&&!recorded(job.inboundOpenedAt))fail('ต้องเปิดงานขาเข้าหลังตรวจเอกสารก่อนปิดรับ');
     if(['receipt','close'].includes(phase)){
         whInbound.assertUnloaded(job);
-        if(phase==='close'){whInbound.assertNotHeld(job);if(!job.inboundInspection?.checkedAt)fail('ต้องตรวจสภาพสินค้าและเลขอ้างอิงก่อนปิดรับ');}
+        if(phase==='close'){whInbound.assertNotHeld(job);if(!job.inboundInspection?.checkedAt)fail('ต้องตรวจสภาพสินค้าและเลขอ้างอิงก่อนปิดรับ');require('./inbound-measure.cjs').assertMeasured(job);}
         if(!['Found','Missing'].includes(job.inboundDocStatus))fail('ต้องตรวจเอกสารขาเข้าก่อนยืนยันยอดรับ');
         if(!recorded(job.inboundOpenedAt))fail('ต้องเปิดงานขาเข้าหลังตรวจเอกสารก่อนยืนยันยอดรับ');
         const opened=Date.parse(job.inboundOpenedAt);

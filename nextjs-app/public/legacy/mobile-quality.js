@@ -12,6 +12,8 @@
     const CLOSERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector" ];
     const MOVERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ];
     const openInbound = j => Boolean(j && j.inboundOpenedAt && !j.inboundClosedAt);
+    // A House not measured yet (วัดได) is measured here before closing: { house, received }.
+    let measure = null, measureForm = null, measureFor = "";
     let closeHouse = ""; // set on the done screen after a QC pass, for the "ปิดงานรับเข้า" button
     const INSPECTORS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader" ];
     const role = () => (typeof currentUser === "function" ? currentUser()?.role : "") || "";
@@ -46,7 +48,7 @@
         const tag = j.tagInspection, qaCurrent = Boolean(j.qaApproved && j.qaApproval);
         const canTag = TAGGERS.includes(r), canQa = INSPECTORS.includes(r);
         if (j.pairScanRequired && (j.qaApproval || j.lastPairScan) && PAIR_SCANNERS.includes(r)) return { flow: "pair", text: "Master หรือ Flight เปลี่ยนหลังผ่าน QC ต้องสแกนคู่ House + Master ก่อนปล่อยสินค้า" };
-        if (qaCurrent && openInbound(j) && CLOSERS.includes(r)) return { flow: "none", text: "QC ผ่านแล้ว · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน", done: true, retag: canTag, close: true };
+        if (qaCurrent && openInbound(j) && CLOSERS.includes(r)) return { flow: "none", text: j.measurePending ? "QC ผ่านแล้ว · ยังไม่ได้วัดได วัดด้านล่างก่อน แล้วจึงปิดงานรับเข้า" : "QC ผ่านแล้ว · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน", done: true, retag: canTag, close: true };
         if (qaCurrent) return { flow: "none", text: "QC ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
         if (!tag) return canTag ? { flow: "tag", text: "House นี้ยังไม่ติดแท็ก" } : { flow: "none", text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน" };
         if (!j.location) return { flow: "none", text: "แท็กแล้ว รอเก็บเข้า Location ก่อน แล้ว QC ไปตรวจที่ Location", retag: canTag };
@@ -87,7 +89,8 @@
         byId("mqDoneText").textContent = doneText;
         const backLabel = `${returnTab === "outbound" ? "กลับไปงานขาออก" : "กลับไปงานรับเข้า"} House ${returnHouse}`;
         show("mqReturnBtn", Boolean(returnHouse) && step === "done");
-        show("mqCloseDoneBtn", Boolean(closeHouse) && step === "done");
+        show("mqCloseDoneBtn", Boolean(closeHouse) && !measure && step === "done");
+        renderMeasure();
         byId("mqCloseDoneBtn").textContent = `ปิดงานรับเข้า House ${closeHouse}`;
         show("mqReturnBtn2", Boolean(returnHouse) && step === "info");
         show("mqReturnBtn3", Boolean(returnHouse) && step === "pair");
@@ -102,7 +105,7 @@
         show("mqNext", true);
         show("mqNoneActions", step === "info");
         show("mqRetagBtn", step === "info" && Boolean(ns.retag));
-        show("mqCloseBtn", step === "info" && Boolean(ns.close));
+        show("mqCloseBtn", step === "info" && Boolean(ns.close) && !j.measurePending);
         byId("mqCloseBtn").textContent = `ปิดงานรับเข้า House ${j.houseNumber}`;
         // Moving goods is its own menu; QC-passed goods at a Location can be sent there in one tap.
         show("mqMoveBtn", step === "info" && qaCurrent && Boolean(j.location) && MOVERS.includes(r));
@@ -141,7 +144,7 @@
     }
     function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
     function resetToPick(reload = true) {
-        qualityJob = null; flow = ""; step = "pick"; photos = []; doneText = ""; closeHouse = "";
+        qualityJob = null; flow = ""; step = "pick"; photos = []; doneText = ""; closeHouse = ""; measure = null;
         byId("mqHouse").value = ""; byId("mqMsg").textContent = ""; byId("mqWaitList").innerHTML = "";
         if (reload) loadWaiting().catch(() => {});
     }
@@ -189,7 +192,7 @@
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = (rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QC" + (j.location ? " · " + esc(j.location) : ""), close: "QC ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QC" + (j.location ? " · " + esc(j.location) : ""), close: j.measurePending ? "QC ผ่านแล้ว · รอวัดได" : "QC ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
                 : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`) + comingHtml;
         } finally { waitBusy = false; }
     }
@@ -266,7 +269,8 @@
         }
         // QC passed a House still being received: offer to close it right here.
         closeHouse = kind !== "tag" && openInbound(qualityJob) && CLOSERS.includes(role()) ? house : "";
-        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QC` : `QC ผ่าน House ${house} แล้ว · บันทึกรูปแท็กเป็นหลักฐานแล้ว` + (closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
+        measure = closeHouse && qualityJob.measurePending ? { house, received: qualityJob.receivedPieces } : null;
+        finish(kind === "tag" ? `ลงทะเบียนแท็ก House ${house} แล้ว · ต่อไปให้เพื่อนคนอื่นสแกนตรวจ QC` : `QC ผ่าน House ${house} แล้ว · บันทึกรูปแท็กเป็นหลักฐานแล้ว` + (measure ? " · ยังไม่ได้วัดได วัดด้านล่างก่อนปิดงาน" : closeHouse ? " · กดปิดงานรับเข้าด้านล่างเพื่อจบงาน" : ""));
     }
 
     // ---------- Inbound: inspection and per-piece scan ----------
@@ -352,6 +356,7 @@
         byId("mqReturnBtn").addEventListener("click", returnToInbound);
         byId("mqReturnBtn2").addEventListener("click", returnToInbound);
         byId("mqReturnBtn3").addEventListener("click", returnToInbound);
+        act("mqMeasureBtn", saveMeasure);
         act("mqCloseBtn", () => closeInbound(qualityJob?.houseNumber));
         act("mqCloseDoneBtn", () => closeInbound(closeHouse));
         byId("mqMoveBtn").addEventListener("click", moveFromQuality);
@@ -384,6 +389,31 @@
         resetToPick();
         renderQuality();
         try { showTab(returnTab); } catch (e) { /* menu not ready */ }
+    }
+    // The House to measure on this screen: just passed QC (done screen), or opened from the waiting list.
+    function measureTarget() {
+        if (step === "done") return measure;
+        const j = qualityJob;
+        return step === "info" && j?.measurePending && nextStep(j, role(), me()).close ? { house: j.houseNumber, received: j.receivedPieces } : null;
+    }
+    function renderMeasure() {
+        const target = measureTarget(), box = byId("mqMeasureSection");
+        box.hidden = !target;
+        if (!target) { measureForm = null; measureFor = ""; return; }
+        byId("mqMeasureTitle").textContent = `วัดได House ${target.house}`;
+        if (measureFor === target.house && measureForm) return;
+        measureFor = target.house;
+        measureForm = window.InboundMeasure.mount(byId("mqMeasureForm"), target);
+    }
+    async function saveMeasure() {
+        const target = measureTarget();
+        if (!target || !measureForm) throw new Error("เลือก House ก่อน");
+        await measureForm.save(true);
+        measure = null;
+        await refreshJob().catch(() => {});
+        if (step === "done") doneText = `บันทึกขนาด House ${target.house} แล้ว · กดปิดงานรับเข้าเพื่อจบงาน`;
+        toast("บันทึกขนาดแล้ว");
+        renderQuality();
     }
     // QC closes the receipt; the server checks QC passed, the Location, the count and the Pickup Form.
     async function closeInbound(house) {

@@ -11,7 +11,7 @@ const opened = { ...arrived, inboundDocStatus: 'Found', inboundDocumentCheckedAt
 const inspected = { ...opened, inboundInspection: { checkedAt: '2026-12-08T01:40:00Z' } };
 
 test('WH3 receiving walks the same order the server enforces', () => {
-    assert.deepEqual(STEPS.map((s: { key: string }) => s.key), ['scan', 'docs', 'open', 'inspect', 'count', 'tag', 'putaway', 'qa', 'close', 'done']);
+    assert.deepEqual(STEPS.map((s: { key: string }) => s.key), ['scan', 'docs', 'open', 'inspect', 'count', 'measure', 'tag', 'putaway', 'qa', 'close', 'done']);
     assert.equal(stepFor({}), 'scan');
     assert.equal(stepFor({ job: arrived }), 'docs');
     assert.equal(stepFor({ job: { ...arrived, inboundDocStatus: 'Missing', inboundDocumentCheckedAt: '2026-12-08T01:20:00Z' } }), 'open');
