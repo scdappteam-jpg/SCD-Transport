@@ -556,6 +556,10 @@ async function api(path, payload, method = "POST") {
             // Fall through to the normal offline/error handling below.
         }
         if (path === "/api/inbound/flight/preview" || (path === "/api/inbound/scan-house" && payload?.flightChanged)) throw error;
+        // A clock-in/out is never queued: the time and the live photo would be
+        // stale when resent, and the person would believe it had been saved.
+        if (!navigator.onLine && (path === "/api/attendance/checkin" || path === "/api/attendance/checkout"))
+            throw new Error("ไม่มีสัญญาณอินเทอร์เน็ต ยังไม่ได้บันทึกเวลา กรุณาต่อเน็ตแล้วกดใหม่");
         if (!navigator.onLine) {
             // Reads cannot be replayed; only saves are queued and resent automatically.
             if (method === "GET" || !mobileOfflineQueue) throw new Error("ไม่มีสัญญาณอินเทอร์เน็ต กรุณาลองใหม่เมื่อมีสัญญาณ");
@@ -3043,7 +3047,8 @@ function attFixMissed(date) {
 function renderAttMissedOut(anchor) {
     const list = attState.missedOut || [];
     let box = $("#attMissedOut");
-    if (!list.length) { if (box) box.hidden = true; return; }
+    // Its "cannot check out here any more" text is about an older day, so it waits while a shift is open.
+    if (!list.length || attState.currentRecord) { if (box) box.hidden = true; return; }
     if (!box) {
         box = document.createElement("div");
         box.id = "attMissedOut";
@@ -3120,9 +3125,37 @@ function renderAttendanceDayDone(record) {
     }
 }
 
-async function loadAttendanceStatus() {
+// Ask the server again when the person comes back to an app left open, so a
+// night shift sees its check-out button without reopening the app.  Never while
+// a check-in/out is running: the camera also hides and shows the page.
+function refreshAttendanceOnReturn() {
+    if (document.visibilityState !== "visible" || attState.busy) return;
+    if (!$("#tab-attendance")?.classList.contains("active") || !currentUser()) return;
+    loadAttendanceStatus();
+}
+
+// The status could not be loaded.  Say so and offer check-out as well: the
+// server finds the open check-in itself and refuses anything that does not fit.
+function renderAttStatusUnknown() {
+    const checkoutBtn = $("#attCheckoutBtn");
+    let note = $("#attStatusUnknown");
+    if (!note && checkoutBtn) {
+        note = document.createElement("div");
+        note.id = "attStatusUnknown";
+        note.className = "att-missed-out";
+        note.setAttribute("role", "alert");
+        note.innerHTML = `<strong>โหลดสถานะลงเวลาไม่สำเร็จ</strong><span>ถ้าเช็คอินไว้แล้ว กดเช็คเอาต์ได้เลย หรือกดโหลดใหม่เมื่อเน็ตปกติ</span><button type="button">โหลดสถานะใหม่</button>`;
+        note.querySelector("button").addEventListener("click", () => loadAttendanceStatus());
+        checkoutBtn.parentElement.insertAdjacentElement("beforebegin", note);
+    }
+    if (note) note.hidden = false;
+    if (checkoutBtn) checkoutBtn.hidden = false;
+}
+
+async function loadAttendanceStatus(attempt = 0) {
     const user = currentUser();
     if (!user) return;
+    clearTimeout(attState.statusRetryTimer);
     try {
         const res = await api("/api/attendance/today", undefined, "GET");
         const record = (res.records || []).find(r => r.userId === user.id && !r.checkOutTime && !r.missingCheckOut);
@@ -3133,8 +3166,14 @@ async function loadAttendanceStatus() {
         renderAttShiftPicker();
         // One check-in and one check-out per day: after check-out the day is done.
         setAttDayDone(record ? null : (res.records || []).find(r => r.userId === user.id && (r.checkOutTime || r.missingCheckOut) && r.isSimulation !== true) || null);
+        attState.statusFor = user.id;
+        if ($("#attStatusUnknown")) $("#attStatusUnknown").hidden = true;
         renderAttendanceStatus(record);
-    } catch (e) {}
+    } catch (e) {
+        // A screen already showing this person's status stays as it is.
+        if (attState.statusFor !== user.id && !attState.busy) renderAttStatusUnknown();
+        if (attempt < 3) attState.statusRetryTimer = setTimeout(() => { if (!attState.busy) loadAttendanceStatus(attempt + 1); }, [2000, 5000, 15000][attempt]);
+    }
 }
 
 // Full-size view of a small photo; tap anywhere to close.
@@ -3161,6 +3200,7 @@ function renderAttendanceStatus(record) {
     if (!badge) return;
     renderSimulatedCheckinControl(record);
     if (record && !record.checkOutTime) {
+        renderAttendanceDayDone(null);
         badge.textContent = record.isSimulation ? "เช็คอินจำลองแล้ว" : "เช็คอินแล้ว ✓";
         badge.className = "att-status-badge att-status-in";
         if (card) {
@@ -3512,6 +3552,7 @@ async function submitAttCheckin() {
         btn.textContent = "กำลังตรวจตำแหน่ง...";
     }
     let stage = "gps";
+    attState.busy = true;
     try {
         const gps = await refreshGpsForAtt();
         stage = "geofence";
@@ -3538,7 +3579,10 @@ async function submitAttCheckin() {
         reportAttFailure("checkin", stage, err);
         const msg = err.message || "เกิดข้อผิดพลาด";
         showAttResult("✕ " + msg, true);
+        // Already checked in (this screen was out of date): show the check-out button.
+        if (err.code === "ATTENDANCE_ALREADY_CHECKED_IN") loadAttendanceStatus();
     } finally {
+        attState.busy = false;
         if (btn && !attState.currentRecord) {
             btn.disabled = false;
             btn.textContent = "เข้างาน · เช็คอิน";
@@ -3670,6 +3714,7 @@ async function submitAttCheckout() {
     }
     let stage = "gps";
     const openId = attState.currentRecord?.id || "";
+    attState.busy = true;
     try {
         // GPS warms up while the person answers the OT question (if any).
         const gpsPending = refreshGpsForAtt();
@@ -3702,6 +3747,7 @@ async function submitAttCheckout() {
         // No open check-in: the message already says what was last recorded; reload the screen state.
         if (err.code === "NO_OPEN_CHECKIN") loadAttendanceStatus();
     } finally {
+        attState.busy = false;
         if (btn) {
             btn.disabled = false;
             btn.textContent = "ออกงาน · เช็คเอาต์";
@@ -4547,6 +4593,8 @@ async function refreshDriverPickupJobs(signature) {
 }
 setInterval(refreshDriverOutboundLeg, 30e3);
 document.addEventListener("visibilitychange", refreshDriverOutboundLeg);
+document.addEventListener("visibilitychange", refreshAttendanceOnReturn);
+window.addEventListener("online", refreshAttendanceOnReturn);
 
 // A Warehouse driver with no job yet sees that the phone is checking, not an empty screen.
 function driverOutboundLegEmptyHtml() {

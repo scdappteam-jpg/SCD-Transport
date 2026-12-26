@@ -10,12 +10,12 @@ const context = vm.createContext({});
 vm.runInContext(helper, context);
 
 test('Driver attendance restores an open shift through GET so checkout remains available after navigation', async () => {
-    const load = mobile.match(/async function loadAttendanceStatus\(\) \{[\s\S]*?\n\}/)?.[0];
+    const load = mobile.match(/async function loadAttendanceStatus\(attempt = 0\) \{[\s\S]*?\n\}/)?.[0];
     assert.ok(load);
     const shift = {userId:'sit-driver',checkInTime:'2026-11-24T08:43:39Z',checkOutTime:null};
     const state: {currentRecord: unknown} = {currentRecord:null};
     let rendered: unknown;
-    const ctx=vm.createContext({currentUser:()=>({id:'sit-driver'}),attState:state,
+    const ctx=vm.createContext({currentUser:()=>({id:'sit-driver'}),attState:state,clearTimeout:()=>{},$:()=>null,
         api:async (path:string,_body:unknown,method:string)=>{assert.equal(path,'/api/attendance/today');assert.equal(method,'GET');return {records:[shift]};},
         renderAttendanceStatus:(record:unknown)=>{rendered=record;},renderAttShiftPicker:()=>{},setAttDayDone:()=>{}});
     vm.runInContext(load,ctx);
