@@ -535,7 +535,8 @@
         '<small>' + esc(j.customerName || '') + '</small>' + truckLine(j) + '<small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
     }).join('');
     box.querySelectorAll('[data-ww-house]').forEach(function (b) {
-      b.addEventListener('click', function () { $('scanHouse').value = b.getAttribute('data-ww-house'); onGo(); });
+      // A second tap while the screen changes must not press the next step's button.
+      b.addEventListener('click', function () { if (current !== 'scan') return; $('scanHouse').value = b.getAttribute('data-ww-house'); onGo(); });
     });
   }
 
