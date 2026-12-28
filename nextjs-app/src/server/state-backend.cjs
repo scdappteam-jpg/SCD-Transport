@@ -97,7 +97,7 @@ function rowValues(body) {
     return [body.id, JSON.stringify(body.data), String(body.updated_at)];
 }
 
-function buildStatement(table, method, query, body, {returnRepresentation = false} = {}) {
+function buildStatement(table, method, query, body, {returnRepresentation = false, onPayload} = {}) {
     if (!IDENT.test(table)) throw unsupported(`table ${table}`);
     const q = parseQuery(query);
     const keys = Object.keys(q).sort().join(',');
@@ -117,6 +117,7 @@ function buildStatement(table, method, query, body, {returnRepresentation = fals
     if (method === 'POST') {
         if (keys) throw unsupported(`POST ${keys}`);
         const values = rowValues(body);
+        if (onPayload) onPayload(Buffer.byteLength(values[1]));
         // PostgREST: return=representation without merge-duplicates is a plain
         // insert that fails when the row exists (the explicit first seed);
         // otherwise POST is an upsert on the primary key.
@@ -130,7 +131,9 @@ function buildStatement(table, method, query, body, {returnRepresentation = fals
         if (!body || body.data === undefined || !body.updated_at) throw unsupported('PATCH body');
         const params = [];
         const columns = selectList(q.select, params);
-        params.push(JSON.stringify(body.data), String(body.updated_at), eqValue(q.id, 'id'), eqValue(q.updated_at, 'updated_at'));
+        const payload = JSON.stringify(body.data);
+        params.push(payload, String(body.updated_at), eqValue(q.id, 'id'), eqValue(q.updated_at, 'updated_at'));
+        if (onPayload) onPayload(Buffer.byteLength(payload));
         const n = params.length;
         // The row lock taken by UPDATE makes this compare-and-swap atomic: a
         // second writer holding the same version re-checks updated_at after
