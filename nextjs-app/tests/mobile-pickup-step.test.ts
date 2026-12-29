@@ -37,7 +37,7 @@ test('returning WH3 jobs open the actionable final pickup step', () => {
 test('changing the selected House clears previous evidence, but refreshing the same selection retains the draft', () => {
     const reset = mobile.match(/function resetPickupEvidenceForSelection\(selectionKey\) \{[\s\S]*?\n\}/)?.[0];
     assert.ok(reset);
-    const inputs = Object.fromEntries(['productImages', 'cargoImages', 'doorClosedImages', 'driverInspectorName', 'driverReceiverName'].map(id => [id, {value:'previous-house'}]));
+    const inputs = Object.fromEntries(['productImages', 'cargoImages', 'doorClosedImages', 'driverHandoverName'].map(id => [id, {value:'previous-house'}]));
     const checks = [{checked:true}, {checked:true}];
     const state = {pickupEvidenceSelection:'["A"]', pickupStartTime:'old-time', simulatedPickupEvidenceHouse:'A'};
     const ctx = vm.createContext({state, $$:()=>checks, document:{getElementById:(id:string)=>inputs[id]}});

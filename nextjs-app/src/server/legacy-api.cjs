@@ -6922,7 +6922,7 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
         if (flow.replayed) return sendJson(res, 200, { ok: true, replayed: true, jobs: jobs.map(item => normalizeJob(splitLegs.plain(item))), job: normalizeJob(splitLegs.plain(job)) });
         const checklist = Array.isArray(payload.checklist) ? payload.checklist : [];
-        if (checklist.length < 10) return sendJson(res, 422, {
+        if (!pickupFlow.checklistComplete(checklist)) return sendJson(res, 422, {
             error: "ติ๊ก Checklist รับสินค้าให้ครบก่อน"
         });
         const pickupRows = normalizePickupItems(payload.pickupItems || "");
@@ -6939,7 +6939,7 @@ async function handleApi(req, res, pathname) {
                 item.safetyPickupEvidenceFingerprint=fingerprint;
                 item.safetyPickupEvidenceFileIds=recorded.map(file=>file.fileId);
                 item.pickupPhotoRecordedAt=loadedAt;
-                item.inspectorName=payload.inspectorName;item.receiverName=payload.receiverName;
+                item.inspectorName=payload.inspectorName||item.inspectorName;item.receiverName=payload.receiverName||item.receiverName;item.handoverName=payload.handoverName||item.handoverName;
             }
         }
         for (const item of jobs) {
@@ -7090,6 +7090,7 @@ async function handleApi(req, res, pathname) {
                 packageType: unitCounts ? item.packageType : (payload.packageType || item.packageType),
                 inspectorName: payload.inspectorName || item.inspectorName,
                 receiverName: payload.receiverName || item.receiverName,
+                handoverName: payload.handoverName || item.handoverName,
                 endPlace: "WH3",
                 destination: rowDestination,
                 routeNextModule: "Module2",

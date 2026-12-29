@@ -9,7 +9,7 @@
     { key: 'depart', title: 'ออกรถไปจุดรับ', hint: 'ตรวจจุดรับ แล้วกด เริ่มออกรถ ระบบบันทึกเวลาและ GPS' },
     { key: 'arrive', title: 'ถึงจุดรับสินค้า', hint: 'ถึงหน้าคลังลูกค้าแล้ว กดปุ่มแล้วถ่ายรูปหน้าคลัง 1 รูป' },
     { key: 'count', title: 'นับสินค้า', hint: 'นับพาเลท / กล่อง / มัด ของแต่ละ House' },
-    { key: 'check', title: 'ตรวจสินค้า 10 ข้อ', hint: 'ติ๊กให้ครบทุกข้อ แล้วใส่ชื่อผู้ตรวจและผู้รับของ' },
+    { key: 'check', title: 'ตรวจสินค้า 9 ข้อ', hint: 'ติ๊กให้ครบทุกข้อ แล้วใส่ชื่อผู้ส่งมอบของ (ชื่อลูกค้า)' },
     { key: 'photos', title: 'ถ่ายรูปหลักฐาน', hint: 'ถ่ายให้ครบ 3 อย่าง: สินค้า, ใบ Cargo, ปิดประตูท้ายรถ' },
     { key: 'confirm', title: 'ยืนยันรับสินค้า', hint: 'ตรวจสรุปด้านล่าง แล้วกดโหลดขึ้นรถ ต่อด้วยยืนยันรับ' },
     { key: 'airport', title: 'ถึงสนามบิน', hint: 'ถ้าแวะสนามบิน กดแล้วถ่ายรูปจุดเข้าเขตสนามบิน ถ้าไม่แวะ กดข้าม', optional: true },
@@ -114,15 +114,15 @@
     var rows = []; try { rows = pickupRowsFromInputs(); } catch (e) {}
     return rows.length > 0 && rows.every(function (r) { return r.counts && Object.keys(r.counts).length > 0; });
   }
-  function namesReady() {
-    return ['driverInspectorName', 'driverReceiverName'].every(function (id) { return String(($(id) || {}).value || '').trim() !== ''; });
+  function handoverReady() {
+    return String(($('driverHandoverName') || {}).value || '').trim() !== '';
   }
   // A step at the pickup point counts as done only while its inputs are still filled in (a reload empties photos).
   function localState() {
     var f = flags();
     return {
       count: f.count && unitsCounted(),
-      check: f.check && checksDone() && namesReady(),
+      check: f.check && checksDone() && handoverReady(),
       photos: f.photos && photosReady(),
       airportSkipped: f.airportSkipped
     };
@@ -231,8 +231,7 @@
     var check = step('check');
     take(check, document.querySelector('#tab-pickup .checklist-card'));
     take(check, document.querySelector('#tab-pickup .route-note'));
-    take(check, 'driverInspectorName', 'ชื่อผู้ตรวจสอบ');
-    take(check, 'driverReceiverName', 'ชื่อผู้รับของ');
+    take(check, 'driverHandoverName', 'ชื่อผู้ส่งมอบของ (ชื่อลูกค้า)');
 
     var photos = step('photos');
     [['productImages', '1. รูปสินค้า'], ['cargoImages', '2. รูปใบ Cargo ที่เซ็นแล้ว'], ['doorClosedImages', '3. รูปปิดประตูท้ายรถ']].forEach(function (p) {
@@ -385,9 +384,9 @@
     items.push(['ลูกค้า', ($('driverCustomerName') || {}).value || j.customerName || '-']);
     var rows = []; try { rows = pickupRowsFromInputs(); } catch (e) {}
     items.push(['จำนวน', rows.map(function (r) { var t = ''; try { t = pickupUnitLabel(r.counts); } catch (e) {} return r.houseNumber + ': ' + (t || '-'); }).join(' · ') || '-']);
-    items.push(['ตรวจ 10 ข้อ', document.querySelectorAll('.pickup-check:checked').length + '/' + document.querySelectorAll('.pickup-check').length]);
+    items.push(['ตรวจสินค้า', document.querySelectorAll('.pickup-check:checked').length + '/' + document.querySelectorAll('.pickup-check').length]);
     items.push(['รูป', simulated() ? 'ข้อมูลจำลอง SIT' : 'สินค้า ' + count('productImages') + ' · ใบ Cargo ' + count('cargoImages') + ' · ปิดประตู ' + count('doorClosedImages')]);
-    items.push(['ผู้ตรวจ / ผู้รับ', (($('driverInspectorName') || {}).value || '-') + ' / ' + (($('driverReceiverName') || {}).value || '-')]);
+    items.push(['ผู้ส่งมอบของ', ($('driverHandoverName') || {}).value || '-']);
     var loaded = false; try { loaded = Boolean(state.cargoLoaded); } catch (e) {}
     items.push(['โหลดขึ้นรถ', loaded ? 'โหลดแล้ว ✓' : 'ยังไม่โหลด']);
     $('dwSummary').innerHTML = items.map(function (i) { return '<li><span>' + esc(i[0]) + '</span><b>' + esc(i[1]) + '</b></li>'; }).join('');
@@ -409,7 +408,7 @@
         setFlag('count', true); }];
       case 'check': return ['ตรวจครบแล้ว ไปต่อ →', function () {
         if (!checksDone()) return why('ติ๊กให้ครบทุกข้อก่อน');
-        if (!namesReady()) return why('ใส่ชื่อผู้ตรวจและผู้รับของให้ครบ');
+        if (!handoverReady()) return why('ใส่ชื่อผู้ส่งมอบของ (ชื่อลูกค้า) ก่อน');
         setFlag('check', true); }];
       case 'photos': return ['ถ่ายครบแล้ว ไปต่อ →', function () { if (!photosReady()) return why('ถ่ายรูปให้ครบทั้ง 3 อย่างก่อน'); setFlag('photos', true); }];
       case 'confirm': return loaded ? ['✓ ยืนยันรับสินค้าแล้ว', 'completePickupBtn'] : ['โหลดสินค้าขึ้นรถ', 'loadCargoBtn'];

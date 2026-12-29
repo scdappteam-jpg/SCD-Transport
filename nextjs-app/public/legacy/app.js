@@ -1459,7 +1459,7 @@ function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     syncPickupItemsText();
     const missing = [];
     if (!state.pickupStartTime) missing.push("กดเช็คอินก่อนเริ่มงาน");
-    if ($$(".pickup-check").length && checkedPickupItems().length < 10) missing.push("ติ๊กตรวจสินค้า 10 รายการให้ครบ");
+    if ($$(".pickup-check").length && checkedPickupItems().length < $$(".pickup-check").length) missing.push("ติ๊กตรวจสินค้าให้ครบทุกข้อ");
     if (!$("#driverPickupItems").value.trim()) missing.push("เพิ่ม House/Destination อย่างน้อย 1 งาน");
     if (requireLoaded && !state.cargoLoaded) missing.push("กดโหลดสินค้าขึ้นรถก่อนจบงาน");
     if (missing.length) throw new Error(missing.join(" / "));
@@ -8262,7 +8262,7 @@ function renderTimelineLegacyUnused() {
     $("#piecesInfo").textContent = job.pieceCount || "-";
     $("#pickupItemsInfo").textContent = Array.isArray(job.pickupItems) && job.pickupItems.length ? `${job.pickupItems.length} rows` : "-";
     $("#packageInfo").textContent = job.packageType || "-";
-    const steps = [ [ "Pickup", "รับสินค้าจากลูกค้า / Cargo picked up", PICKUP_DONE_STATUSES.includes(job.status) ], [ "Load Cargo", localizeText("ตรวจ 10 รายการ แปะ Sticker ถ้าจำเป็น / Check 10 items & attach sticker"), LOAD_DONE_STATUSES.includes(job.status) ], [ "Inbound Receive", "รับเข้าคลัง WH3 และจัดตำแหน่ง / Received at WH3", InboundReceipts.house(job).complete ], [ "Document Check", "ตรวจเอกสาร Permit/Cargo Transfer/Lithium", Boolean(job.documentValidated || job.inboundDocStatus || job.eiApproved) ], [ "X-Ray", "ตรวจ X-Ray ก่อนเข้าถาดโหลด / Terminal security scan", job.xrayStatus === "Passed" ], [ "Loading Detail", localizeText("รวม flight และอัปโหลด Loading Detail / Upload Loading Detail"), Boolean(job.loadingDetailUploaded) ], [ "Billing", "สร้างเอกสารวางบิล / Invoice generated", job.status === "Billed" ] ];
+    const steps = [ [ "Pickup", "รับสินค้าจากลูกค้า / Cargo picked up", PICKUP_DONE_STATUSES.includes(job.status) ], [ "Load Cargo", localizeText("ตรวจ 9 รายการ แปะ Sticker ถ้าจำเป็น / Check 9 items & attach sticker"), LOAD_DONE_STATUSES.includes(job.status) ], [ "Inbound Receive", "รับเข้าคลัง WH3 และจัดตำแหน่ง / Received at WH3", InboundReceipts.house(job).complete ], [ "Document Check", "ตรวจเอกสาร Permit/Cargo Transfer/Lithium", Boolean(job.documentValidated || job.inboundDocStatus || job.eiApproved) ], [ "X-Ray", "ตรวจ X-Ray ก่อนเข้าถาดโหลด / Terminal security scan", job.xrayStatus === "Passed" ], [ "Loading Detail", localizeText("รวม flight และอัปโหลด Loading Detail / Upload Loading Detail"), Boolean(job.loadingDetailUploaded) ], [ "Billing", "สร้างเอกสารวางบิล / Invoice generated", job.status === "Billed" ] ];
     $("#timelineList").innerHTML = steps.map((step, index) => `\n    <div class="timeline-item ${step[2] ? "done" : index === 0 ? "active" : ""}">\n      <span>${step[2] ? "✓" : index + 1}</span>\n      <div>\n        <strong>${step[0]}</strong>\n        <p>${step[1]}</p>\n        <small>${step[2] ? "Completed" : "Pending"}</small>\n      </div>\n    </div>\n  `).join("");
     const lpRows = state.loadPlan?.rows || [];
     const inPlan = lpRows.some(r => r.houseNumber === job.houseNumber);
@@ -11725,7 +11725,7 @@ function renderTimeline() {
     $("#piecesInfo").textContent = job.pieceCount || "-";
     $("#pickupItemsInfo").textContent = Array.isArray(job.pickupItems) && job.pickupItems.length ? `${job.pickupItems.length} rows` : "-";
     $("#packageInfo").textContent = job.packageType || "-";
-    $("#checklistInfo").textContent = Array.isArray(job.pickupChecklist) ? `${job.pickupChecklist.length}/10` : "-";
+    $("#checklistInfo").textContent = Array.isArray(job.pickupChecklist) ? `${job.pickupChecklist.length}/${job.pickupChecklist.includes("handover") ? 9 : 10}` : "-";
     const isDirectExport = false;
     $("#nextModuleInfo").textContent = "WH3 required before Terminal";
     const now = Date.now();
@@ -13173,8 +13173,7 @@ function bindEvents() {
             pieceCount: $("#driverPieceCount").value,
             pickupItems: syncPickupItemsText(),
             packageType: $("#driverPackageType").value,
-            inspectorName: $("#driverInspectorName").value.trim(),
-            receiverName: $("#driverReceiverName").value.trim(),
+            handoverName: $("#driverHandoverName").value.trim(),
             endPlace: $("#driverEndPlace").value.trim()
         });
         toast("จบงาน Pickup แล้ว / Pickup completed");

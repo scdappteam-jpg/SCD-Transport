@@ -1430,7 +1430,7 @@ function validatePickupFlow({requireLoaded: requireLoaded = false} = {}) {
     syncPickupItemsText();
     const missing = [];
     if (!state.pickupStartTime) missing.push("กดถึงจุดรับสินค้าแล้วก่อนรับสินค้า");
-    if ($$(".pickup-check").length && checkedPickupItems().length < 10) missing.push("ติ๊กตรวจสินค้า 10 รายการให้ครบ");
+    if ($$(".pickup-check").length && checkedPickupItems().length < $$(".pickup-check").length) missing.push("ติ๊กตรวจสินค้าให้ครบทุกข้อ");
     if (!$("#driverPickupItems").value.trim()) missing.push("เพิ่ม House/Destination อย่างน้อย 1 งาน");
     if (requireLoaded && !state.cargoLoaded) missing.push("กดโหลดสินค้าขึ้นรถก่อนจบงาน");
     const hasSimulatedEvidence = state.simulatedPickupEvidenceHouse === primaryHouseNumber() && isSimulatedPickupEvidenceEligible();
@@ -1728,7 +1728,7 @@ function resetPickupEvidenceForSelection(selectionKey) {
     state.pickupStartTime = null;
     state.simulatedPickupEvidenceHouse = "";
     $$(".pickup-check").forEach(input => { input.checked = false; });
-    [ "productImages", "cargoImages", "doorClosedImages", "driverInspectorName", "driverReceiverName" ].forEach(id => {
+    [ "productImages", "cargoImages", "doorClosedImages", "driverHandoverName" ].forEach(id => {
         const input = document.getElementById(id);
         if (input) input.value = "";
     });
@@ -2412,8 +2412,7 @@ function bindEvents() {
             checklist: checkedPickupItems(),
             pickupItems: syncPickupItemsText(),
             endPlace: computedEndPlace(),
-            inspectorName: $("#driverInspectorName").value.trim(),
-            receiverName: $("#driverReceiverName").value.trim(),
+            handoverName: $("#driverHandoverName").value.trim(),
             productImages: await filesToCompressedBase64($("#productImages")),
             cargoImages: await filesToCompressedBase64($("#cargoImages")),
             doorClosedImages: await filesToCompressedBase64($("#doorClosedImages")),
@@ -2465,8 +2464,7 @@ function bindEvents() {
             pieceCount: $("#driverPieceCount").value,
             pickupItems: syncPickupItemsText(),
             pickupUnitCounts: pickupUnitCountsPayload(),
-            inspectorName: $("#driverInspectorName").value.trim(),
-            receiverName: $("#driverReceiverName").value.trim(),
+            handoverName: $("#driverHandoverName").value.trim(),
             endPlace: computedEndPlace(),
             countMismatchReason: pickupCountMismatches().length ? ($("#pickupCountMismatchReason")?.value || "").trim() : "",
             simulation: simulation || pickupUsesTestEvidence()
@@ -6059,7 +6057,7 @@ function updatePickupSafetyButtons() {
     const selected=jobsFromSelection(),allowed=new Set(state.meetingSafety?.sitHouseNumbers||[]);
     const enabled=state.meetingSafety?.enabled || selected.length>0&&selected.every(j=>/^SIT[-A-Z0-9]/i.test(j.houseNumber||'')&&allowed.has(j.houseNumber));
     if (!enabled || currentUser()?.role!=="Driver") return;
-    const ready=checkedPickupItems().length===10 && ["productImages","cargoImages","doorClosedImages"].every(id=>document.getElementById(id)?.files?.length) && document.getElementById("driverInspectorName")?.value.trim() && document.getElementById("driverReceiverName")?.value.trim();
+    const ready=checkedPickupItems().length===$$(".pickup-check").length && ["productImages","cargoImages","doorClosedImages"].every(id=>document.getElementById(id)?.files?.length) && document.getElementById("driverHandoverName")?.value.trim();
     const load=document.getElementById("loadCargoBtn"),complete=document.getElementById("completePickupBtn");
     if(load&&!load.scdBusy)load.disabled=Boolean(state.cargoLoaded)||!ready;
     if(complete&&!complete.scdBusy)complete.disabled=!state.cargoLoaded||!ready;

@@ -1,14 +1,23 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- server-only compatibility service */
 const crypto=require('node:crypto');
 const {refuseCancelled}=require('./admin-cancel.cjs');
-const checks=['date','customer','place','driver','house','package','inspector','receiver','route-log','destination'];
+const checks=['date','customer','place','driver','house','package','handover','route-log','destination'];
+// Phones still showing the earlier form send its 10 items and two names instead of the hand-over name.
+const earlierChecks=['date','customer','place','driver','house','package','inspector','receiver','route-log','destination'];
+const filled=v=>String(v||'').trim()!=='';
+function checklistComplete(list){
+    const set=new Set(Array.isArray(list)?list:[]);
+    return [checks,earlierChecks].some(items=>set.size===items.length&&items.every(c=>set.has(c)));
+}
+// Who handed the goods over at the customer. The driver's own name comes from the signed-in account.
+function hasHandoverName(p){return filled(p.handoverName)||filled(p.inspectorName)&&filled(p.receiverName);}
 function fail(message,statusCode=422){throw Object.assign(new Error(message),{statusCode});}
 function gps(p){
     const valid=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&Number.isFinite(Number(v));
     if(!valid(p.gpsLat)||!valid(p.gpsLong)||Math.abs(Number(p.gpsLat))>90||Math.abs(Number(p.gpsLong))>180)fail('ไม่พบพิกัด GPS ที่ใช้ได้ กรุณาเปิดตำแหน่งและลองใหม่ก่อนบันทึก');
 }
 function fingerprint(p,rows){
-    const h=crypto.createHash('sha256');h.update(JSON.stringify({rows,checklist:[...p.checklist||[]].sort(),pickupCase:p.pickupCase||'',stickerColor:p.stickerColor||'',pieceCount:String(p.pieceCount||''),packageType:p.packageType||'',inspectorName:p.inspectorName||'',receiverName:p.receiverName||''}));
+    const h=crypto.createHash('sha256');h.update(JSON.stringify({rows,checklist:[...p.checklist||[]].sort(),pickupCase:p.pickupCase||'',stickerColor:p.stickerColor||'',pieceCount:String(p.pieceCount||''),packageType:p.packageType||'',inspectorName:p.inspectorName||'',receiverName:p.receiverName||'',...(p.handoverName?{handoverName:p.handoverName}:{})}));
     for(const v of [p.imageBase64,...(p.productImages||[]).map(f=>f.base64),...(p.cargoImages||[]).map(f=>f.base64),...(p.doorClosedImages||[]).map(f=>f.base64)])h.update(JSON.stringify(String(v||''))); 
     return h.digest('hex');
 }
@@ -37,12 +46,12 @@ function prepare(action,jobs,p,normalize){
     }
     gps(p);
     if(['load','complete'].includes(action)){
-        const set=new Set(p.checklist||[]);if(set.size!==10||checks.some(c=>!set.has(c)))fail('ต้องตรวจสินค้าให้ครบทั้ง 10 รายการที่กำหนด');
+        if(!checklistComplete(p.checklist))fail('ต้องตรวจสินค้าให้ครบทุกรายการที่กำหนด');
         if(rows.length!==jobs.length||new Set(rows.map(r=>r.houseNumber)).size!==rows.length||jobs.some(j=>!rows.some(r=>r.houseNumber===j.houseNumber)))fail('รายการ House ต้องครบและตรงกับงานที่เลือก');
         for(const row of rows){const n=Number(row.carton);if(String(row.carton??'').trim()===''||!Number.isSafeInteger(n)||n<=0)fail('จำนวนรับต้องเป็นจำนวนเต็มมากกว่า 0 ห้ามติดลบ');if(String(row.pickupDestination||row.route||'WH3').toUpperCase()!=='WH3')fail('สินค้าต้องกลับ WH3 ก่อนส่ง Terminal');}
         if(p.pieceCount!==undefined&&p.pieceCount!==''&&(!Number.isSafeInteger(Number(p.pieceCount))||Number(p.pieceCount)<=0))fail('จำนวนรับต้องมากกว่า 0 ห้ามติดลบ');
     }
-    if(action==='complete'){if(!String(p.inspectorName||'').trim()||!String(p.receiverName||'').trim())fail('กรุณาระบุชื่อผู้ตรวจและผู้รับสินค้า');}
+    if(action==='complete'&&!hasHandoverName(p))fail('กรุณาระบุชื่อผู้ส่งมอบของ (ชื่อลูกค้า)');
     return {replayed:false,fingerprint:fp};
 }
-module.exports={prepare,checks};
+module.exports={prepare,checks,earlierChecks,checklistComplete,hasHandoverName};

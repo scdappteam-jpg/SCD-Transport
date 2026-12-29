@@ -73,8 +73,8 @@ test("an alternative field satisfies the requirement", () => {
 test("server-required fields on every screen are marked too", () => {
     const index = read("index.html"), mobile = read("mobile.html"), app = read("app.js"), mjs = read("mobile.js");
     const marked = (src: string, id: string) => new RegExp(`id=\\\\?"${id}\\\\?"[^>]*\\b(data-required|required)\\b`).test(src);
-    for (const id of ["webNewCredential", "hrLeaveReason", "hrOtReason", "telegramChatId", "driverInspectorName", "driverReceiverName", "scanHouse", "terminalHouse", "transferDate", "transferDriver", "transferPlate", "transferReleaseBy", "transferPermitFiles", "eiProofImage", "billingCustomerName", "billingHouse", "productImages", "hrCorrectionCheckIn", "transferHouseList"]) assert.ok(marked(index, id), `index ${id}`);
-    for (const id of ["mobileNewCredential", "driverInspectorName", "scanHouse", "mvLoc", "mvHouse", "mqPairHouse", "mqPairMaster", "terminalHouse", "eiProofImage", "billingHouse", "doorClosedImages", "foDocFile"]) assert.ok(marked(mobile, id), `mobile ${id}`);
+    for (const id of ["webNewCredential", "hrLeaveReason", "hrOtReason", "telegramChatId", "driverHandoverName", "scanHouse", "terminalHouse", "transferDate", "transferDriver", "transferPlate", "transferReleaseBy", "transferPermitFiles", "eiProofImage", "billingCustomerName", "billingHouse", "productImages", "hrCorrectionCheckIn", "transferHouseList"]) assert.ok(marked(index, id), `index ${id}`);
+    for (const id of ["mobileNewCredential", "driverHandoverName", "scanHouse", "mvLoc", "mvHouse", "mqPairHouse", "mqPairMaster", "terminalHouse", "eiProofImage", "billingHouse", "doorClosedImages", "foDocFile"]) assert.ok(marked(mobile, id), `mobile ${id}`);
     for (const id of ["mhrLeaveReason", "mhrOtReason", "mhrFixReason"]) assert.ok(marked(mjs, id), `mobile.js ${id}`);
     assert.match(app, /id="hrAbsenceStart"[^>]*data-required-if="hrAbsenceOn"/);
     assert.match(app, /class="hr-shift-name" data-required/);
