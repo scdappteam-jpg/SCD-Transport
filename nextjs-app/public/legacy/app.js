@@ -2215,6 +2215,13 @@ function renderTransferPreview() {
     if (preview) preview.innerHTML = transferSheetHtml();
 }
 
+// "อื่นๆ" needs the warehouse name before the form is printed.
+function ctfDestinationReady(id) {
+    const problem = ScdDest.check(document.getElementById(id));
+    if (problem) toast(problem, "error");
+    return !problem;
+}
+
 function openCtfPrint(html, title = "") {
     // Printing does not issue the form: name the Houses the phone will still stop at loading.
     const jobs=new Map((state.dashboard?.jobs || []).map(job=>[job.houseNumber,job]));
@@ -4814,7 +4821,7 @@ function renderGroupWizard() {
         }) : "";
         const flightSet = [ ...new Set(selectedJobs.map(j => j.flightNo || j.flightNumber).filter(Boolean)) ];
         const velTypeOpts = [ "6 ล้อ", "10 ล้อ", "รถตู้", "รถเก๋ง", "รถมอเตอร์ไซค์" ].map(v => `<option value="${v}" ${(ctfMeta.velType || "6 ล้อ") === v ? "selected" : ""}>${v}</option>`).join("");
-        const tmoOpts = [ "INTER", "DOME", "OTHER" ].map(v => `<option value="${v}" ${(ctfMeta.tmo || "INTER") === v ? "selected" : ""}>${v}</option>`).join("");
+        const tmoOpts = ScdDest.options([ "INTER", "TG", "BFS" ], ctfMeta.tmo || "INTER");
         $("#autoGroupDetails").innerHTML = `\n      <section class="wizard-preview-layout">\n        <div class="wizard-left-panel">\n          <h3>3. ข้อมูลใบ Cargo Transfer Form</h3>\n          <div class="wizard-summary-grid wizard-summary-grid--3">\n            <article><span>จำนวน House</span><strong>${selectedJobs.length}</strong></article>\n            <article><span>Flight</span><strong>${flightSet.join(", ") || "-"}</strong></article>\n            <article><span>รวมจำนวน</span><strong>${safeHtml(totalPieces || "-")}</strong></article>\n          </div>\n          <div class="wizard-cargo-meta">\n            <h4>ข้อมูลผู้ขนส่ง / Carrier Info</h4>\n            <div class="wizard-meta-grid">\n              <label>คนขับ<input type="text" value="${safeHtml(ctfDriver)}" placeholder="ชื่อคนขับ" data-ctf-meta="driver" oninput="updateCtfWizardPreview()"></label>\n              <label>ทะเบียนรถ<input type="text" value="${safeHtml(ctfPlate)}" placeholder="ทะเบียน" data-ctf-meta="plate" oninput="updateCtfWizardPreview()"></label>\n              <label>ประเภทรถ<select data-ctf-meta="velType" onchange="updateCtfWizardPreview()">${velTypeOpts}</select></label>\n              <label>TMO<select data-ctf-meta="tmo" onchange="updateCtfWizardPreview()">${tmoOpts}</select></label>\n              <label>ผู้ปล่อย (WH)<input type="text" value="${safeHtml(ctfMeta.relBy || "")}" placeholder="ชื่อผู้ปล่อยของ" data-ctf-meta="relBy" oninput="updateCtfWizardPreview()"></label>\n              <label>ผู้รับ (Unload)<input type="text" value="${safeHtml(ctfMeta.unloadBy || "")}" placeholder="ชื่อผู้รับ" data-ctf-meta="unloadBy" oninput="updateCtfWizardPreview()"></label>\n            </div>\n          </div>\n          ${pageCount > 1 ? `<div class="wizard-page-nav">\n            <button type="button" class="wizard-page-btn" data-wizard-page="prev" ${currentPage === 0 ? "disabled" : ""}>‹ ก่อนหน้า</button>\n            <span class="wizard-page-label">ใบที่ <strong>${currentPage + 1}</strong> / ${pageCount}</span>\n            <button type="button" class="wizard-page-btn" data-wizard-page="next" ${currentPage >= pageCount - 1 ? "disabled" : ""}>ถัดไป ›</button>\n          </div>` : ""}\n          <div class="wizard-page-driver-row">\n            <label>คนขับ${pageCount > 1 ? ` — ใบที่ ${currentPage + 1}` : ""}</label>\n            <select id="wizardPageDriverSelect">\n              ${users.map(u => `<option value="${u.id}" ${u.id === pageDriverId ? "selected" : ""}>${safeHtml(u.name)}${u.vehiclePlate ? " / " + safeHtml(u.vehiclePlate) : ""}</option>`).join("")}\n            </select>\n          </div>\n          <div class="wizard-house-review">\n            <div class="wizard-review-head"><span>House</span><span>ลูกค้า / Flight</span><span>ปลายทาง</span><span>ชิ้น</span></div>\n            ${pageJobs.length ? pageJobs.map(job => `\n              <div class="wizard-review-row">\n                <span><strong>${safeHtml(job.houseNumber || "-")}</strong></span>\n                <span>${safeHtml(job.customerName || "-")}<small>${safeHtml(job.flightNo || job.flightNumber || "-")}</small></span>\n                <span>${safeHtml(job.destination || job.destAirport || "-")}</span>\n                <span>${safeHtml(job.pieceCount || job.pieces || "-")}</span>\n              </div>`).join("") : `<div class="empty-state compact">ไม่มีงานในหน้านี้</div>`}\n          </div>\n          ${pageCount > 1 ? `<p class="wizard-page-hint">CTF จะพิมพ์ทั้ง ${pageCount} ใบในคราวเดียว</p>` : ""}\n        </div>\n        <aside class="wizard-preview-side">\n          <div class="wizard-preview-toolbar">\n            <strong>Preview ใบ CTF${pageCount > 1 ? ` (ใบ ${currentPage + 1}/${pageCount})` : ""}</strong>\n            <div class="wizard-zoom-controls">\n              <button type="button" data-wizard-zoom="out">-</button>\n              <span>${previewPercent}%</span>\n              <button type="button" data-wizard-zoom="in">+</button>\n              <button type="button" data-wizard-zoom="reset">พอดี</button>\n            </div>\n          </div>\n          <div class="wizard-paper-preview wizard-paper-preview-side" style="--wizard-preview-zoom:${previewZoom}">\n            ${pageJobs.length ? `<div class="wizard-paper-canvas">${ctfHtml}</div>` : `<div class="empty-state">เลือก House ก่อนดู Preview CTF</div>`}\n          </div>\n        </aside>\n      </section>`;
     } else {
         const totalPieces = selectedJobs.length ? csPackingSummary(selectedJobs) : "";
@@ -4883,6 +4890,8 @@ async function groupWizardNextOrIssue() {
     if (state.groupWizard.mode === "outbound") {
         const _pages = computeWizardPagesAndDrivers(jobs);
         const ctfMeta = state.groupWizard.ctfMeta || {};
+        const destProblem = ScdDest.check(document.querySelector('[data-ctf-meta="tmo"]')) || ScdDest.missing(ctfMeta.tmo);
+        if (destProblem) throw new Error(destProblem);
         openCtfPrint(_pages.map((p, i) => {
             const pd = getPageDriver(i);
             return buildCtfPreviewHtml({
@@ -4961,7 +4970,7 @@ function outboundPreparationJobs() {
     return (state.dashboard?.jobs || []).filter(job => {
         if (closed.has(job.status)) return false;
         const route = String(job.terminalDestination || job.destination || job.routeType || job.destAirport || "").toUpperCase();
-        if ([ "TG", "TGINT", "BFS", "CROSSDOCK" ].some(value => route.includes(value)) || job.trackType === "Pair" || Boolean(job.cargoTransferIssuedAt)) return true;
+        if ([ "TG", "TGINT", "BFS", "อื่นๆ", "CROSSDOCK" ].some(value => route.includes(value)) || job.trackType === "Pair" || Boolean(job.cargoTransferIssuedAt)) return true;
         // Jobs routed through WH3 get their terminal only at AOT, so a WH3 job shows once the Load Plan has matched it.
         return route.includes("WH3") && Boolean(job.planMatched);
     });
@@ -4999,7 +5008,8 @@ function syncOutboundSelection() {
     const first = findExactJob(houses[0]);
     if (first) {
         $("#terminalHouse").value = first.houseNumber;
-        $("#transferTo").value = [ "TG", "TGINT", "BFS" ].includes(first.terminalDestination || first.destination) ? first.terminalDestination || first.destination : "TG";
+        const dest = first.terminalDestination || first.destination;
+        ScdDest.set($("#transferTo"), [ "TG", "TGINT", "BFS" ].includes(dest) || ScdDest.isOther(dest) ? dest : "TG");
     }
     renderOutboundPreparationQueue();
     renderTransferPreview();
@@ -5461,6 +5471,7 @@ function printWeightSlips() {
 }
 
 function printCargoTransferForm() {
+    if (!ctfDestinationReady("ctfTmo")) return;
     const rows = state.loadPlan?.rows || [];
     const jobs = state.dashboard?.jobs || [];
     if (!rows.length) {
@@ -5971,6 +5982,7 @@ function obOpenZoom(dir) {
 
 function obOpenPrint() {
     const mode = obOpenState.mode;
+    if (!ctfDestinationReady(mode === "import" ? "obOpenTmo" : "obCreateTmo")) return;
     let rows = [], driver = "", plate = "", velType = "6 ล้อ", tmo = "INTER", relBy = "", unloadBy = "";
     if (mode === "import") {
         const plan = lpCurrentPlan;
@@ -11096,7 +11108,7 @@ function refreshAotSection(job) {
         fill("aotQueueNo", job.aotQueueNo);
         const terminal = $("#terminalDestination");
         const dest = job.terminalDestination || job.destination;
-        if (terminal && [ "TG", "TGINT", "BFS" ].includes(dest) && !terminal.dataset.touched) terminal.value = dest;
+        if (terminal && ([ "TG", "TGINT", "BFS" ].includes(dest) || ScdDest.isOther(dest)) && !terminal.dataset.touched) ScdDest.set(terminal, dest);
     }
     const link = $("#aotQueueLink");
     if (link) {
@@ -11140,6 +11152,8 @@ function updateAotBatchSummary() {
 async function submitAotBooking(approved) {
     const main = normalizeHouseBarcode($("#terminalHouse").value);
     if (!main) throw new Error("เลือกหรือสแกน House ก่อน");
+    const destProblem = ScdDest.check($("#terminalDestination"));
+    if (destProblem) throw new Error(destProblem);
     const houses = [ main, ...$$("#aotBatchList input:checked").map(box => box.value) ];
     const body = {
         terminalDestination: $("#terminalDestination").value,
@@ -12787,6 +12801,7 @@ function bindEvents() {
             toast("เลือกกลุ่มงานก่อนพิมพ์", "error");
             return;
         }
+        if (state.groupingTab !== "inbound" && !ctfDestinationReady("groupCtfTmo")) return;
         const csWait = jobs.filter(j => !j.csConfirmed);
         if (csWait.length) {
             toast(`${csWait.length} งานยังไม่ผ่าน CS ยืนยัน: ${csWait.slice(0, 5).map(j => j.houseNumber).join(", ")}${csWait.length > 5 ? " ..." : ""}`, "error");
@@ -13270,7 +13285,7 @@ function bindEvents() {
         $("#transferHouseList").value = (saved?.rows?.map(row=>row.houseNumber) || job?.cargoTransferGroup || [job?.houseNumber || normalizeHouseBarcode($("#terminalHouse").value)]).join("\n");
         $("#transferDriver").value = saved?.driver || job?.aotDriverName || job?.driverName || "";
         $("#transferPlate").value = saved?.plate || job?.aotVehiclePlate || job?.vehiclePlate || "";
-        $("#transferTo").value = saved?.to || job?.terminalDestination || "TG";
+        ScdDest.set($("#transferTo"), saved?.to || job?.terminalDestination || "TG");
         $("#transferDate").value = saved?.date || job?.cargoTransferDate || "";
         $("#transferTime").value = saved?.time || job?.cargoTransferTime || "";
         $("#transferFrom").value = saved?.from || job?.cargoTransferFrom || "WH3";
@@ -13325,6 +13340,8 @@ function bindEvents() {
         for (const [id, label] of [["transferDate", "วันที่ส่ง"], ["transferTime", "เวลา"], ["transferFrom", "ต้นทาง"], ["transferDriver", "คนขับ"], ["transferPlate", "ทะเบียนรถ"], ["transferVehicleType", "ประเภทรถ"], ["transferReleaseBy", "ผู้ปล่อยสินค้า"]]) {
             if (!$("#" + id).value.trim()) throw new Error(`กรุณาระบุ${label}ก่อนออก Cargo Transfer`);
         }
+        const destProblem = ScdDest.check($("#transferTo"));
+        if (destProblem) throw new Error(destProblem);
         if (!$("#transferPermitFiles").files.length) throw new Error("ต้องแนบเอกสาร Permit ก่อนออก Cargo Transfer");
         if (selectedJobs.some(transferNeedsLithiumDoc) && !$("#transferLithiumFiles").files.length) {
             throw new Error("ชุดงานนี้มีสินค้าลิเทียม กรุณาแนบเอกสาร Lithium ก่อนออกใบ");

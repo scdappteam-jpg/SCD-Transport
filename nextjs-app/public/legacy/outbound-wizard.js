@@ -543,7 +543,7 @@
   function buildCtf(load) {
     var box = el('div', { id: 'owCtf', 'data-no-i18n': '', hidden: '' }, '<div class="ow-block">ออกใบ Cargo Transfer ก่อนเริ่มโหลด ใบนี้มี House นี้ House เดียว ถ้าหลาย House ไปคันเดียวกัน ให้ออกใบรวมในเว็บ</div>');
     load.appendChild(box);
-    var select = el('select', { id: 'ctfTo' }, ['TG', 'TGINT', 'BFS'].map(function (t) { return '<option>' + t + '</option>'; }).join(''));
+    var select = el('select', { id: 'ctfTo' }, window.ScdDest.options(['TGINT', 'TG', 'BFS'], 'TG'));
     take(box, select, 'Terminal ปลายทาง');
     [['ctfDate', 'date', 'วันที่ส่ง'], ['ctfTime', 'time', 'เวลา'], ['ctfDriver', 'text', 'ชื่อคนขับ'], ['ctfPlate', 'text', 'ทะเบียนรถ'], ['ctfVehicle', 'text', 'ชนิดรถ'], ['ctfRelease', 'text', 'ผู้ปล่อยสินค้า']].forEach(function (f) {
       take(box, el('input', { id: f[0], type: f[1], autocomplete: 'off' }), f[2]);
@@ -579,12 +579,15 @@
     for (var id in set) $(id).value = set[id] || '';
     // The driver is changed in one place, the box above, so the form and the driver's phone always agree.
     $('ctfDriver').readOnly = Boolean(j.aotDriverName);
-    $('ctfTo').value = ['TG', 'TGINT', 'BFS'].indexOf(j.terminalDestination) >= 0 ? j.terminalDestination : 'TG';
+    window.ScdDest.set($('ctfTo'), ['TG', 'TGINT', 'BFS'].indexOf(j.terminalDestination) >= 0 || window.ScdDest.isOther(j.terminalDestination) ? j.terminalDestination : 'TG');
     ['ctfPermit', 'ctfLithium'].forEach(function (id) { if (!hasFile(id)) return; $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); });
   }
+  // "อื่นๆ" needs the warehouse name.
+  function noDest(id) { var p = window.ScdDest.missing(val(id)); if (p) { window.ScdDest.sync($(id)); why(p, id + 'Name'); } return Boolean(p); }
   function issueCtf(j, key) {
     var fields = [['ctfDate', 'วันที่ส่ง'], ['ctfTime', 'เวลา'], ['ctfDriver', 'ชื่อคนขับ'], ['ctfPlate', 'ทะเบียนรถ'], ['ctfVehicle', 'ชนิดรถ'], ['ctfRelease', 'ผู้ปล่อยสินค้า']];
     for (var i = 0; i < fields.length; i++) if (!val(fields[i][0])) return why('ใส่' + fields[i][1] + 'ก่อน', fields[i][0]);
+    if (noDest('ctfTo')) return;
     if (!hasFile('ctfPermit')) return why('ถ่ายรูปเอกสาร Permit ก่อน', 'ctfPermit');
     if (needsLithiumDoc(j) && !hasFile('ctfLithium')) return why('ถ่ายรูปเอกสาร Lithium ก่อน', 'ctfLithium');
     press(j, key, 'ctfIssueBtn');
@@ -645,7 +648,7 @@
         if (!hasFile('eiProofImage')) return why('แนบรูปเอกสารที่ EI เซ็นก่อน', 'eiProofImage');
         press(j, key, 'eiApproveBtn');
       }];
-      case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', 'wh3DispatchCheckBtn'];
+      case 'wh3docs': return ['ยืนยันเอกสาร WH3 ครบ', function () { if (!noDest('terminalDestination')) press(j, key, 'wh3DispatchCheckBtn'); }];
       case 'book': return ['บันทึกการจองคิว', function () {
         if (!pickedDriver()) return why(pickFirst(), 'owDriver');
         if (!val('aotVehiclePlate')) return why('ใส่ทะเบียนรถก่อน', 'aotVehiclePlate');

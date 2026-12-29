@@ -1,5 +1,5 @@
 // Inbound measuring (วัดได): the goods are measured once on the way in, right after the count or
-// after QC, and always before the receipt is closed. The sizes are kept as rows and also written to
+// after put-away, and always before QC (and so before the receipt is closed). The sizes are kept as rows and also written to
 // job.dimensionText ("2@40x30x30, 1@50x40x40"), the format the weight slip already reads.
 "use strict";
 
@@ -7,6 +7,7 @@ const ROLES = ["Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector
 const MAX_ROWS = 100;
 const MAX_CM = 2000;
 const MAX_PIECES = 99999;
+const NEEDED_QC = 'ยังไม่ได้วัดได (ยาว กว้าง สูง) ให้วัดในแอปมือถือก่อน แล้วจึงตรวจ QC';
 const NEEDED = 'ยังไม่ได้วัดได (ยาว กว้าง สูง) ให้วัดในแอปมือถือ ขั้น "วัดได" ก่อนปิดงานรับเข้า';
 
 function fail(message, statusCode = 422) { throw Object.assign(new Error(message), { statusCode }); }
@@ -16,6 +17,7 @@ function pending(job) {
     return Boolean(job && job.inboundMeasureRequired && !job.inboundClosedAt && !String(job.dimensionText || "").trim());
 }
 function assertMeasured(job) { if (pending(job)) fail(NEEDED, 409); }
+function assertBeforeQc(job) { if (pending(job)) fail(NEEDED_QC, 409); }
 
 function cleanRows(input) {
     if (!Array.isArray(input) || !input.length) fail("ใส่ขนาดอย่างน้อย 1 รายการ");
@@ -52,4 +54,4 @@ function save(job, actor, payload, at) {
     return { replayed: false, job };
 }
 
-module.exports = { ROLES, NEEDED, pending, assertMeasured, cleanRows, textOf, save };
+module.exports = { ROLES, NEEDED, pending, assertMeasured, assertBeforeQc, cleanRows, textOf, save };

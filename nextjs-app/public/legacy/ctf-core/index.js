@@ -73,10 +73,12 @@
         });
     }
     const styles = `@page{size:A4 portrait;margin:7mm}*{box-sizing:border-box}.ctf-sheet{background:#fff;color:#111;width:196mm;max-width:100%;min-height:280mm;margin:0 auto;padding:2mm;font:8.5pt Arial,Tahoma,sans-serif;break-after:page;overflow-wrap:anywhere}.ctf-sheet:last-child{break-after:auto}.ctf-sheet table{width:100%;border-collapse:collapse;table-layout:fixed}.ctf-sheet td,.ctf-sheet th{border:1px solid #333;padding:1.2mm;vertical-align:top}.ctf-sheet .ctf-items td{height:6mm;vertical-align:middle;font-size:8pt}.ctf-sheet .ctf-items th{font-size:6pt;overflow-wrap:normal}.ctf-sheet .ctf-letterhead{display:flex;justify-content:space-between;min-height:17mm;font-size:7pt}.ctf-sheet .ctf-brand{font-size:20pt;font-weight:bold;font-style:italic}.ctf-sheet h2{text-align:center;font-size:12pt;margin:2mm 0}.ctf-sheet small{font-size:6.5pt}.ctf-sheet .ctf-sign td{height:11mm}.ctf-sheet .ctf-unload td{height:10mm}.ctf-sheet .ctf-status{font-weight:bold;border:1px solid #333;padding:1mm;margin:1mm 0}.ctf-sheet footer{font-size:6.5pt;margin-top:2mm}.ctf-sheet .ctf-warning{color:#9a3412}.ctf-sheet thead{display:table-header-group}.ctf-sheet tr,.ctf-sheet .ctf-sign,.ctf-sheet .ctf-unload{break-inside:avoid}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}.ctf-sheet{width:196mm;max-width:none;min-height:280mm}.no-print{display:none!important}}`;
+    // The destination as printed: Inter is saved as TGINT, another warehouse as "อื่นๆ: <name>".
+    function place(to) { const v = String(to || '').trim(); return v === 'TGINT' ? 'INTER' : v.replace(/^อื่นๆ\s*:?\s*/, ''); }
     function sheet(model, rows, page, total) {
         const e=escape, d=model.details, cell = value => e(value) || '&nbsp;';
         const date = /^\d{4}-\d{2}-\d{2}$/.test(model.date || '') ? model.date.split('-').reverse().join('/') : model.date;
-        const tmo = model.to === 'TGINT' ? 'INTER' : model.to;
+        const tmo = place(model.to);
         let body=rows.map(r=>`<tr data-ctf-house="${e(r.houseNumber)}"><td><b>${e(r.houseNumber)}</b>${r.missing?'<br>ไม่พบ House':''}<br><small>${e(r.onhandNumber)}</small></td><td>${cell(r.icNumber)}</td><td>${cell(r.customerName)}</td><td>${cell(r.destination)}</td><td>${cell(r.quantity)}</td><td>${cell(r.mawbNumber)}<br><small>${e(r.flight)}</small></td><td>${r.permit?'✓':''}</td><td>${r.security?'✓':''}</td><td>${r.inspected?'✓':''}</td></tr>`).join('');
         for(let i=rows.length;i<14;i++)body+='<tr>'+Array.from({length:9},()=>'<td>&nbsp;</td>').join('')+'</tr>';
         const status=[model.testOnly?'SIT — ข้อมูลทดสอบ / ห้ามใช้ส่งสินค้าจริง':'',!model.issued?'DRAFT — ยังไม่ได้ออกใบ / ไม่ใช่หลักฐานการส่งมอบ':'',model.partial?'รายการที่เลือกไม่ครบใบเดิม — ห้ามใช้แทนใบฉบับเต็ม':'',model.missing?'ไม่พบ House ในระบบ กรุณาตรวจเลข':''].filter(Boolean).join(' · ');
@@ -94,6 +96,6 @@
             return Array.from({length:pages},(_,i)=>sheet(model,model.rows.slice(i*14,(i+1)*14),i+1,pages)).join('');
         }).join('');
     }
-    const api={snapshot,rowData,models,render,localDate};
+    const api={snapshot,rowData,models,render,localDate,place};
     if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.CargoTransferDocument=api;
 })(typeof window!=='undefined'?window:globalThis);

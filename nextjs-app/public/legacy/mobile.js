@@ -1118,7 +1118,11 @@ function unlockOutboundWorkflow(value, source = "scanner") {
     }
     prefillFromJob("aotVehicleType", job.aotVehicleType || job.vehicleType, job.houseNumber);
     prefillFromJob("aotVehicleModel", job.aotVehicleModel || job.vehicleModel, job.houseNumber);
-    if (job.terminalDestination && $("#terminalDestination")) prefillFromJob("terminalDestination", job.terminalDestination, job.houseNumber);
+    const dest = $("#terminalDestination");
+    if (job.terminalDestination && dest && dest.dataset.prefillHouse !== job.houseNumber) {
+        ScdDest.set(dest, job.terminalDestination);
+        dest.dataset.prefillHouse = job.houseNumber;
+    }
     updateTerminalRequirements();
     toast(source === "camera" ? `สแกนพบ ${job.houseNumber}` : `เปิดงาน ${job.houseNumber}`);
 }
@@ -2100,7 +2104,7 @@ function updateTerminalRequirements() {
         TGINT: "TG Inter: ติดตามเอกสารเข้มขึ้น และเฝ้าระวัง Re-X-Ray",
         BFS: "BFS: ระวังคิว/รถพ่วง เป้าลงสินค้า 30 นาที รวมงานสินค้าเดียวกันหลายคัน"
     };
-    if ($("#terminalProfileNote")) $("#terminalProfileNote").textContent = terminalNotes[terminal] || terminalNotes.TG;
+    if ($("#terminalProfileNote")) $("#terminalProfileNote").textContent = ScdDest.isOther(terminal) ? "คลังอื่น: ทำขั้นตอนเดียวกับ TG และแจ้งชื่อคลังให้คนขับ" : terminalNotes[terminal] || terminalNotes.TG;
     const needsLithium = outboundNeedsLithium(job);
     $$(".lithium-only-check").forEach(item => {
         item.style.display = needsLithium ? "" : "none";

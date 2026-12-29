@@ -1998,6 +1998,8 @@ const TERMINAL_PROFILES = {
 const WH3_DOCUMENT_LABELS = outboundDocuments.LABELS;
 
 function normalizeTerminal(value) {
+    // Another warehouse keeps its typed name ("อื่นๆ: <name>"); it follows the same steps as TG.
+    if (/^\s*อื่นๆ/.test(String(value || ""))) return String(value).trim().slice(0, 80);
     const text = String(value || "").trim().toUpperCase().replace(/[\s_-]/g, "");
     if (text === "TGINT" || text === "TGINTER" || text === "TGINTERNATIONAL") return "TGINT";
     if (text === "BFS") return "BFS";
@@ -7314,7 +7316,7 @@ async function handleApi(req, res, pathname) {
         try { workflowIntegrity.inbound(job, 'open', payload); } catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if(Number.isFinite(Date.parse(job.inboundOpenedAt))&&Date.parse(job.inboundOpenedAt)>=Date.parse(job.arrivedWh3At)&&(job.shipmentSource==='CustomerDirect'||Date.parse(job.inboundOpenedAt)>=Date.parse(job.releaseDocumentReceivedAt))&&(!job.inboundDocumentCheckedAt||Date.parse(job.inboundOpenedAt)>=Date.parse(job.inboundDocumentCheckedAt))&&(job.inboundDocStatus!=='Missing'||job.inboundEiConfirmedAt===job.inboundOpenedAt))return sendJson(res,200,{ok:true,replayed:true,job:normalizeJob(job)});
         job.inboundOpenedAt = nowIso();
-        // Houses opened from now on are measured (วัดได) before the receipt closes; see inbound-measure.cjs.
+        // Houses opened from now on are measured (วัดได) before QC; see inbound-measure.cjs.
         job.inboundMeasureRequired = true;
         job.inboundEiConfirmedAt = job.inboundDocStatus==='Missing'&&payload.eiConfirmed===true?job.inboundOpenedAt:null;
         job.inboundEiConfirmedBy = job.inboundEiConfirmedAt?actor.id:null;
@@ -7712,6 +7714,7 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
+        if (/^อื่นๆ\s*:?\s*$/.test(String(payload.terminalDestination || "").trim())) return sendJson(res, 422, { error: "เลือกปลายทาง \"อื่นๆ\" แล้ว กรุณาระบุชื่อคลังที่จะไป" });
         const terminal = normalizeTerminal(payload.terminalDestination || job.terminalDestination || job.destination || "TG");
         const required = requiredWh3Checklist(job);
         const checked = Array.isArray(payload.checklist) ? payload.checklist : [];
@@ -8003,6 +8006,7 @@ async function handleApi(req, res, pathname) {
         if (payload.approved && !job.aotBookedAt) return sendJson(res, 409, {
             error: "ต้องจองคิว AOT ก่อนอนุมัติ"
         });
+        if (/^อื่นๆ\s*:?\s*$/.test(String(payload.terminalDestination || "").trim())) return sendJson(res, 422, { error: "เลือกปลายทาง \"อื่นๆ\" แล้ว กรุณาระบุชื่อคลังที่จะไป" });
         const terminal = normalizeTerminal(payload.terminalDestination || job.terminalDestination || job.destination || "TG");
         const workflowStatus = payload.approved ? "TerminalConfirmed" : "BookingRequested";
         payload.userId = actor.id;

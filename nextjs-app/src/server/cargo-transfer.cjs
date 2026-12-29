@@ -62,7 +62,9 @@ function metadata(payload) {
     const date = payload.transferDate;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) fail('วันที่ส่งไม่ถูกต้อง');
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.transferTime)) fail('เวลาไม่ถูกต้อง');
-    if (!['TG', 'TGINT', 'BFS'].includes(payload.transferTo)) fail('กรุณาเลือก Terminal ปลายทางที่รองรับ');
+    // Another warehouse is sent as "อื่นๆ: <name>" (see public/legacy/destination.js); the name is required.
+    if (/^อื่นๆ\s*:?\s*$/.test(payload.transferTo)) fail('เลือกปลายทาง "อื่นๆ" แล้ว กรุณาระบุชื่อคลังที่จะไป');
+    if (!['TG', 'TGINT', 'BFS'].includes(payload.transferTo) && !/^อื่นๆ: \S.{0,59}$/.test(payload.transferTo)) fail('กรุณาเลือก Terminal ปลายทางที่รองรับ');
 }
 
 function prepare(db, payload, findJob) {

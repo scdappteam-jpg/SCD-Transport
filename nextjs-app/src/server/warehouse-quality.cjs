@@ -98,6 +98,7 @@ function approvalPlan(db, job, actor, p, scans, at) {
     const tagging = job.tagInspection;
     if (!tagging) fail('ยังไม่มีบันทึกติดแท็ก');
     if (tagging.taggedBy===actor.id) fail('ผู้ติดแท็กและผู้ตรวจ QC ต้องเป็นคนละคน',403);
+    require('./inbound-measure.cjs').assertBeforeQc(job);
     if (p.expectedRevision!==tagging.revision) fail('แท็กเปลี่ยนแล้ว ต้องสแกน QC ใหม่');
     if (job.csRejected || job.status==='Cancelled') fail('งานถูกพักหรือยกเลิก');
     const tags = scanSet(db,job,tagging.mode,scans);
