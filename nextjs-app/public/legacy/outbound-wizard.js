@@ -248,6 +248,7 @@
     var locate = form('locate');
     take(locate, 'outboundLocationInfo');
     take(locate, 'outboundFoundScan', 'ยิงป้าย House ที่ตัวสินค้า');
+    cameraScan('outboundFoundScan');
     keep(locate, ['locateGoodsBtn']);
 
     var pick = form('pick');
@@ -345,10 +346,31 @@
     document.body.classList.add('ow-on');
   }
 
+  // A camera button beside a label field, for phones without a barcode gun. It only fills the field:
+  // the server still checks that the label belongs to this House.
+  function cameraScan(id) {
+    var input = $(id);
+    if (!input) return;
+    var row = el('div', { class: 'scan-input-row' });
+    var btn = el('button', { type: 'button', class: 'soft', id: id + 'Camera', 'data-no-i18n': '' }, '📷 สแกนด้วยกล้อง');
+    input.parentNode.insertBefore(row, input);
+    row.appendChild(input); row.appendChild(btn);
+    btn.addEventListener('click', function () {
+      if (typeof window.openLiveScan !== 'function') return why('เปิดกล้องสแกนไม่ได้ ให้ยิงบาร์โค้ดหรือพิมพ์เลข House แทน', id);
+      window.openLiveScan(function (code, detail) {
+        if (!detail || !detail.house) return why('ป้ายที่สแกนเป็นเลข Master ให้สแกนป้าย House', id);
+        why('');
+        input.value = detail.house;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+  }
+
   // QC before the goods go on the truck: scan the label, count, photo, then pass or say what is wrong.
   function buildQc(box) {
     box.appendChild(el('div', { id: 'oqcInfo', 'data-no-i18n': '' }));
     take(box, el('input', { id: 'oqcScan', type: 'text', autocomplete: 'off', placeholder: 'ยิงป้าย House' }), 'ยิงป้าย House ที่ตัวสินค้า');
+    cameraScan('oqcScan');
     take(box, el('input', { id: 'oqcPieces', type: 'number', inputmode: 'numeric', min: '0', step: '1' }), 'นับได้กี่ชิ้น');
     take(box, el('input', { id: 'oqcPhoto', type: 'file', accept: 'image/*', capture: 'environment', multiple: 'multiple' }), 'ถ่ายรูปสินค้าก่อนขึ้นรถ');
     live('oqcPhoto', 'ถ่ายรูปสินค้าก่อนขึ้นรถ');
