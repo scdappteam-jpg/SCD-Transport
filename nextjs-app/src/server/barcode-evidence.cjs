@@ -18,16 +18,21 @@ async function scanImage(file,url,fetcher=fetch) {
     if (!Array.isArray(result.barcodes)||!result.barcodes.length) throw Object.assign(new Error('ไม่พบบาร์โค้ดในภาพ กรุณาสแกนใหม่'),{statusCode:422});
     return {barcodes:result.barcodes,imageHash:crypto.createHash('sha256').update(bytes).digest('hex')};
 }
-// Tag / QC photo: an attachment only. The barcode is checked by the live scan elsewhere, so the
-// photo is not read; its hash still stops the same photo being reused (pair tags, tagger vs QC).
+// Tag / QC photo: kept as evidence; its hash stops the same photo being reused (pair tags, tagger vs QC).
+// The House number on it is read by tagCodes below.
 function photoEvidence(file) {
     evidence(file,'รูปแท็ก');
     if (!String(file.mimeType).startsWith('image/')) throw Object.assign(new Error('รับเฉพาะรูปภาพ ไม่รับ PDF'),{statusCode:422});
     const bytes=Buffer.from(String(file.base64).split(',').pop(),'base64');
     return {photoOnly:true,imageHash:crypto.createHash('sha256').update(bytes).digest('hex')};
 }
+// Barcodes on a tag photo. A reader problem gives none (the person scans or types the number instead).
+async function tagCodes(file,reader=localReader) {
+    try { return (await reader.readImage(Buffer.from(String(file.base64).split(',').pop(),'base64'),{strictBarcode:true})).barcodes||[]; }
+    catch { return []; }
+}
 async function readLocal(bytes,strictBarcode) {
     try { return await localReader.readImage(bytes,{strictBarcode}); }
     catch { throw Object.assign(new Error('ระบบอ่านบาร์โค้ดไม่ทำงานตอนนี้ กรุณาลองใหม่ หรือแจ้งผู้ดูแลระบบ'),{statusCode:503,code:'SCANNER_UNAVAILABLE'}); }
 }
-module.exports={scanImage,photoEvidence,readLocal};
+module.exports={scanImage,photoEvidence,tagCodes,readLocal};

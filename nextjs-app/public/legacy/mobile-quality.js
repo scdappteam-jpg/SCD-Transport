@@ -31,6 +31,41 @@
         return out;
     }
 
+    // The House number is read from each tag photo. reads: photo -> { state: reading | ok | none, code }.
+    const reads = new WeakMap();
+    let typedCode = "";
+    const plain = value => String(value || "").split("+")[0].replace(/[^0-9A-Za-z-]/g, "").toUpperCase();
+    function tagMatches(code, j = qualityJob) {
+        const value = plain(code);
+        return Boolean(value && j) && [ j.houseNumber, j.hawbNumber, j.onhandNumber ].map(plain).some(h => h && (value === h || (value.startsWith(h) && /^\d{3,4}$/.test(value.slice(h.length)))));
+    }
+    // What proves the tag is this House: read from a photo, or scanned/typed when no photo could be read.
+    const provenCode = () => photos.map(p => reads.get(p)).find(r => r?.state === "ok")?.code || typedCode;
+    async function readPhoto(file) {
+        const j = qualityJob;
+        reads.set(file, { state: "reading" });
+        renderQuality();
+        let codes = [];
+        try { codes = await window.readTagPhoto(file); } catch (e) { /* not read: the person scans or types it */ }
+        if (qualityJob?.houseNumber !== j?.houseNumber || !photos.includes(file)) return;
+        const mine = codes.find(code => tagMatches(code, j));
+        const other = mine ? null : codes.map(code => { try { return findAnyJob(normalizeHouseBarcode(code)); } catch (e) { return null; } }).find(Boolean);
+        reads.set(file, mine ? { state: "ok", code: mine } : { state: "none" });
+        if (other && other.houseNumber !== j.houseNumber) photos = photos.filter(p => p !== file);
+        renderQuality();
+        byId("mqMsg").textContent = other && other.houseNumber !== j.houseNumber ? `✕ รูปนี้เป็นแท็กของ House ${other.houseNumber} ไม่ใช่ House ${j.houseNumber} · ถ่ายแท็กให้ถูก House` : "";
+    }
+    function renderTagRead(need) {
+        const box = byId("mqTagRead"), code = provenCode();
+        const reading = photos.some(p => reads.get(p)?.state === "reading");
+        const failed = !code && !reading && photos.length >= need;
+        box.hidden = !photos.length && !code;
+        box.className = "mq-photo-count" + (code ? " ok" : "");
+        box.textContent = code ? `อ่านเลขได้: House ${qualityJob.houseNumber} ✓ ตรงกัน` : reading ? "กำลังอ่านเลขจากรูป..." : failed ? "อ่านเลขจากรูปไม่ได้ · ถ่ายใหม่ให้เห็นบาร์โค้ดชัด หรือสแกน/พิมพ์เลขแทน" : "";
+        show("mqTagScan", failed);
+        return Boolean(code) && !reading;
+    }
+
     // ---------- Tag / QC tab: one step per screen ----------
     // Flows: tag = pick House → tag type → photo + confirm; qa = pick → photo + confirm;
     // pair = pick → pair scan; none = pick → why there is nothing to do. Then a done screen.
@@ -121,8 +156,8 @@
         if (step === "photo") {
             const need = photosNeeded();
             byId("mqPhotoHint").textContent = flow === "qa"
-                ? `ถ่ายรูปแท็ก ${need} รูปเก็บเป็นหลักฐาน (ถ่ายเอง ห้ามใช้รูปของคนติดแท็ก)`
-                : `ถ่ายรูปแท็กที่ติดแล้ว ${need} รูป เก็บแนบเป็นหลักฐาน`;
+                ? `ถ่ายรูปแท็ก ${need} รูป ระบบอ่านเลข House จากรูปให้ (ถ่ายเอง ห้ามใช้รูปของคนติดแท็ก)`
+                : `ถ่ายรูปแท็กที่ติดแล้ว ${need} รูป ระบบอ่านเลข House จากรูปให้`;
             byId("mqPhotoCount").textContent = `ถ่ายแล้ว ${photos.length} จาก ${need} รูป` + (photos.length >= need ? " ✓" : "");
             byId("mqPhotoCount").classList.toggle("ok", photos.length >= need);
             renderPhotoPreview();
@@ -130,7 +165,8 @@
             document.querySelector(".mq-photo-btn").hidden = photos.length >= need;
             show("mqTagBtn", flow === "tag");
             show("mqQaBtn", flow === "qa");
-            byId("mqTagBtn").disabled = byId("mqQaBtn").disabled = photos.length < need;
+            const tagOk = renderTagRead(need);
+            byId("mqTagBtn").disabled = byId("mqQaBtn").disabled = photos.length < need || !tagOk;
         }
         renderPair();
     }
@@ -144,7 +180,7 @@
         box.innerHTML = previewUrls.map((url, i) => `<img src="${url}" alt="รูปแท็กที่ถ่าย ${i + 1}">`).join("");
         box.hidden = !previewUrls.length;
     }
-    function go(next) { step = next; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
+    function go(next) { step = next; typedCode = ""; byId("mqMsg").textContent = ""; renderQuality(); byId("mqStepper").scrollIntoView({ behavior: "smooth", block: "start" }); }
     function resetToPick(reload = true) {
         qualityJob = null; flow = ""; step = "pick"; photos = []; doneText = ""; closeHouse = ""; measure = null;
         byId("mqHouse").value = ""; byId("mqMsg").textContent = ""; byId("mqWaitList").innerHTML = "";
@@ -250,6 +286,8 @@
         if (!qualityJob) throw new Error("เลือก House ก่อน");
         const need = photosNeeded();
         if (photos.length < need) throw new Error(`ถ่ายรูปแท็กให้ครบ ${need} รูปก่อน`);
+        const tagCode = provenCode();
+        if (!tagCode) throw new Error("ยังอ่านเลขแท็กไม่ได้ ถ่ายใหม่ หรือสแกน/พิมพ์เลขแทน");
         const scanImages = await barcodePhotos(photos.slice(0, need));
         const house = qualityJob.houseNumber;
         try {
@@ -257,7 +295,7 @@
                 houseNumber: house,
                 tagMode: byId("mqMode").value,
                 expectedRevision: qualityJob.tagInspection?.revision || 0,
-                scanImages
+                scanImages, tagCodes: [ tagCode ]
             });
         } catch (error) {
             // Keep the person on the photo step with a clear reason. Only a photo the server rejected
@@ -345,11 +383,18 @@
         byId("mqCameraBtn").addEventListener("click", () => scanWithCamera(code => { byId("mqHouse").value = code; byId("mqFindBtn").click(); }));
         act("mqTagBtn", () => submitQuality("tag"));
         byId("mqImages").addEventListener("change", e => {
-            photos = [ ...photos, ...Array.from(e.target.files || []) ].slice(0, photosNeeded());
+            const added = Array.from(e.target.files || []).slice(0, photosNeeded() - photos.length);
+            photos = [ ...photos, ...added ];
             e.target.value = "";
+            byId("mqMsg").textContent = "";
+            added.forEach(readPhoto);
             renderQuality();
         });
-        byId("mqPhotoClear").addEventListener("click", () => { photos = []; renderQuality(); });
+        byId("mqPhotoClear").addEventListener("click", () => { photos = []; typedCode = ""; renderQuality(); });
+        byId("mqTagScan").addEventListener("click", () => scanWithCamera(code => {
+            if (!tagMatches(code)) { byId("mqMsg").textContent = `✕ เลขที่ได้ ${code} ไม่ตรงกับ House ${qualityJob?.houseNumber || ""}`; return; }
+            typedCode = code; byId("mqMsg").textContent = ""; renderQuality();
+        }));
         document.querySelectorAll(".mq-choice-btn").forEach(b => b.addEventListener("click", () => { byId("mqMode").value = b.dataset.mode; renderQuality(); }));
         byId("mqTypeNext").addEventListener("click", () => { photos = []; go("photo"); });
         byId("mqBack").addEventListener("click", back);

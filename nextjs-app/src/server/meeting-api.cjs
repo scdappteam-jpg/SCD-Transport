@@ -77,23 +77,27 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         job.invoiceNo=invoice;job.externalInvoiceLinks=[...job.externalInvoiceLinks||[],{houseNumber:house,invoiceNo:invoice,linkedBy:actor.id,linkedAt:at}];job.updatedAt=at;
         return {ok:true,houseNumber:job.houseNumber,shipmentSource:job.shipmentSource||'SCD',csApprovalRequired:!job.csConfirmed,mutated:true};
     }
-    const job=(db.jobs||[]).find(j=>j.houseNumber===p.houseNumber);
-    if(!job)fail('ไม่พบ House ที่เลือก',404);
-    require('./warehouse-inbound.cjs').assertNotHeld(job);
+    const find=()=>(db.jobs||[]).find(j=>j.houseNumber===p.houseNumber);
+    if(!find())fail('ไม่พบ House ที่เลือก',404);
     if(!Array.isArray(p.scanImages)||!p.scanImages.length||p.scanImages.length>2)fail('ต้องแนบรูปแท็ก 1 หรือ 2 รูป');
     if(path.endsWith('/tag'))allowed(actor,['WH_Staff','WH3_TeamLeader','Tagging_Staff']);
     if(path.endsWith('/scan'))allowed(actor,['QA_Inspector','Check_House','WH_Staff','WH3_TeamLeader']);
-    // The photos are attachments (the barcode is checked by the live scan); never trust flags from the browser.
+    // Each photo is kept as evidence and the House number on it is read here; never trust flags from the browser.
     const scans=p.scanImages.map(image=>scanner.photoEvidence(image));
+    const read=(await Promise.all(p.scanImages.map(image=>scanner.tagCodes(image)))).flat();
+    // Looked up after the photos are read, so every check below sees the House as it is now.
+    const job=find();
+    if(!job)fail('ไม่พบ House ที่เลือก',404);
+    require('./warehouse-inbound.cjs').assertNotHeld(job);
     if(path==='/api/warehouse/quality/tag'){
-        const record=qa.tagPlan(db,job,actor,p,scans,at);
+        const record=qa.tagPlan(db,job,actor,p,scans,at);record.tagRead=qa.tagRead(db,job,read,p.tagCodes);
         const files=saveFiles(job.houseNumber,'TaggingBarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);
         qa.applyTag(job,record);job.updatedAt=at;
         await alert(`แท็ก House ${job.houseNumber} เปลี่ยน revision ${record.revision} ต้องสแกน QC ใหม่ — ตรวจระบบป้ายเดิม ไม่สั่งพิมพ์ป้ายซ้ำ`);
         return {ok:true,tagInspection:record,qaApproved:false,mutated:true};
     }
     if(path==='/api/warehouse/quality/scan'){
-        const record=qa.approvalPlan(db,job,actor,p,scans,at);
+        const record=qa.approvalPlan(db,job,actor,p,scans,at);record.tagRead=qa.tagRead(db,job,read,p.tagCodes);
         const files=saveFiles(job.houseNumber,'QABarcodeEvidence',p.scanImages);record.fileIds=files.map(f=>f.fileId);
         job.qaApproval=record;job.qaHistory=[...job.qaHistory||[],record];job.updatedAt=at;
         // Put-away comes before QC now: a stored Pair House with a complete count is ready for the Terminal once QC passes.

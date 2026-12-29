@@ -82,6 +82,19 @@ function scanSet(db, job, mode, scans) {
         return {barcode:matches[0],imageHash:scan.imageHash};
     });
 }
+// The tag photo must show this House. `read`: barcodes the server read from the photos; `sent`: what the
+// phone read, or what the person scanned or typed because the photo could not be read.
+function tagRead(db, job, read, sent) {
+    const expected = matchingCodes(db,job);
+    const own = list => list.map(code => labelCode(code,expected,job)).find(code => expected.has(code));
+    const fromPhoto = own(read);
+    if (fromPhoto) return {code:fromPhoto,source:'photo'};
+    const other = read.map(clean).map(code => (db.jobs||[]).find(j => j!==job && [j.houseNumber,j.hawbNumber,j.onhandNumber].some(v => { const h=clean(v); return h && (code===h || (code.startsWith(h) && /^\d{3,4}$/.test(code.slice(h.length)))); }))).find(Boolean);
+    if (other) fail(`รูปนี้เป็นแท็กของ House ${other.houseNumber} ไม่ใช่ House ${job.houseNumber}`,422);
+    const typed = own((Array.isArray(sent) ? sent : []).slice(0,4).map(code => String(code||'').slice(0,80)));
+    if (typed) return {code:typed,source:'scan'};
+    fail(`อ่านเลข House ${job.houseNumber} จากรูปแท็กไม่ได้ ถ่ายให้เห็นบาร์โค้ดชัดๆ หรือสแกน/พิมพ์เลขแทน`,422);
+}
 function tagPlan(db, job, actor, p, scans, at) {
     roles(actor,['WH_Staff','WH3_TeamLeader','Tagging_Staff']);
     if (job.csRejected || job.status==='Cancelled') fail('งานถูกพักหรือยกเลิก');
@@ -167,4 +180,4 @@ function enforceMovement(db,path,p) {
         if (p.trackType && p.trackType!==(job.trackType||'Single')) fail('ข้อมูลแท็กเปลี่ยน ต้องลงทะเบียนและสแกน QC ใหม่ก่อนย้าย');
     }
 }
-module.exports={labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,tagged,assertTagged,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
+module.exports={tagRead,labelCode,moveScan,relocates,tagPlan,approvalPlan,applyTag,approved,tagged,assertTagged,assertApproved,assertStoredLocation,enforceMovement,movementPaths};
