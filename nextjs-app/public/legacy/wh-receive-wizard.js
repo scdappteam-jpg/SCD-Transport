@@ -10,7 +10,7 @@
     { key: 'open', title: 'เปิดงานรับเข้า', hint: 'กดเปิดงาน ระบบเริ่มนับเวลารับเข้า' },
     { key: 'inspect', title: 'ตรวจสภาพสินค้า', hint: 'ดูของจริงเทียบกับเอกสาร ติ๊กให้ครบทุกข้อ' },
     { key: 'count', title: 'นับและยืนยันยอด', hint: 'ช่องด้านล่างใส่ยอดที่คนขับนับไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกด แจ้งแก้ยอด + แนบอินวอย' },
-    { key: 'measure', title: 'วัดได', hint: 'วัดยาว กว้าง สูง เป็นเซนติเมตร วัดครั้งเดียวตอนขาเข้า ถ้ายังไม่พร้อมกด วัดทีหลัง แล้ววัดหลัง QC ก่อนปิดงานได้' },
+    { key: 'measure', title: 'วัดได', hint: 'วัดยาว กว้าง สูง เป็นเซนติเมตร วัดครั้งเดียวตอนขาเข้า ถ้ายังไม่พร้อมกด วัดทีหลัง แล้ววัดหลังเก็บเข้า Location ได้ แต่ต้องวัดก่อน QC' },
     { key: 'tag', title: 'ติดแท็ก', hint: 'ติดแท็กที่สินค้า แล้วถ่ายรูปแท็กแนบไว้' },
     { key: 'putaway', title: 'เก็บเข้า Location', hint: 'ยิงบาร์โค้ด Location หรือกดเลือกโซน ใส่จำนวนพาเลท / กล่อง แล้วล็อกตำแหน่ง' },
     { key: 'qa', title: 'ส่งต่อให้ QC แล้ว', hint: 'ของอยู่ที่ Location แล้ว QC (คนละคนกับคนติดแท็ก) จะไปตรวจและปิดงานรับเข้าเอง ไม่ต้องรอ สแกน House ถัดไปได้เลย' },
@@ -34,11 +34,12 @@
     // sees where the goods are. qaVerified comes with the dashboard; the page's own check is fresher.
     var tagged = Boolean(input.tagged || job.tagInspection);
     var qaOk = Boolean(input.qaApproved || job.qaVerified === true);
-    // Measured once: right after the count, or ("วัดทีหลัง") after QC. Closing needs it either way.
+    // Measured once: right after the count, or ("วัดทีหลัง") after put-away. QC needs it
+    // (a House that passed QC before this rule is measured before closing).
     // Only Houses opened since this step exists carry inboundMeasureRequired.
     var stored = Boolean(job.warehouseLocation || job.locationId);
     var unmeasured = Boolean(job.inboundMeasureRequired) && !String(job.dimensionText || '').trim();
-    if (unmeasured && (stored ? qaOk : !tagged && !qaOk && !input.measureLater)) return 'measure';
+    if (unmeasured && (stored || (!tagged && !qaOk && !input.measureLater))) return 'measure';
     if (!stored) return tagged || qaOk ? 'putaway' : 'tag';
     if (!qaOk) return 'qa';
     return 'close';
@@ -529,7 +530,7 @@
     box.innerHTML = '<p class="ww-list-h">รอรับเข้า ' + list.length + ' House · แตะเพื่อเปิดงาน</p>' + list.map(function (j) {
       var k = STEPS[indexOf(stepFor({ job: j, receiptComplete: receiptComplete(j), measureLater: isLater(j) }))];
       // The job status lags behind tag/QC/Location (they do not change it), so show what is actually done.
-      var st = k.key === 'putaway' ? 'ติดแท็กแล้ว' : k.key === 'qa' ? 'เก็บเข้า Location แล้ว' : k.key === 'close' || (k.key === 'measure' && (j.warehouseLocation || j.locationId)) ? 'QC ผ่านแล้ว' : '';
+      var st = k.key === 'putaway' ? 'ติดแท็กแล้ว' : k.key === 'qa' || (k.key === 'measure' && (j.warehouseLocation || j.locationId) && j.qaVerified !== true) ? 'เก็บเข้า Location แล้ว' : k.key === 'close' || (k.key === 'measure' && j.qaVerified === true) ? 'QC ผ่านแล้ว' : '';
       if (!st) { try { st = jobStatusTh(j.status); } catch (e) { st = j.status || ''; } }
       return '<button type="button" class="ww-card ww-pick" data-ww-house="' + esc(j.houseNumber) + '"><b>' + esc(j.houseNumber) + '</b>' +
         '<small>' + esc(j.customerName || '') + '</small>' + truckLine(j) + '<small>ขั้นต่อไป: ' + esc(k.title) + ' · ' + esc(st) + '</small></button>';
@@ -622,9 +623,9 @@
         '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : Number(j.inboundEiEvidenceCount || 0) > 0 ? 'ใช้หลักฐาน EI แทน ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
-    // After QC there is nothing left to put it off to.
+    // Once put away the next step is QC, which needs the size.
     var canDefer = key === 'measure' && Boolean(j) && !(j.warehouseLocation || j.locationId);
-    $('wwSkip').textContent = key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : canDefer ? 'วัดทีหลัง (หลัง QC) →' : '';
+    $('wwSkip').textContent = key === 'tag' ? 'ตรวจสถานะแท็กอีกครั้ง ↻' : canDefer ? 'วัดทีหลัง (ก่อน QC) →' : '';
     $('wwSkip').style.visibility = key === 'tag' || canDefer ? 'visible' : 'hidden';
     var tools = ['qa', 'close', 'done'].indexOf(key) >= 0 && Boolean(j);
     $('wwTools').hidden = !tools;

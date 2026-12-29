@@ -60,7 +60,7 @@ test('Cargo Transfer rejects unsupported or missing action without mutation',asy
 });
 test('Cargo Transfer requires dispatch metadata and valid calendar date time and Terminal',async()=>{
     const p=request();for(const key of ['transferDate','transferTime','transferFrom','transferTo','driverName','vehiclePlate','vehicleType','releaseBy'])await rejectsWithoutMutation(fixture(),{...p,[key]:' '},422);
-    for(const data of [{transferDate:'2026-02-30'},{transferTime:'24:10'},{transferTo:'ATL'}])await rejectsWithoutMutation(fixture(),{...p,...data},422);
+    for(const data of [{transferDate:'2026-02-30'},{transferTime:'24:10'},{transferTo:'ATL'},{transferTo:'อื่นๆ'},{transferTo:'อื่นๆ:  '}])await rejectsWithoutMutation(fixture(),{...p,...data},422);
 });
 test('Cargo Transfer 3/3 issue and return preserve references latest Flight receipts CS and status',async()=>{
     const f=fixture();f.db.jobs[0].flightNo='NH851/21';const before=structuredClone(f.db.jobs);

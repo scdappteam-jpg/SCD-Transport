@@ -49,7 +49,7 @@ async function render(models) {
         if(model.testOnly)y=cells(['SIT — ข้อมูลทดสอบ / ห้ามใช้ส่งสินค้าจริง'],[W],y,20,8,true);
         const date=/^\d{4}-\d{2}-\d{2}$/.test(model.date||'')?model.date.split('-').reverse().join('/'):model.date;
         y=cells([`Transfer Date / วันที่ส่ง\n${date||''}`,`Time / เวลา\n${model.time||''}`,`Release Shipment by\n${model.releaseBy||''}`],[W*.25,W*.25,W*.5],y,30);
-        y=cells([`Transfer From\n${model.from||''}`,`To TMO\n${model.to==='TGINT'?'INTER':model.to||''}`],[W*.5,W*.5],y,30);
+        y=cells([`Transfer From\n${model.from||''}`,`To TMO\n${ctf.place(model.to)}`],[W*.5,W*.5],y,30);
         y=cells([`Driver's Name / คนขับ\n${model.driver||''}`,`Truck License / ทะเบียน\n${model.plate||''}`,`Vehicle type\n${model.vehicleType||''}`],[W*.5,W*.25,W*.25],y,30);
         y=cells(['HAWB / Onhand','IC','SHIPPER','DEST','QTY / UNIT','MAWB / FLIGHT','P','S','I'],widths,y,22,6.5,true);
         return {y,page,total};

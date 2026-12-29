@@ -22,7 +22,7 @@ async function route(db,name,p={},who=actor){
  return {...await vm.runInContext(`(async()=>{${source.slice(a,b)}})()`,c),io};
 }
 async function check(name,run){try{await run();cases.push({name,result:'PASS'});}catch(e){cases.push({name,result:'FAIL',detail:e.message});}}
-const valid=()=>({pickupCase:'GeneralManual',checklist:pickupFlow.checks,pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'WH3'}],productImages:[image],cargoImages:[image],doorClosedImages:[image],inspectorName:'SIM inspector',receiverName:'SIM receiver',pieceCount:'5',packageType:seed.packageType||'Carton'});
+const valid=()=>({pickupCase:'GeneralManual',checklist:pickupFlow.checks,pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'WH3'}],productImages:[image],cargoImages:[image],doorClosedImages:[image],handoverName:'SIM customer',pieceCount:'5',packageType:seed.packageType||'Carton'});
 async function arrived(){const d=fixture();assert.equal((await route(d,'route-start')).status,200);assert.equal((await route(d,'checkin')).status,200);return d;}
 async function loaded(){const d=await arrived();assert.equal((await route(d,'load',valid())).status,200);return d;}
 async function completed(){const d=await loaded();assert.equal((await route(d,'complete',valid())).status,200);return d;}
@@ -59,8 +59,10 @@ module.exports=async()=>{
  await check('API ต้องไม่ยอมถึงจุดรับก่อนเริ่มรอบ',async()=>reject(await route(fixture(),'checkin')));
  await check('API ต้องไม่ยอมโหลดก่อนถึงจุดรับ',async()=>reject(await route(fixture(),'load',valid())));
  await check('API ต้องไม่ยอมจบรับก่อนโหลดขึ้นรถ',async()=>reject(await route(await arrived(),'complete',valid())));
- await check('API ต้องไม่ยอมจบรับเมื่อ checklist ไม่ครบสิบ',async()=>reject(await route(await loaded(),'complete',{...valid(),checklist:['SIM-only-one']})));
- await check('จบรับได้โดยไม่ต้องมีลายเซ็น แต่ต้องมีชื่อผู้ตรวจและผู้รับ',async()=>{assert.equal((await route(await loaded(),'complete',valid())).status,200);reject(await route(await loaded(),'complete',{...valid(),receiverName:''}));reject(await route(await loaded(),'complete',{...valid(),inspectorName:' '}));});
+ await check('API ต้องไม่ยอมจบรับเมื่อ checklist ไม่ครบ',async()=>reject(await route(await loaded(),'complete',{...valid(),checklist:['SIM-only-one']})));
+ await check('จบรับได้โดยไม่ต้องมีลายเซ็น แต่ต้องมีชื่อผู้ส่งมอบของ',async()=>{assert.equal((await route(await loaded(),'complete',valid())).status,200);reject(await route(await loaded(),'complete',{...valid(),handoverName:''}));reject(await route(await loaded(),'complete',{...valid(),handoverName:' '}));});
+ await check('ชื่อผู้ส่งมอบของถูกบันทึกลงงาน',async()=>{const d=await completed();assert.equal(d.jobs.find(j=>j.houseNumber===house).handoverName,'SIM customer');});
+ await check('มือถือที่ยังเปิดฟอร์มเดิมส่งต่อได้ แต่ชื่อต้องครบทั้งสอง',async()=>{const old={...valid(),handoverName:undefined,checklist:pickupFlow.earlierChecks,inspectorName:'SIM A',receiverName:'SIM B'};const d=await arrived();assert.equal((await route(d,'load',old)).status,200);reject(await route(d,'complete',{...old,receiverName:''}));assert.equal((await route(d,'complete',old)).status,200);});
  for(const [key,label] of [['productImages','รูปสินค้า'],['cargoImages','ใบ Cargo ลงชื่อ'],['doorClosedImages','รูปประตูปิด']])await check('ไม่มี'+label+'ต้องปฏิเสธก่อนเขียนไฟล์หรือเปลี่ยนสถานะ',async()=>{const d=await loaded(),before=JSON.stringify(d),r=await route(d,'complete',{...valid(),[key]:[]});assert.equal(r.status,422);assert.equal(r.io.files,0);assert.equal(JSON.stringify(d),before);});
  await check('หลักฐานจำลองติด flag ใช้กับ House จริงไม่ได้',async()=>{const d=await loaded(),before=JSON.stringify(d);assert.equal((await route(d,'complete',{...valid(),simulation:true})).status,403);assert.equal(JSON.stringify(d),before);});
  await check('เส้นทางไป Terminal โดยข้าม WH3 ต้องถูกบล็อก',async()=>reject(await route(await loaded(),'complete',{...valid(),pickupItems:[{houseNumber:house,carton:'5',pickupDestination:'TG'}]})));

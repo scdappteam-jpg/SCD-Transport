@@ -42,7 +42,8 @@ function client(jobs:Job[],fleet:unknown[]=[]){
     const fields:Record<string,{value:string;dataset:Record<string,string>}>={};
     for (const id of ['aotVehiclePlate','aotDriverName','aotVehicleType','aotQueueNo','terminalDestination']) fields['#'+id]={value:'',dataset:{}};
     const list={hidden:true,innerHTML:''};
-    const c=vm.createContext({state:{dashboard:{jobs},fleetPlates:fleet},window:{},normalizeHouseBarcode:(v:string)=>String(v).trim(),safeHtml:(v:string)=>String(v),driverUsers:()=>[],warehouseDriverUsers:()=>[],loadWizardFleetPlates:()=>{},
+    const ScdDest={isOther:(v:unknown)=>String(v||'').startsWith('อื่นๆ'),set:(el:{value:string},v:string)=>{el.value=v;}};
+    const c=vm.createContext({ScdDest,state:{dashboard:{jobs},fleetPlates:fleet},window:{},normalizeHouseBarcode:(v:string)=>String(v).trim(),safeHtml:(v:string)=>String(v),driverUsers:()=>[],warehouseDriverUsers:()=>[],loadWizardFleetPlates:()=>{},
         $:(sel:string)=>sel==='#aotBatchList'?list:fields[sel]||null,$$:()=>[]});
     vm.runInContext(['aotBlockReason','aotSameVehicleJobs','refreshAotSection','updateAotBatchSummary','vehicleTypeForPlate'].map(fn).join('\n'),c);
     return {c:c as unknown as Record<string,(...a:unknown[])=>unknown>,fields,list};

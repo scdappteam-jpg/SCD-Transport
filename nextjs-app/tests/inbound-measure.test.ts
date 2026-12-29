@@ -50,17 +50,29 @@ test('closing needs the size only on Houses opened since the step exists', () =>
     assert.match(read('../src/server/legacy-api.cjs'), /job\.inboundMeasureRequired = true;/);
 });
 
-test('receiving wizard: measure after the count, or later after QC, never skipped before closing', () => {
+test('receiving wizard: measure after the count, or later after put-away, always before QC', () => {
     const job = { houseNumber: 'H1', inboundDocStatus: 'Found', inboundDocumentCheckedAt: at, inboundOpenedAt: at, inboundInspection: { checkedAt: at }, inboundMeasureRequired: true };
     const base = { receiptComplete: true };
     assert.equal(stepFor({ job, ...base }), 'measure');
     assert.equal(stepFor({ job, ...base, measureLater: true }), 'tag');
     assert.equal(stepFor({ job, ...base, tagged: true }), 'putaway');
     const stored = { ...job, warehouseLocation: 'A-01', tagInspection: {} };
-    assert.equal(stepFor({ job: stored, ...base }), 'qa');
+    assert.equal(stepFor({ job: stored, ...base }), 'measure', 'put away but not measured: measure before QC');
+    assert.equal(stepFor({ job: stored, ...base, measureLater: true }), 'measure', 'it cannot be put off past QC');
+    assert.equal(stepFor({ job: { ...stored, dimensionText: '1@1x1x1' }, ...base }), 'qa');
     assert.equal(stepFor({ job: stored, ...base, qaApproved: true, measureLater: true }), 'measure');
     assert.equal(stepFor({ job: { ...stored, dimensionText: '1@1x1x1' }, ...base, qaApproved: true }), 'close');
     assert.equal(stepFor({ job: { ...job, inboundMeasureRequired: undefined }, ...base }), 'tag', 'Houses already in progress are not sent back');
+});
+
+test('QC is refused until the House is measured', () => {
+    const qa = require('../src/server/warehouse-quality.cjs');
+    const job = { houseNumber: 'H1', inboundMeasureRequired: true, tagInspection: { taggedBy: 'tagger', revision: 1, mode: 'Single', tags: [] } };
+    const check = (j: object) => () => qa.approvalPlan({ jobs: [j] }, j, { id: 'qc', role: 'WH_Staff' }, { expectedRevision: 1 }, [], at);
+    assert.throws(check(job), (e: Error & { statusCode?: number }) => e.statusCode === 409 && /วัดได/.test(e.message) && /QC/.test(e.message));
+    // Measured, or opened before the rule: the size no longer stops QC (the missing photo does).
+    assert.throws(check({ ...job, dimensionText: '1@1x1x1' }), (e: Error) => !/วัดได/.test(e.message));
+    assert.throws(check({ ...job, inboundMeasureRequired: undefined }), (e: Error) => !/วัดได/.test(e.message));
 });
 
 test('the form names the first missing box and adds up what was measured', () => {
@@ -71,9 +83,11 @@ test('the form names the first missing box and adds up what was measured', () =>
     assert.equal(form.receivedPieces(received()), 3);
 });
 
-test('QC screen: a House not measured yet is measured before the close button shows', () => {
+test('QC screen: a House not measured yet is measured first, then QC opens', () => {
     const q = read('../public/legacy/mobile-quality.js'), html = read('../public/legacy/mobile.html');
     assert.match(q, /show\("mqCloseDoneBtn", Boolean\(closeHouse\) && !measure && step === "done"\);/);
+    assert.match(q, /j\.measurePending && !qaCurrent && canQa\) return \{ flow: "none", text: "[^"]*วัดได[^"]*QC", measure: true/);
+    assert.match(q, /return ns\.close \|\| ns\.measure \?/);
     assert.match(q, /show\("mqCloseBtn", step === "info" && Boolean\(ns\.close\) && !j\.measurePending\);/);
     assert.match(read('../src/server/meeting-api.cjs'), /measurePending:/);
     assert.ok(html.indexOf('inbound-measure.js?v=') < html.indexOf('mobile-quality.js?v='));

@@ -23,10 +23,9 @@ function pickupEvidence(p) {
         if (!Array.isArray(p[key]) || !p[key].length) fail(`ต้องแนบ${label}ก่อนยืนยันโหลด`);
         p[key].forEach(f=>{evidence(f,label);if(!String(f.mimeType).startsWith('image/'))fail(`${label}ต้องเป็นรูปภาพ`);});
     }
-    if (!String(p.inspectorName||'').trim() || !String(p.receiverName||'').trim()) fail('ระบุชื่อผู้ตรวจและเจ้าหน้าที่รับของให้ครบ');
-    const required=pickup.checks;
-    if (!Array.isArray(p.checklist) || required.some(k=>!p.checklist.includes(k))) fail('Checklist ต้องครบก่อนยืนยันโหลด');
-    return crypto.createHash('sha256').update(JSON.stringify({product:p.productImages,cargo:p.cargoImages,door:p.doorClosedImages,inspector:p.inspectorName,receiver:p.receiverName})).digest('hex');
+    if (!pickup.hasHandoverName(p)) fail('ระบุชื่อผู้ส่งมอบของ (ชื่อลูกค้า) ก่อน');
+    if (!pickup.checklistComplete(p.checklist)) fail('Checklist ต้องครบก่อนยืนยันโหลด');
+    return crypto.createHash('sha256').update(JSON.stringify({product:p.productImages,cargo:p.cargoImages,door:p.doorClosedImages,inspector:p.inspectorName,receiver:p.receiverName,...(p.handoverName?{handover:p.handoverName}:{})})).digest('hex');
 }
 function preflight(db,path,p,actor,at=new Date().toISOString()) {
     const selected=policy.jobs(db,p);

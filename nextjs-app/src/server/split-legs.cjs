@@ -18,7 +18,7 @@ const LEG_FIELDS = new Set([
     "pickupPausedAt", "pickupPauseReason", "pickupPauseNote", "pickupPauseLog", "pickupPaused",
     "loadedAt", "loadedGps", "pickupLoadFingerprint", "pickupChecklist", "pickupCase", "stickerColor", "packageType",
     "safetyPickupEvidenceFingerprint", "safetyPickupEvidenceFileIds", "pickupPhotoRecordedAt",
-    "inspectorName", "receiverName", "endPlace", "destination", "routeNextModule", "routeComplianceStatus",
+    "inspectorName", "receiverName", "handoverName", "endPlace", "destination", "routeNextModule", "routeComplianceStatus",
     "completedAt", "completeGps", "pickupCompletionFingerprint", "pickupReceivedCount", "pickupCountMismatch",
     "doorClosedPhotoAt", "returningWh3At", "arrivedAirportAt", "arrivedAirportGps", "arrivedWh3At", "arrivedWh3Gps", "updatedAt"
 ]);

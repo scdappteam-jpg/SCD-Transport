@@ -12,7 +12,7 @@
     const CLOSERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff", "QA_Inspector" ];
     const MOVERS = [ "Admin", "Executive", "WH3_TeamLeader", "WH_Staff" ];
     const openInbound = j => Boolean(j && j.inboundOpenedAt && !j.inboundClosedAt);
-    // A House not measured yet (วัดได) is measured here before closing: { house, received }.
+    // A House not measured yet (วัดได) is measured here before QC: { house, received }.
     let measure = null, measureForm = null, measureFor = "";
     let closeHouse = ""; // set on the done screen after a QC pass, for the "ปิดงานรับเข้า" button
     const INSPECTORS = [ "QA_Inspector", "Check_House", "WH_Staff", "WH3_TeamLeader" ];
@@ -52,6 +52,8 @@
         if (qaCurrent) return { flow: "none", text: "QC ผ่านแล้ว ไม่ต้องทำอะไรเพิ่ม", done: true, retag: canTag };
         if (!tag) return canTag ? { flow: "tag", text: "House นี้ยังไม่ติดแท็ก" } : { flow: "none", text: "รอผู้ติดแท็กลงทะเบียนแท็กก่อน" };
         if (!j.location) return { flow: "none", text: "แท็กแล้ว รอเก็บเข้า Location ก่อน แล้ว QC ไปตรวจที่ Location", retag: canTag };
+        // The size comes before QC; whoever opens the House here (the tagger too) can measure it.
+        if (j.measurePending && !qaCurrent && canQa) return { flow: "none", text: "ยังไม่ได้วัดได · วัดด้านล่างก่อน แล้วจึงตรวจ QC", measure: true, retag: canTag };
         if (tag.taggedBy === mine) return { flow: "none", text: canQa ? "คุณติดแท็ก House นี้เอง ต้องให้เพื่อนคนอื่นสแกนตรวจ QC" : "แท็กแล้ว รอ QC (คนละคน) สแกนตรวจ", retag: canTag };
         if (canQa) return { flow: "qa", text: `ไปตรวจที่ Location ${j.location} แล้วถ่ายรูปแท็กยืนยัน` };
         return { flow: "none", text: "แท็กแล้ว รอ QC (คนละคน) สแกนตรวจ", retag: canTag };
@@ -192,7 +194,7 @@
             waitLoadedAt = Date.now();
             section.hidden = false;
             byId("mqWaitList").innerHTML = (rows.length
-                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: "ตรวจ QC" + (j.location ? " · " + esc(j.location) : ""), close: j.measurePending ? "QC ผ่านแล้ว · รอวัดได" : "QC ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
+                ? rows.map(({ j, kind }) => `<button type="button" class="mq-wait-item" role="listitem" data-house="${esc(j.houseNumber)}"><b>${esc(j.houseNumber)}</b><span>${esc(j.customerName || "")}</span><em>${{ pair: "สแกนคู่ House + Master", tag: "ติดแท็ก", qa: (j.measurePending ? "วัดได ก่อนตรวจ QC" : "ตรวจ QC") + (j.location ? " · " + esc(j.location) : ""), close: j.measurePending ? "QC ผ่านแล้ว · รอวัดได" : "QC ผ่านแล้ว · กดปิดงานรับเข้า" }[kind]}</em></button>`).join("")
                 : `<p class="step-note">${esc(emptyWaitText(kinds, r))}</p>`) + comingHtml;
         } finally { waitBusy = false; }
     }
@@ -394,7 +396,8 @@
     function measureTarget() {
         if (step === "done") return measure;
         const j = qualityJob;
-        return step === "info" && j?.measurePending && nextStep(j, role(), me()).close ? { house: j.houseNumber, received: j.receivedPieces } : null;
+        const ns = step === "info" && j?.measurePending ? nextStep(j, role(), me()) : {};
+        return ns.close || ns.measure ? { house: j.houseNumber, received: j.receivedPieces } : null;
     }
     function renderMeasure() {
         const target = measureTarget(), box = byId("mqMeasureSection");
@@ -408,11 +411,13 @@
     async function saveMeasure() {
         const target = measureTarget();
         if (!target || !measureForm) throw new Error("เลือก House ก่อน");
-        await measureForm.save(true);
+        await measureForm.save(Boolean(closeHouse || qualityJob?.qaApproved));
         measure = null;
         await refreshJob().catch(() => {});
         if (step === "done") doneText = `บันทึกขนาด House ${target.house} แล้ว · กดปิดงานรับเข้าเพื่อจบงาน`;
         toast("บันทึกขนาดแล้ว");
+        // Measured before QC: carry on with what this person does next on the House.
+        if (step === "info" && qualityJob && !qualityJob.qaApproved) return findQuality(qualityJob.houseNumber);
         renderQuality();
     }
     // QC closes the receipt; the server checks QC passed, the Location, the count and the Pickup Form.
