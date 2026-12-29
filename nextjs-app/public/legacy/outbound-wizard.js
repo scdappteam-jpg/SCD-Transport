@@ -29,7 +29,7 @@
   var REJECT_STEPS = [
     { key: 'rprint', title: 'พิมพ์เอกสาร Reject', hint: 'เปิดเอกสารแล้วพิมพ์ เลือกคนขับ แล้วให้คนขับถือไปที่ Terminal', roles: WH, who: 'พนักงาน WH3' },
     { key: 'rdriver', title: 'คนขับไปรับของกลับ', hint: '', roles: [], who: 'คนขับ' },
-    { key: 'rstore', title: 'เก็บของ Reject เข้าคลัง', hint: 'รับของจากคนขับ เก็บเข้า Location แล้วยิงหรือพิมพ์ Location', roles: WH, who: 'พนักงาน WH3' }
+    { key: 'rstore', title: 'รับของตีกลับเข้าคลัง', hint: 'รับของจากคนขับ ใส่หมายเหตุ แล้วเก็บเข้า Location', roles: WH, who: 'พนักงาน WH3' }
   ];
   var REASONS = [['DocumentIssue', 'เอกสารไม่ครบ'], ['XRayFailed', 'X-Ray ไม่ผ่าน'], ['Damaged', 'สินค้าเสียหาย'], ['Size', 'ขนาดหรือน้ำหนักไม่ตรง'], ['Other', 'อื่น ๆ']];
   var ROLES = ['Admin', 'Executive', 'WH3_TeamLeader', 'WH_Staff', 'Team_Transport', 'EI_Customer', 'Check_House', 'Terminal'];
@@ -113,7 +113,8 @@
   function notice(job, key, all) {
     if (!job || job.status === 'Cancelled') return '';
     // Said from the first outbound step, so the form is ready before the truck is at the bay.
-    var early = [masterNotice(job, key)];
+    var early = [masterNotice(job, key)], back = job.terminalReject;
+    if (back && back.storedAt) early.push('ของตีกลับจาก Terminal: ' + back.reasonLabel + ' · หมายเหตุ: ' + (back.storedNote || back.note || '-'));
     if (['locate', 'pick', 'ei', 'wh3docs', 'book', 'approve', 'oqc'].indexOf(key) >= 0 && !job.cargoTransferIssuedAt) early.push('ก่อนโหลดออกต้องมีใบ Cargo Transfer ' + CTF_WHERE);
     early = early.filter(Boolean);
     if (early.length) return early.join('\n');
@@ -216,7 +217,7 @@
     photoHouse = house;
   }
   function clearFile(id) { if (hasFile(id)) { $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); } }
-  function clearOwn() { ['oqcScan', 'oqcPieces', 'oqcNote', 'rejNote', 'rejLocation'].forEach(function (id) { $(id).value = ''; }); rejectOpen = false; changing = ''; }
+  function clearOwn() { ['oqcScan', 'oqcPieces', 'oqcNote', 'rejNote', 'rejStoreNote', 'rejLocation'].forEach(function (id) { $(id).value = ''; }); rejectOpen = false; changing = ''; }
   function keep(box, ids) { var k = el('div', { hidden: '' }); ids.forEach(function (id) { take(k, id); }); box.appendChild(k); }
 
   function build() {
@@ -427,12 +428,18 @@
     var store = step('rstore');
     store.appendChild(el('div', { id: 'rejStoreInfo', 'data-no-i18n': '' }));
     var storeForm = el('div', { class: 'ow-form' }); store.appendChild(storeForm);
-    take(storeForm, el('input', { id: 'rejLocation', type: 'text', autocomplete: 'off', placeholder: 'เช่น A-01-01' }), 'Location ที่เก็บ');
+    take(storeForm, el('input', { id: 'rejLocation', type: 'text', autocomplete: 'off', placeholder: 'ยิงบาร์โค้ด หรือพิมพ์ เช่น A-01-01' }), 'Location ที่เก็บ (ต้องใส่)');
+    take(storeForm, el('button', { type: 'button', id: 'rejFreeBtn', class: 'fsp-open', 'data-no-i18n': '' }, 'เลือกโซน / ดูความจุ'));
+    take(storeForm, el('textarea', { id: 'rejStoreNote', rows: '3', maxlength: '500', placeholder: 'เช่น กล่องบุบ 1 ใบ / รอแก้ Permit ก่อนส่งใหม่' }), 'หมายเหตุ (ต้องใส่)');
+    $('rejFreeBtn').addEventListener('click', function () {
+      var j = job();
+      if (j && window.FreeSlotPicker) window.FreeSlotPicker.open({ houseNumber: j.houseNumber, onPick: function (code) { $('rejLocation').value = code; why(''); } });
+    });
     keep(store, ['rejReportBtn', 'rejCancelBtn', 'rejPrintBtn', 'rejStoreBtn'].map(function (id) { return el('button', { type: 'button', id: id }); }));
     sendReject('rejReportBtn', async function () { return { action: 'report', reason: val('rejReason'), note: val('rejNote'), files: await filesToCompressedBase64($('rejFile')) }; }, 'ส่งเอกสาร Reject ให้ WH3 แล้ว');
     sendReject('rejCancelBtn', async function () { return { action: 'cancel' }; }, 'ยกเลิก Reject แล้ว');
     sendReject('rejPrintBtn', async function () { return { action: 'printed', driverId: val('rejDriver') }; }, 'ส่งงานให้คนขับแล้ว');
-    sendReject('rejStoreBtn', async function () { return { action: 'stored', locationId: val('rejLocation') }; }, 'เก็บเข้าคลังแล้ว พร้อมส่งออกรอบใหม่');
+    sendReject('rejStoreBtn', async function () { return { action: 'stored', locationId: val('rejLocation'), note: val('rejStoreNote') }; }, 'รับของตีกลับเข้าคลังแล้ว พร้อมส่งออกรอบใหม่');
     $('owReject').addEventListener('click', function () {
       var j = job(), key = stepFor(j);
       why('');
@@ -449,7 +456,7 @@
   function secondButton(key, j, r) {
     var b = $('owReject'), label = '';
     if (key === 'report') label = 'ไม่ใช่ Reject กลับไปขั้นเดิม';
-    else if (canReject(j, key, r)) label = 'Terminal Reject ของ House นี้';
+    else if (canReject(j, key, r)) label = 'สินค้าตีกลับ (Terminal Reject)';
     else if (changing && key === 'rprint') label = 'ไม่เปลี่ยนคนขับ';
     else if (key === 'rprint' || key === 'rdriver') label = TERMINAL.indexOf(r) >= 0 ? 'ยกเลิก Reject (แจ้งผิด)' : key === 'rdriver' && WH.indexOf(r) >= 0 ? 'เปลี่ยนคนขับ' : '';
     b.hidden = !label; b.textContent = label;
@@ -667,8 +674,9 @@
         if (!val('rejDriver')) return why(pickFirst(), 'rejDriver');
         press(j, key, 'rejPrintBtn');
       }];
-      case 'rstore': return ['เก็บเข้า Location แล้ว', function () {
+      case 'rstore': return ['รับกลับเข้าคลังแล้ว', function () {
         if (!val('rejLocation')) return why('ยิงหรือพิมพ์ Location ก่อน', 'rejLocation');
+        if (val('rejStoreNote').length < 3) return why('ใส่หมายเหตุของที่ตีกลับก่อน', 'rejStoreNote');
         press(j, key, 'rejStoreBtn');
       }];
       case 'rdriver': return [null];
@@ -859,7 +867,7 @@
       $('owK').textContent = key === 'done' ? '' : key === 'report' ? info.who : (track === STEPS ? 'ขั้นที่ ' : 'ของ Reject ขั้นที่ ') + (idx + 1) + ' จาก ' + (track === STEPS ? STEPS.length - 1 : track.length) + (info.who && key !== 'report' ? ' · ' + info.who : '');
       $('owTitle').textContent = info.title;
       $('owBackBtn').style.visibility = key === 'scan' ? 'hidden' : 'visible';
-      $('owReturn').style.visibility = key === 'scan' || track === REJECT_STEPS || key === 'report' || key === 'done' || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
+      $('owReturn').style.visibility = key === 'scan' || track === REJECT_STEPS || key === 'report' || key === 'done' || (j && j.terminalArrivedAt) || WH.indexOf(role()) < 0 ? 'hidden' : 'visible';
       if (key === 'scan') { var input = $('terminalHouse'); if (input) setTimeout(function () { input.focus(); }, 50); }
       if (moved) showStepTop();
     }

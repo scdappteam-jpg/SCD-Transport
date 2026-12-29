@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 const require = createRequire(import.meta.url);
@@ -97,9 +98,14 @@ test('reject: Terminal sends the document, WH3 prints, the driver collects, WH3 
     act(d2, { action: 'collected', files: [jpg] });
     assert.equal(reject.forDriver(db, 'd2').length, 0); assert.equal(wizard.stepFor(j), 'rstore');
     const before = structuredClone(j);
-    assert.throws(() => act(wh('w3'), { action: 'stored', locationId: 'B-02' }), /House อื่น/);
-    assert.deepEqual(j, before, 'a refused Location changes nothing');
-    act(wh('w3'), { action: 'stored', locationId: 'A-01' });
+    assert.throws(() => act(wh('w3'), { action: 'stored', locationId: 'B-02', note: 'กล่องบุบ 1 ใบ' }), /House อื่น/);
+    for (const note of [undefined, '  ', 'ok']) assert.throws(() => act(wh('w3'), { action: 'stored', locationId: 'A-01', note }), /หมายเหตุ/);
+    assert.throws(() => act(wh('w3'), { action: 'stored', note: 'กล่องบุบ 1 ใบ' }), /Location/);
+    assert.deepEqual(j, before, 'a refused Location or a missing remark changes nothing');
+    const kept = act(wh('w3'), { action: 'stored', locationId: 'A-01', note: ' กล่องบุบ 1 ใบ ' });
+    assert.match(kept.alert, /9900000001.*A-01.*กล่องบุบ 1 ใบ/);
+    assert.deepEqual([j.terminalReject?.storedNote, j.terminalReject?.storedLocation], ['กล่องบุบ 1 ใบ', 'A-01']);
+    assert.match(wizard.notice(j, 'locate', [j]), /ตีกลับจาก Terminal.*กล่องบุบ 1 ใบ/);
     assert.equal(db.locations[0].currentHouseId, '9900000001');
     assert.deepEqual([j.goodsLoadedAt, j.terminalArrivedAt, j.xrayStatus, j.outboundDriverId, j.status], [undefined, undefined, undefined, undefined, 'Stored']);
     assert.deepEqual(Object.keys(j.stepTracking as object), ['inbound_receive']);
@@ -116,4 +122,14 @@ test('the rest of the Master closes at the Terminal without the rejected House',
     assert.deepEqual(guards.loading(db, a, { imageBase64: jpg.base64, mimeType: jpg.mimeType }).map((x: Job) => x.houseNumber), ['9900000001']);
     assert.throws(() => guards.loading(db, b, { imageBase64: jpg.base64, mimeType: jpg.mimeType }), /Reject/);
     assert.equal(wizard.blocker({ ...a, mawbNumber: '217-1' }, 'close', [a, b]), '');
+});
+
+test('goods that reached the Terminal cannot use the older return form, which asks for no Location or remark', () => {
+    const api = readFileSync(new URL('../src/server/legacy-api.cjs', import.meta.url), 'utf8');
+    const route = api.slice(api.indexOf('pathname === "/api/outbound/return"'), api.indexOf('pathname === "/api/outbound/validate"'));
+    const guard = route.indexOf('if (job.terminalArrivedAt || terminalReject.open(job)) return sendJson(res, 409');
+    assert.ok(guard > 0 && guard < route.indexOf('updateTrackedStep'));
+    const phone = readFileSync(new URL('../public/legacy/outbound-wizard.js', import.meta.url), 'utf8');
+    assert.match(phone, /id: 'rejStoreNote'/);
+    assert.match(phone, /\(j && j\.terminalArrivedAt\)/);
 });
