@@ -75,6 +75,39 @@
     return m ? m.slice(0, 3) + "-" + m.slice(3) : "";
   }
 
+  /* อ่านบาร์โค้ดจากรูปถ่าย (ใช้ตัวอ่านของเซิร์ฟเวอร์) คืนรายการเลขที่อ่านได้ */
+  window.readTagPhoto = function (blob) {
+    var url = window.SMART_LOGISTICS_SCAN_API || (typeof API_BASE === "string" ? API_BASE : "") + "/api/scan-barcode";
+    return shrink(blob).then(function (small) {
+      return fetch(url, { method: "POST", headers: { "Content-Type": small.type || "image/jpeg" }, body: small });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) {
+        if (!res.ok) throw new Error(data.error || "อ่านรูปไม่ได้ ลองใหม่");
+        return (Array.isArray(data.barcodes) ? data.barcodes : []).map(function (c) { return String(c || "").trim(); }).filter(Boolean);
+      });
+    });
+  };
+  /* บาร์โค้ดต้องคมชัด จึงย่อไม่ต่ำกว่า 1800px */
+  function shrink(blob) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(blob), img = new Image();
+      img.onerror = function () { URL.revokeObjectURL(url); resolve(blob); };
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var scale = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        c.toBlob(function (b) { resolve(b || blob); }, "image/jpeg", 0.9);
+      };
+      img.src = url;
+    });
+  }
+  function knownHouse(value) {
+    var find = typeof findAnyJob === "function" ? findAnyJob : typeof findExactJob === "function" ? findExactJob : null;
+    try { return Boolean(find && find(value)); } catch (e) { return false; }
+  }
+
   window.openLiveScan = function (onResult) {
     closeLiveScan();
     var session = scanSession;
@@ -117,6 +150,10 @@
       '    <div id="lsMasterChip" style="flex:1;padding:9px 12px;border-radius:11px;background:#f1f5f9;border:1.5px dashed #cbd5e1;font-size:12.5px;font-weight:700;color:#94a3b8;text-align:center">Master: รอสแกน...</div>' +
       '  </div>' +
       '  <p id="liveScanHint" style="margin:0;padding:8px 16px;text-align:center;font-size:12.5px;color:#475569">กำลังเปิดกล้อง...</p>' +
+      '  <div style="padding:0 16px 8px">' +
+      '    <button id="liveScanPhoto" type="button" style="width:100%;min-height:46px;border:1.5px solid #0b4ea2;border-radius:12px;background:#fff;color:#0b4ea2;font-size:15px;font-weight:800;cursor:pointer">ถ่ายรูปแท็ก ให้ระบบอ่านเลข</button>' +
+      '    <input id="liveScanFile" type="file" accept="image/*" capture="environment" hidden>' +
+      '  </div>' +
       '  <div style="display:flex;gap:8px;padding:4px 16px 10px">' +
       '    <input id="liveScanManual" type="text" autocomplete="off" placeholder="กรอก House หรือ Master เมื่อตัวสแกนใช้ไม่ได้" style="min-width:0;flex:1;height:42px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px" />' +
       '    <button id="liveScanManualAdd" type="button" style="height:42px;padding:0 14px;border:0;border-radius:10px;background:#e8f0fe;color:#0b4ea2;font-weight:800;cursor:pointer">ใช้เลขนี้</button>' +
@@ -247,6 +284,36 @@
     overlay.addEventListener("click", function (e) { if (e.target === overlay) closeLiveScan(); });
     overlay.querySelector("#liveScanClose").addEventListener("click", closeLiveScan);
     overlay.querySelector("#liveScanDone").addEventListener("click", finish);
+    /* ถ่ายรูปแท็ก: ใช้ภาพจากกล้องที่เปิดอยู่ ถ้ากล้องสดเปิดไม่ได้ให้เปิดกล้องของเครื่องแทน */
+    function readPhoto(blob) {
+      var btn = document.getElementById("liveScanPhoto"), hint = document.getElementById("liveScanHint");
+      if (!blob || !btn) return;
+      btn.disabled = true; btn.textContent = "กำลังอ่านเลขจากรูป...";
+      var say = function (text) { if (hint) { hint.textContent = text; hint.style.color = "#dc2626"; } };
+      window.readTagPhoto(blob).then(function (codes) {
+        if (finished || session !== scanSession) return;
+        var items = codes.filter(function (c) { return c.length >= 5 && /^[0-9A-Za-z+\-\s]+$/.test(c); });
+        var houses = items.filter(function (c) { var i = classify(c); return i && i.type === "house"; });
+        /* แท็กมีบาร์โค้ดอื่นปนได้ (อินวอย ผู้ส่ง) ใช้เลขที่มีในระบบก่อน */
+        var known = houses.filter(function (c) { return knownHouse(classify(c).value); });
+        var use = known.length ? known : houses;
+        var different = use.map(function (c) { return classify(c).value; }).filter(function (v, i, all) { return all.indexOf(v) === i; });
+        if (different.length > 1) return say("ในรูปมีหลายเลข (" + different.join(", ") + ") ถ่ายทีละแท็ก");
+        var masters = items.filter(function (c) { var i = classify(c); return i && i.type === "master"; });
+        var added = use.concat(masters.slice(0, 1)).filter(addCode).length;
+        if (added) beep(1400); else if (!use.length && !masters.length) say("อ่านเลขจากรูปไม่ได้ ถ่ายใกล้ขึ้นให้บาร์โค้ดชัด หรือพิมพ์เลขแทน");
+      }).catch(function (e) { say(e && e.message ? e.message : "อ่านรูปไม่ได้ ลองใหม่"); })
+        .then(function () { var b = document.getElementById("liveScanPhoto"); if (b) { b.disabled = false; b.textContent = "ถ่ายรูปแท็ก ให้ระบบอ่านเลข"; } });
+    }
+    overlay.querySelector("#liveScanPhoto").addEventListener("click", function () {
+      var video = overlay.querySelector("#liveScanView video");
+      if (!video || !video.videoWidth) return overlay.querySelector("#liveScanFile").click();
+      var c = document.createElement("canvas");
+      c.width = video.videoWidth; c.height = video.videoHeight;
+      c.getContext("2d").drawImage(video, 0, 0);
+      c.toBlob(readPhoto, "image/jpeg", 0.92);
+    });
+    overlay.querySelector("#liveScanFile").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; e.target.value = ""; readPhoto(f); });
     overlay.querySelector("#liveScanManualAdd").addEventListener("click", function () {
       var input = document.getElementById("liveScanManual");
       if (input && addCode(input.value)) { input.value = ""; input.focus(); }
