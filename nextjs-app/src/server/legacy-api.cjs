@@ -7626,6 +7626,8 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
+        // Goods that reached the Terminal come back with a remark and a Location (terminal-reject.cjs), not with this form.
+        if (job.terminalArrivedAt || terminalReject.open(job)) return sendJson(res, 409, { error: "ของถึง Terminal แล้ว ให้ทีม Terminal กด \"สินค้าตีกลับ (Terminal Reject)\" แล้ว WH3 รับกลับพร้อมใส่หมายเหตุและ Location" });
         const action = payload.action === "complete" ? "finish" : "start";
         const step = updateTrackedStep(db, job, {
             ...payload,
@@ -8096,7 +8098,7 @@ async function handleApi(req, res, pathname) {
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!result.replayed) {
             job.updatedAt = at;
-            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: terminalReject.ACTIONS[payload.action].activity, note: job.terminalReject?.note || "" });
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: terminalReject.ACTIONS[payload.action].activity, note: payload.action === "stored" ? `${job.terminalReject.storedLocation} · ${job.terminalReject.storedNote}` : job.terminalReject?.note || "" });
             if (result.alert) await createAlert(db, result.alert, "warning", { houseNumber: job.houseNumber });
             writeDb(db);
         }

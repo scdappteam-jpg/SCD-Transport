@@ -103,6 +103,8 @@ function act(db, actor, job, payload, at, saveFiles) {
     if (!now.collectedAt) fail("รอคนขับรับของกลับจาก Terminal ก่อน");
     const p = { ...payload, locationId: text(payload.locationId) };
     if (!p.locationId) fail("ใส่หรือสแกน Location ที่เก็บของ", 422);
+    const storedNote = text(payload.note);
+    if (storedNote.length < 3) fail("ใส่หมายเหตุของที่ตีกลับ เช่น สภาพของ หรือสิ่งที่ต้องแก้ก่อนส่งใหม่", 422);
     Object.assign(p, warehouse.storageQuantities(db, job, p));
     const target = warehouse.validateLocation(db, job, p);
     const round = { rejectedAt: now.reportedAt, storedAt: at };
@@ -112,9 +114,9 @@ function act(db, actor, job, payload, at, saveFiles) {
     job.outboundRounds = [...(job.outboundRounds || []), round];
     place(db, job, target, p, at);
     job.driverRouteStatus = "Available";
-    Object.assign(now, { storedAt: at, storedBy: actor.id, storedLocation: job.warehouseLocation });
+    Object.assign(now, { storedAt: at, storedBy: actor.id, storedLocation: job.warehouseLocation, storedNote });
     job.status = job.trackType === "Pair" && receipts.house(job).complete && quality.approved(job) ? "ReadyForTerminal" : "Stored";
-    return { replayed: false };
+    return { replayed: false, alert: `ของตีกลับ House ${job.houseNumber} จาก Terminal ${now.terminal} เก็บเข้า ${job.warehouseLocation} แล้ว · หมายเหตุ: ${storedNote}` };
 }
 
 function place(db, job, target, p, at) {
