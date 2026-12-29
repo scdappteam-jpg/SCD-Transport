@@ -50,3 +50,13 @@ test('tag and QC photos are kept as evidence and cannot be reused', () => {
     assert.equal(approval.tags[0].barcode, '4840815581');
     assert.throws(() => photoEvidence({ ...png, mimeType: 'application/pdf' }));
 });
+
+test('a hidden photo input never makes the phone page wider than the screen', () => {
+    const css = legacy('mobile-screens.css');
+    // Must carry the same prefix as the general input[type="file"] rule (width:100% !important), or that rule wins.
+    const general = css.indexOf('body:not(.mobile-locked) input[type="file"] {');
+    const hidden = css.match(/body:not\(\.mobile-locked\) input\[type="file"\]:is\(\.mq-file,\.mhr-cert-pick input\)\{([^}]*)\}/);
+    assert.ok(hidden, 'hidden inputs need a rule stronger than the general one');
+    assert.ok(general >= 0 && css.indexOf(hidden[0]) > general);
+    for (const part of ['position:absolute!important', 'width:1px!important', 'height:1px!important', 'min-height:0!important', 'padding:0!important', 'border:0!important']) assert.ok(hidden[1].includes(part), part);
+});

@@ -339,7 +339,8 @@ body:not(.mobile-locked) main :is(.badge, .mhr-note, .ez-summary-head span, .mhr
 .mq-choice-btn.on{border-color:#0b4ea2;background:#e8f0fb}
 .mq-choice-btn.on b::before{content:"✓ ";color:#0b4ea2}
 .mq-photo-btn{display:flex!important;align-items:center;justify-content:center;min-height:64px;margin:4px 0 8px!important;border:2px dashed #0b4ea2;border-radius:12px;background:#f1f6fd;color:#0b3d80!important;font-size:17px!important;font-weight:700!important;cursor:pointer}
-.mq-file{position:absolute!important;width:1px!important;height:1px!important;opacity:0;overflow:hidden}
+/* ช่องไฟล์ที่ซ่อนไว้หลังปุ่ม: ต้องชนะกฎ input[type="file"] ด้านบน ไม่งั้นกว้างเต็มจอและดันหน้าให้เลื่อนข้างได้ */
+body:not(.mobile-locked) input[type="file"]:is(.mq-file,.mhr-cert-pick input){position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;padding:0!important;border:0!important;opacity:0;overflow:hidden}
 .mq-photo-count{margin:0 0 10px;color:#475569;font-size:15px;font-weight:700}
 .mq-photo-count.ok{color:#166534}
 .mq-photo-preview{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 8px}
