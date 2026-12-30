@@ -4126,7 +4126,7 @@ function billingDocumentStatus(db, job) {
     const hasFieldEvidence = files.some(file => /Pickup|InboundEvidence|PreLoadPhoto|Product|Cargo/i.test(file.fileType));
     const hasPlanApproval = Boolean(job.planMatched || [ "ConfirmedByPlan", "CSApproved", "ManualExtraApproved" ].includes(job.approvalStatus) || job.csConfirmed);
     const hasWh3Dispatch = Boolean(job.wh3PreDispatchReady);
-    const hasCsEvidence = !job.manualExtra || Boolean(job.csEvidenceAttachedAt || job.evidenceNote || files.some(file => /CSApprovalEvidence/i.test(file.fileType)));
+    const hasCsEvidence = !job.manualExtra || Boolean(job.csConfirmed && !job.csRejected || job.csEvidenceAttachedAt || job.evidenceNote || files.some(file => /CSApprovalEvidence/i.test(file.fileType)));
     const hasWorkDate = Boolean(job.workDate || job.planDate || job.pickupDate);
     const hasPlanVersion = Boolean(job.planRound || job.confirmedByPlanId || [ "CSApproved", "ManualExtraApproved" ].includes(job.approvalStatus));
     const blockers = [ !hasWeight && "missing_weight_record", !hasTransfer && "missing_cargo_transfer", !hasLoading && "missing_loading_detail", !hasFieldEvidence && "missing_field_evidence", !hasPlanApproval && "missing_plan_or_cs_approval", !hasWh3Dispatch && "missing_wh3_document_ready", !hasCsEvidence && "missing_cs_evidence", !hasWorkDate && "missing_work_date", !hasPlanVersion && "missing_plan_version" ].filter(Boolean);
@@ -6300,17 +6300,14 @@ async function handleApi(req, res, pathname) {
             planSource: "ManualExtra",
             manualExtra: true,
             afterFinalRound: true,
-            csConfirmed: false,
-            csApprovalRequired: true,
-            approvalStatus: "PendingCSApproval",
-            evidenceRequired: true,
             evidenceChannel: "Transport manual entry",
             evidenceNote: payload.note || "งานด่วนที่เพิ่มโดย Transport"
         });
         job.urgent = true;
         job.urgentCode = String(payload.urgentCode || "").toUpperCase();
         job.updatedAt = nowIso();
-        await createAlert(db, `${editing ? "แก้ไข" : "เพิ่ม"}งานด่วนรอ CS อนุมัติ: ${job.houseNumber}`, "warning");
+        csDispatch.passOpened(job, actor, job.updatedAt);
+        await createAlert(db, `${editing ? "แก้ไข" : "เพิ่ม"}งานด่วน${job.csConfirmed ? "พร้อมออกใบ Cargo" : "รอยืนยัน (เคยถูกปฏิเสธ)"}: ${job.houseNumber}`, "warning");
         writeDb(db);
         return sendJson(res, 200, { ok: true, editing: editing, job: normalizeJob(job), ...mutationDashboard(req, db) });
     }
@@ -6328,6 +6325,12 @@ async function handleApi(req, res, pathname) {
         payload.manualExtra = payload.planSource !== "LoadPlan";
         const job = upsertJob(db, payload);
         job.updatedAt = nowIso();
+        const passed = csDispatch.passOpened(job, actor, job.updatedAt);
+        if (passed && !csDispatch.hasTruck(job)) {
+            await createAlert(db, `งานใหม่รอเลือกคนขับ: ${job.houseNumber} (${job.customerName || "-"})`, "info");
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, job: normalizeJob(job), ...mutationDashboard(req, db) });
+        }
         if (!job.csConfirmed) {
             await createAlert(db, `งานใหม่รอ CS ยืนยัน: ${job.houseNumber} (${job.customerName || "-"})`, "warning");
             writeDb(db);
@@ -6414,7 +6417,8 @@ async function handleApi(req, res, pathname) {
                 booking: row.booking || row.bookingNo || payload.booking || "",
                 invoiceNo: row.invoiceNo || payload.invoiceNo || ""
             });
-            if (job.csConfirmed) job.cargoIssuedAt = job.cargoIssuedAt || issuedAt;
+            const passed = csDispatch.passOpened(job, actor, issuedAt);
+            if (job.csConfirmed && (!passed || csDispatch.hasTruck(job))) job.cargoIssuedAt = job.cargoIssuedAt || issuedAt;
             job.updatedAt = issuedAt;
             return job;
         });
@@ -6422,8 +6426,11 @@ async function handleApi(req, res, pathname) {
         if (pendingCsJobs.length) {
             await createAlert(db, `งานใหม่ ${pendingCsJobs.length} ใบ รอ CS ยืนยันก่อนออกใบ Cargo`, "warning");
         }
-        if (jobs.length > pendingCsJobs.length) {
-            await createAlert(db, `Batch assigned and cargo forms ready: ${jobs.length - pendingCsJobs.length} jobs / ${[ payload.driverName || payload.driverId, ...[ ...rowDrivers.values() ].map(d => d.driverName) ].filter(Boolean).join(", ") || "-"}`, "info");
+        const issuedJobs = jobs.filter(job => job.csConfirmed && job.cargoIssuedAt);
+        const noTruckJobs = jobs.length - pendingCsJobs.length - issuedJobs.length;
+        if (noTruckJobs) await createAlert(db, `งานใหม่ ${noTruckJobs} ใบ รอเลือกคนขับ`, "info");
+        if (issuedJobs.length) {
+            await createAlert(db, `Batch assigned and cargo forms ready: ${issuedJobs.length} jobs / ${[ payload.driverName || payload.driverId, ...[ ...rowDrivers.values() ].map(d => d.driverName) ].filter(Boolean).join(", ") || "-"}`, "info");
         }
         writeDb(db);
         return sendJson(res, 200, {
@@ -8628,7 +8635,7 @@ async function handleApi(req, res, pathname) {
         }
         if (approved && !docs.ready) {
             return sendJson(res, 422, {
-                error: `เอกสารวางบิลยังไม่ครบ: ${docs.blockers.join(", ")}`,
+                error: billingMatch.problemsMessage([ { houseNumber: job.houseNumber, documents: docs } ]),
                 docs: docs
             });
         }

@@ -62,4 +62,16 @@ function validateApproval(db, payload) {
     if(!invoiceNo)fail('กรุณากรอกเลข Invoice ก่อน Confirm');
     return {...payload,houseNumbers:houses,invoiceNo,specialRelease:false};
 }
-module.exports = {applyCsDetails, assignment, rowAssignments, validateApproval};
+// A House that Transport opens by hand goes straight to the Transport queue, like one from the
+// Load Plan. A House that was rejected still waits for someone to confirm it again.
+function passOpened(job, actor, at) {
+    if (job.csConfirmed || job.csRejected) return false;
+    const by = actor.name || actor.id;
+    Object.assign(job, {csConfirmed: true, csConfirmedBy: by, csConfirmedAt: at, csApprovalRequired: false,
+        evidenceRequired: false, approvalStatus: 'ManualExtraApproved'});
+    (job.approvalTrail ||= []).push({at, type: 'OpenedByTransport', by, from: 'PendingCSApproval', to: 'ManualExtraApproved'});
+    return true;
+}
+// Without a driver or truck there is no Cargo form to issue yet; the House stays in "waiting to open".
+function hasTruck(job) { return Boolean(job.driverId || job.driverName || job.vehiclePlate); }
+module.exports = { passOpened, hasTruck,applyCsDetails, assignment, rowAssignments, validateApproval};
