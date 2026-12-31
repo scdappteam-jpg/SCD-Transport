@@ -13526,6 +13526,8 @@ function bindEvents() {
     }));
     $("#loadingBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         if (!$("#trayNumber").value.trim()) throw new Error("กรุณากรอกเลข ULD หรือ Pallet ก่อนกด Close Complete");
+        const closing = findExactJob(normalizeHouseBarcode($("#terminalHouse").value));
+        if (closing && window.TerminalInspection && !window.TerminalInspection.answer(closing)) throw new Error("ยังไม่ได้ตอบว่า Master นี้มีเปิดตรวจไหม เลือกแล้วกดบันทึกค่าเปิดตรวจก่อน");
         const image = await fileToCompressedBase64($("#loadingImage"));
         await api("/api/outbound/loading-detail", {
             houseNumber: normalizeHouseBarcode($("#terminalHouse").value),
@@ -16534,7 +16536,8 @@ function svcMonthRange() {
     var now = new Date();
     var first = new Date(now.getFullYear(), now.getMonth(), 1);
     var last = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    var fmt = function (d) { return d.toISOString().slice(0, 10); };
+    // Local calendar day: toISOString() is UTC, which moved both ends back a day in Thailand.
+    var fmt = function (d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
     return { from: fmt(first), to: fmt(last) };
 }
 
@@ -16612,9 +16615,15 @@ function svcHtml(data) {
     return kpis + filters + form + byCust + table;
 }
 
+// Saved by the Terminal team when it closes the Master (terminal-inspection.cjs).
+function svcPalletText(r) {
+    return (r.scope === "all" ? "เปิดทั้งหมด " : "เปิดบางส่วน ") + r.palletQty + " พาเลท × " + svcMoney(r.palletRate) + " บาท";
+}
+
 function svcRowHtml(r) {
     var detail = "";
-    if (r.type === "inspect") detail = "OPEN " + (r.openQty || 0) + " · STRAP " + (r.strapQty || 0) + " · WRAP " + (r.wrapQty || 0) + " · CABLE " + (r.cableQty || 0);
+    if (r.type === "inspect" && r.palletQty) detail = svcPalletText(r);
+    else if (r.type === "inspect") detail = "OPEN " + (r.openQty || 0) + " · STRAP " + (r.strapQty || 0) + " · WRAP " + (r.wrapQty || 0) + " · CABLE " + (r.cableQty || 0);
     if (r.type === "wrapping") detail = (r.qty || 0) + " " + (r.unit || "หน่วย");
     if (r.type === "stock") detail = (r.qty || 0) + " พาเลท · " + (r.palletSize || "");
     if (r.type === "load") detail = (r.weightKg || 0) + " กก. · " + (r.station || "");
@@ -16775,6 +16784,7 @@ function svcExportExcel() {
     var s = svcData.summary;
     var head = [ "วันที่", "ประเภทงาน", "House", "MAWB", "ลูกค้า", "ปลายทาง", "รายละเอียด", "ยอดเงิน (บาท)" ];
     var detailOf = function (r) {
+        if (r.type === "inspect" && r.palletQty) return svcPalletText(r);
         if (r.type === "inspect") return "OPEN " + r.openQty + " / STRAP " + r.strapQty + " / WRAP " + r.wrapQty + " / CABLE " + r.cableQty;
         if (r.type === "wrapping") return r.qty + " " + (r.unit || "");
         if (r.type === "stock") return r.qty + " พาเลท " + (r.palletSize || "");

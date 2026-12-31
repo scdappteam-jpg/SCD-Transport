@@ -22,6 +22,7 @@
     { key: 'tdocs', title: 'ตรวจเอกสาร Terminal', hint: 'ติ๊กใบ Cargo, Permit และ Lithium (ถ้ามี) แล้วกดตรวจ', roles: TERMINAL.concat(['WH3_TeamLeader', 'WH_Staff', 'Check_House']), who: 'ทีม Terminal หรือ Check House', stage: 'outbound_terminal' },
     { key: 'weigh', title: 'ลงสินค้า ชั่งและวัด', hint: 'กดเริ่มลงสินค้า เมื่อลงเสร็จใส่น้ำหนักและขนาด แล้วกดบันทึก', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
     { key: 'xray', title: 'ผล X-Ray', hint: 'เลือกผลตรวจ X-Ray ของ House นี้', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_terminal' },
+    { key: 'inspect', title: 'ค่าเปิดตรวจ', hint: 'ตอบครั้งเดียวต่อ Master ถ้ามีเปิดตรวจ ใส่จำนวนพาเลทและราคาต่อพาเลท ระบบคูณและส่งยอดให้บัญชีเอง', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_close' },
     { key: 'close', title: 'Loading Detail และปิดงาน', hint: 'ใส่เลข ULD / Pallet ถ่ายรูปพาเลท แนบ Loading Detail 2 ใบ แล้วกดปิดงาน', roles: TERMINAL, who: 'ทีม Terminal', stage: 'outbound_close' },
     { key: 'done', title: 'ส่งออกเสร็จแล้ว', hint: 'สแกน House ถัดไปได้เลย', roles: null }
   ];
@@ -51,6 +52,8 @@
     if (!job.documentValidated) return 'tdocs';
     if (!job.weighEndedAt) return 'weigh';
     if (job.xrayStatus !== 'Passed') return 'xray';
+    // Asked once per Master; the server gives the answer to every House of it.
+    if (!inspected(job)) return 'inspect';
     return 'close';
   }
 
@@ -80,6 +83,7 @@
     return 'ยังไม่มี' + missing + ' ให้แอดมินใส่ในใบงาน' + (before ? 'ก่อนของออกจาก WH3' : 'ตอนนี้ แล้วให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master') +
       (job.mawbNumber ? '' : ' ถ้าไม่มี Master ทีม Terminal จะปิดงานไม่ได้');
   }
+  function inspected(job) { var a = job.terminalInspection; return Boolean(a && a.master === masterKey(job.mawbNumber || job.masterNumber)); }
   function masterKey(v) { return String(v || '').replace(/[\s-]/g, '').toUpperCase(); }
   function flightGroup(job, all) {
     var m = masterKey(job.mawbNumber || job.masterNumber), f = String(job.flightNo || '').trim();
@@ -100,7 +104,7 @@
     if (key === 'load' && job.pairScanRequired) return '';
     if (key === 'load' && !job.cargoTransferIssuedAt) return 'ยังไม่ออกใบ Cargo Transfer จึงยังโหลดออกจาก WH3 ไม่ได้ ' + CTF_WHERE;
     if (key === 'load' && !job.outboundDriverId) return 'ยังไม่ได้เลือกคนขับ Warehouse จึงยังโหลดออกจาก WH3 ไม่ได้ ให้หัวหน้า WH3 หรือทีมขนส่งเลือกคนขับก่อน';
-    if (key === 'close' && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้ (ใส่หลังผ่าน QC แล้ว ต้องสแกนคู่ House + Master อีกครั้ง)';
+    if ((key === 'close' || key === 'inspect') && !job.mawbNumber) return 'ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้ (ใส่หลังผ่าน QC แล้ว ต้องสแกนคู่ House + Master อีกครั้ง)';
     if (key === 'close' && job.pairScanRequired) return 'Master หรือ Flight เปลี่ยนหลังผ่าน QC ให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master ในมือถือ เมนู แท็ก/QC ก่อน แล้วรีเฟรชหน้านี้ จึงจะปิดงานได้';
     if (key === 'close' && all) {
       var wait = flightGroup(job, all).filter(function (x) { return x.houseNumber !== job.houseNumber && notReady(x); });
@@ -130,7 +134,7 @@
   // What this person did on the House on the way in; whoever did any of it may not do the outbound QC.
   function inboundWork(job, userId) { return (job && job.outboundQcInboundWork && job.outboundQcInboundWork[userId]) || []; }
   function myTurn(job, key, role, userId) { return canAct(key, role) && !(key === 'oqc' && inboundWork(job, userId).length); }
-  function canReject(job, key, role) { return Boolean(job && job.terminalArrivedAt && !job.terminalReject && ['tdocs', 'weigh', 'xray', 'close'].indexOf(key) >= 0 && TERMINAL.indexOf(role) >= 0); }
+  function canReject(job, key, role) { return Boolean(job && job.terminalArrivedAt && !job.terminalReject && ['tdocs', 'weigh', 'xray', 'inspect', 'close'].indexOf(key) >= 0 && TERMINAL.indexOf(role) >= 0); }
   function canAct(key, role) { var s = stepOf(key); return !s.roles || s.roles.indexOf(role) >= 0; }
 
   var api = { STEPS: STEPS, REJECT_STEPS: REJECT_STEPS, myTurn: myTurn, canReject: canReject, ROLES: ROLES, stepFor: stepFor, blocker: blocker, notice: notice, indexOf: indexOf, canAct: canAct, canIssueCtf: canIssueCtf, canPairScan: canPairScan, canChangeDriver: canChangeDriver, pickedDriver: pickedDriver };
@@ -186,7 +190,7 @@
     '#owRoot .ow-house b{font-size:18px;color:#0b4ea2}#owRoot .ow-house small{color:#475569}' +
     '#owRoot .ow-block{white-space:pre-line;background:#fef3c7;color:#92400e;border-radius:12px;padding:10px 12px;margin:8px 0;line-height:1.5}' +
     '#owRoot .ow-wait{background:#eef2f7;color:#1e293b;border-radius:12px;padding:14px;margin:10px 0;line-height:1.6;font-size:16px}#owRoot .ow-wait b{display:block;font-size:18px}' +
-    '#owRoot #owChangeBtn{width:100%;min-height:48px;margin:0 0 10px;background:#fff!important;color:#0b4ea2!important;border:2px solid #0b4ea2!important;border-radius:12px;box-shadow:none!important;font-size:16px;font-weight:700}#owRoot #owChangeForm{margin-bottom:16px}' +
+    '#owRoot #owChangeBtn,#owRoot #owInspectAgain{width:100%;min-height:48px;margin:0 0 10px;background:#fff!important;color:#0b4ea2!important;border:2px solid #0b4ea2!important;border-radius:12px;box-shadow:none!important;font-size:16px;font-weight:700}#owRoot #owChangeForm{margin-bottom:16px}' +
     '#owRoot .ow-done{color:#15803d;font-weight:600;margin:6px 0}' +
     '#owRoot details{margin:12px 0;border:1px solid #e2e8f0;border-radius:12px;padding:8px 12px}#owRoot summary{cursor:pointer;color:#334155;min-height:36px;line-height:36px}' +
     '#owRoot .ow-row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9}#owRoot .ow-row span{color:#64748b}' +
@@ -217,7 +221,7 @@
     photoHouse = house;
   }
   function clearFile(id) { if (hasFile(id)) { $(id).value = ''; $(id).dispatchEvent(new Event('change', { bubbles: true })); } }
-  function clearOwn() { ['oqcScan', 'oqcPieces', 'oqcNote', 'rejNote', 'rejStoreNote', 'rejLocation'].forEach(function (id) { $(id).value = ''; }); rejectOpen = false; changing = ''; }
+  function clearOwn() { ['oqcScan', 'oqcPieces', 'oqcNote', 'rejNote', 'rejStoreNote', 'rejLocation'].forEach(function (id) { $(id).value = ''; }); rejectOpen = false; changing = ''; reinspect = ''; }
   function keep(box, ids) { var k = el('div', { hidden: '' }); ids.forEach(function (id) { take(k, id); }); box.appendChild(k); }
 
   function build() {
@@ -318,7 +322,19 @@
     take(choices, 'rescanBtn').textContent = 'ต้อง X-Ray ใหม่';
     take(choices, 'xrayHoldBtn').textContent = 'Hold (ระงับ)';
 
-    var close = form('close');
+    var inspect = form('inspect');
+    take(inspect, 'terminalInspectionBox');
+    keep(inspect, ['terminalInspectionBtn']);
+    // The "fill this in" line goes away as soon as the card is being filled.
+    ['input', 'click'].forEach(function (type) { inspect.addEventListener(type, function (e) { if (e.target.id !== 'terminalInspectionBtn') why(''); }); });
+    document.addEventListener('terminal-inspection-saved', function () { reinspect = ''; });
+
+    var closeStep = step('close');
+    closeStep.appendChild(el('div', { id: 'owCloseInfo', 'data-no-i18n': '' }));
+    var close = el('div', { class: 'ow-form' }); closeStep.appendChild(close);
+    var again = el('button', { type: 'button', id: 'owInspectAgain', 'data-no-i18n': '' }, 'แก้ไขค่าเปิดตรวจ');
+    close.appendChild(again);
+    again.addEventListener('click', function () { var j = job(); if (j) { reinspect = j.houseNumber; render(); } });
     take(close, 'trayNumber', 'เลข ULD / Pallet / Lot');
     take(close, 'palletPhoto', 'รูปพาเลท / Tray / Lot');
     live('palletPhoto', 'รูปพาเลท / Tray / Lot');
@@ -391,7 +407,7 @@
       });
     });
   }
-  var qcPassed = true;
+  var qcPassed = true, reinspect = '';
   function checkQc(passed) {
     why('');
     if (!val('oqcScan')) return why('ยิงป้าย House ที่ตัวสินค้าก่อน', 'oqcScan');
@@ -693,6 +709,11 @@
         press(j, key, 'weightDimensionBtn');
       }] : ['เริ่มลงสินค้า', 'terminalUnloadStartBtn'];
       case 'xray': return [null];
+      case 'inspect': return ['บันทึกค่าเปิดตรวจ', function () {
+        var bad = window.TerminalInspection && window.TerminalInspection.check();
+        if (bad) return why(bad[0], bad[1]);
+        press(j, key, 'terminalInspectionBtn');
+      }];
       case 'close': if (canPairScan(j, key, role())) return ['สแกนคู่ House + Master ก่อนปิดงาน', function () { pairScan(j); }];
       return ['ปิดงาน โหลดเสร็จ', function () {
         if (!val('trayNumber')) return why('ใส่เลข ULD / Pallet ก่อน', 'trayNumber');
@@ -750,7 +771,7 @@
   }
   function busyButton(key, j) {
     var a = action(key, j)[1];
-    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], oqc: ['oqcSaveBtn'], report: ['rejReportBtn'], rprint: ['rejPrintBtn', 'rejCancelBtn'], rstore: ['rejStoreBtn'], load: ['ctfIssueBtn', 'loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
+    var ids = typeof a === 'string' ? [a] : { locate: ['locateGoodsBtn'], ei: ['eiApproveBtn'], book: ['aotBookingBtn'], inspect: ['terminalInspectionBtn'], oqc: ['oqcSaveBtn'], report: ['rejReportBtn'], rprint: ['rejPrintBtn', 'rejCancelBtn'], rstore: ['rejStoreBtn'], load: ['ctfIssueBtn', 'loadBayBtn'], weigh: ['weightDimensionBtn'], close: ['loadingBtn'], xray: ['xrayPassedBtn', 'rescanBtn', 'xrayHoldBtn'] }[key] || [];
     return ids.some(function (id) {
       var b = $(id);
       if (b && !b.disabled) clicked[id] = false;
@@ -834,6 +855,7 @@
       var again = j.xrayStatus === 'Hold' ? 'House นี้ถูก Hold ไว้ เมื่อแก้ไขแล้วเลือกผลใหม่ได้' : (j.requiresRescan || j.status === 'ReXRayRequired') ? 'ต้อง X-Ray ใหม่ (ครั้งที่ ' + ((Number(j.reXrayCount) || 1) + 1) + ')' : '';
       $('owXrayInfo').innerHTML = rows([['น้ำหนัก', j.terminalWeight ? j.terminalWeight + ' kg' : ''], ['ขนาด', j.terminalDimension]]) + (again ? '<div class="ow-block">⚠ ' + esc(again) + '</div>' : '');
     }
+    if (key === 'close') $('owCloseInfo').innerHTML = window.TerminalInspection ? rows([['ค่าเปิดตรวจ', window.TerminalInspection.describe(j.terminalInspection)]]) : '';
     if (key === 'locate') {
       var info = $('outboundLocationInfo');
       if (info && !info.textContent.trim()) info.textContent = 'Location: ' + (j.warehouseLocation || j.locationId || '-');
@@ -855,6 +877,7 @@
     var key = handed ? 'done' : stepFor(j), r = role(), me = (user() || {}).id;
     if (rejectOpen && canReject(j, key, r)) key = 'report';
     if (j && changing === j.houseNumber && key === 'rdriver') key = 'rprint';
+    if (key === 'close' && reinspect === j.houseNumber) key = 'inspect';
     var info = key === 'report' ? { key: key, title: 'Terminal Reject', hint: 'เลือกสาเหตุ แนบเอกสาร แล้วส่งให้ WH3 พิมพ์', roles: TERMINAL, who: 'ทีม Terminal' } : stepOf(key);
     var track = REJECT_STEPS.indexOf(info) >= 0 ? REJECT_STEPS : STEPS, idx = Math.max(0, track.indexOf(info));
     var mine = key === 'report' || myTurn(j, key, r, me);

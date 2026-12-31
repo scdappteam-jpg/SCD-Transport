@@ -24,7 +24,8 @@ const walk: [string, Record<string, unknown>][] = [
     ['tdocs', { terminalArrivedAt: T }],
     ['weigh', { documentValidated: true }],
     ['xray', { weighEndedAt: T }],
-    ['close', { xrayStatus: 'Passed' }],
+    ['inspect', { xrayStatus: 'Passed' }],
+    ['close', { terminalInspection: { master: '', opened: false } }],
     ['done', { terminalClosedAt: T }]
 ];
 
@@ -35,7 +36,7 @@ test('a House moves through the 14 steps in the order the server enforces', () =
         job = { ...job, ...patch };
         assert.equal(wizard.stepFor(job), expected, JSON.stringify(patch));
     }
-    assert.equal(wizard.STEPS.length, 15, '14 numbered steps + done');
+    assert.equal(wizard.STEPS.length, 16, '15 numbered steps + done');
 });
 
 test('no Location skips the find step; failed or held X-Ray stays on X-Ray', () => {
