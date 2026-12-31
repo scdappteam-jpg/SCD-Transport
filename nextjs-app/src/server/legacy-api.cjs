@@ -96,6 +96,7 @@ const attendanceRecheckin = require("./attendance-recheckin.cjs");
 const outboundDriverLeg = require("./outbound-driver-leg.cjs");
 const outboundDocuments = require("./outbound-documents.cjs");
 const terminalReject = require("./terminal-reject.cjs");
+const terminalInspection = require("./terminal-inspection.cjs");
 const driverPickupSignal = require("./driver-pickup-signal.cjs");
 const attendanceDashboard = require("./attendance-dashboard.cjs");
 const sessionPolicy = require("./session-policy.cjs");
@@ -469,7 +470,7 @@ function serviceRates(db) {
 function serviceAmount(rates, rec) {
     const n = v => Number(v || 0);
     if (rec.type === "inspect") {
-        return n(rec.openQty) * rates.open + n(rec.strapQty) * rates.strap
+        return n(rec.palletQty) * n(rec.palletRate) + n(rec.openQty) * rates.open + n(rec.strapQty) * rates.strap
              + n(rec.wrapQty) * rates.wrap + n(rec.cableQty) * rates.cable;
     }
     if (rec.type === "wrapping") return n(rec.qty) * rates.wrappingUnit;
@@ -8313,6 +8314,7 @@ async function handleApi(req, res, pathname) {
                 userId: payload.userId || ""
             });
         }
+        if (job.xrayStatus === "Passed") terminalInspection.inherit(db, job);
         job.updatedAt = nowIso();
         logActivity(db, {
             ...payload,
@@ -8329,6 +8331,23 @@ async function handleApi(req, res, pathname) {
             ...mutationDashboard(req, db)
         });
     }
+    if (req.method === "POST" && pathname === "/api/outbound/terminal-inspection") {
+        const payload = await parseBody(req);
+        const actor = requireSessionRole(db, req, terminalInspection.ROLES);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์บันทึกค่าเปิดตรวจ" });
+        const job = findJob(db, payload.houseNumber);
+        if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
+        let result;
+        const at = nowIso();
+        try { result = terminalInspection.save(db, job, actor, payload, at, bangkokDate(at)); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
+        if (!result.replayed) {
+            const { opened, pallets, price, amount } = result.answer;
+            logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "TerminalInspection", note: opened ? `เปิดตรวจ ${pallets} พาเลท × ${price} = ${amount} บาท` : "ไม่มีเปิดตรวจ" });
+            writeDb(db);
+        }
+        return sendJson(res, 200, { ok: true, replayed: result.replayed, inspection: result.answer, job: normalizeJob(job), ...mutationDashboard(req, db) });
+    }
     if (req.method === "POST" && pathname === "/api/outbound/loading-detail") {
         const payload = await parseBody(req);
         const actor = requireSessionRole(db, req, [ "Admin", "Executive", "Terminal" ]);
@@ -8342,6 +8361,8 @@ async function handleApi(req, res, pathname) {
         try { flightJobs = shippingGuards.loading(db, job, payload); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (flightJobs.every(item => item.loadingDetailUploaded && item.terminalClosedAt)) return sendJson(res, 200, { ok: true, idempotent: true, ...mutationDashboard(req, db) });
+        try { terminalInspection.assertAnswered(db, job); }
+        catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         // SRS 4.5.1: Close Complete needs the ULD / pallet number seen in the photo.
         const uldNumber = String(payload.uldNumber || payload.trayNumber || "").trim().slice(0, 80);
         if (!uldNumber) return sendJson(res, 422, { error: "กรุณากรอกเลข ULD หรือ Pallet ที่เห็นในรูป ก่อนกด Close Complete" });
@@ -8377,6 +8398,7 @@ async function handleApi(req, res, pathname) {
         job.loadingDetailCount = payload.loadingDetailCount || 1;
         job.packingCompletedAt = job.packingCompletedAt || nowIso();
         for (const item of flightJobs) {
+            terminalInspection.inherit(db, item);
             item.loadingDetailUploaded = true;
             item.readyForBilling = true;
             item.closingStatus = "LoadingDetailCompleted";

@@ -12,7 +12,7 @@ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCA
 type Job=Record<string,unknown> & {houseNumber:string;flightNo:string;status:string};
 function fixture(): Job[] {
     return ['4840805485','4840805589','4840805590'].map((houseNumber,i)=>{
-        const j:Job={houseNumber,onhandNumber:`F${i}`,mawbNumber:'205-86393230',flightNo:'NH850/20',status:'XRayPassed',csConfirmed:true,packageCounts:{CTN:[216,10,9][i]},aotApprovedAt:'approved',goodsLoadedAt:'loaded',terminalArrivedAt:'arrived',weighEndedAt:'weighed',terminalWeight:'12',terminalDimension:'10 x 20 x 30',xrayStatus:'Passed',requiresRescan:false};
+        const j:Job={houseNumber,onhandNumber:`F${i}`,mawbNumber:'205-86393230',terminalInspection:{master:'20586393230',opened:false},flightNo:'NH850/20',status:'XRayPassed',csConfirmed:true,packageCounts:{CTN:[216,10,9][i]},aotApprovedAt:'approved',goodsLoadedAt:'loaded',terminalArrivedAt:'arrived',weighEndedAt:'weighed',terminalWeight:'12',terminalDimension:'10 x 20 x 30',xrayStatus:'Passed',requiresRescan:false};
         receipts.receiveCounts(j,{counts:j.packageCounts,expectedRevision:0,requestId:`shipping-fixture-${i}`},'test');return j;
     });
 }
@@ -20,7 +20,7 @@ function route(jobs=fixture(), role='Terminal') {
     const start=source.indexOf('    if (req.method === "POST" && pathname === "/api/outbound/load-bay")');
     const end=source.indexOf('    if (req.method === "POST" && pathname === "/api/billing/review-batch")',start);
     const db={jobs,attachments:[] as unknown[],alerts:[] as string[]},io={writes:0,files:0,logs:0};
-    const ctx=vm.createContext({outboundActionAccess:require("../src/server/outbound-action-access.cjs"),mutationDashboard:()=>({}),outboundTiming:require("../src/server/outbound-timing.cjs"),outboundDriverLeg:require("../src/server/outbound-driver-leg.cjs"),db,payload:{},pathname:'',req:{method:'POST'},res:{},shippingGuards:guards,parseBody:async()=>ctx.payload,requireSessionRole:(_db:unknown,_req:unknown,roles:string[])=>roles.includes(role)?{id:'test',role}:null,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),sendJson:(_r:unknown,code:number,body:unknown)=>({code,body}),normalizeTerminal:()=> 'TG',TERMINAL_PROFILES:{TG:{}},normalizeJob:(j:Job)=>j,buildDashboard:()=>({}),nowIso:()=>new Date().toISOString(),writeDb:()=>io.writes++,logActivity:()=>io.logs++,saveBase64File:()=>{io.files++;db.attachments.push({});},createAlert:async()=>db.alerts.push('test')});
+    const ctx=vm.createContext({terminalInspection:require("../src/server/terminal-inspection.cjs"),bangkokDate:()=>'2026-12-31',outboundActionAccess:require("../src/server/outbound-action-access.cjs"),mutationDashboard:()=>({}),outboundTiming:require("../src/server/outbound-timing.cjs"),outboundDriverLeg:require("../src/server/outbound-driver-leg.cjs"),db,payload:{},pathname:'',req:{method:'POST'},res:{},shippingGuards:guards,parseBody:async()=>ctx.payload,requireSessionRole:(_db:unknown,_req:unknown,roles:string[])=>roles.includes(role)?{id:'test',role}:null,findJob:(d:typeof db,h:string)=>d.jobs.find(j=>j.houseNumber===h),sendJson:(_r:unknown,code:number,body:unknown)=>({code,body}),normalizeTerminal:()=> 'TG',TERMINAL_PROFILES:{TG:{}},normalizeJob:(j:Job)=>j,buildDashboard:()=>({}),nowIso:()=>new Date().toISOString(),writeDb:()=>io.writes++,logActivity:()=>io.logs++,saveBase64File:()=>{io.files++;db.attachments.push({});},createAlert:async()=>db.alerts.push('test')});
     vm.runInContext(`async function run(){${source.slice(start,end)}}`,ctx);
     return{db,io,call:async(name:string,p:Record<string,unknown>)=>{ctx.pathname=`/api/outbound/${name}`;ctx.payload={houseNumber:jobs[0].houseNumber,...p};return vm.runInContext('run()',ctx);}};
 }
@@ -70,6 +70,13 @@ test('valid same-Flight close still closes all three, while repeated load preser
     r=await f.call('loading-detail',{imageBase64:png,mimeType:'image/png',trayNumber:'SIT-ULD-1'});assert.equal(r.code,200);assert.ok(f.db.jobs.every(j=>j.status==='ReadyForBilling'));
 });
 
+test('Terminal cannot close before the inspection question is answered for the Master',async()=>{
+    const f=route();f.db.jobs.forEach(j=>delete j.terminalInspection);const before=structuredClone(f.db),close={imageBase64:png,mimeType:'image/png',trayNumber:'SIT-ULD-1'};
+    let r=await f.call('loading-detail',close);assert.equal(r.code,409);assert.match(r.body.error,/เปิดตรวจ/);assert.deepEqual(f.db,before);assert.deepEqual(f.io,{writes:0,files:0,logs:0});
+    r=await f.call('terminal-inspection',{opened:true,scope:'all',pallets:10,pricePerPallet:500});assert.equal(r.code,200);assert.equal(r.body.inspection.amount,5000);
+    r=await f.call('loading-detail',close);assert.equal(r.code,200);assert.ok(f.db.jobs.every(j=>j.status==='ReadyForBilling'));
+    assert.equal((f.db as unknown as {serviceRecords:unknown[]}).serviceRecords.length,1);
+});
 test('repeated Terminal close preserves original close time and creates no extra evidence or audit events',async()=>{
     const f=route();const p={imageBase64:png,mimeType:'image/png',trayNumber:'SIT-ULD-1'};await f.call('loading-detail',p);
     const before=JSON.stringify(f.db),io={...f.io};const r=await f.call('loading-detail',p);
@@ -85,7 +92,7 @@ test('any invoiced House blocks Master close before files writes alerts or mutat
 });
 
 test('canonical TGINT remains TG Inter and all aliases retain the additional checklist',()=>{
-    const ctx=vm.createContext({});vm.runInContext(source.match(/^function normalizeTerminal\([\s\S]*?^}/m)![0],ctx);
+    const ctx=vm.createContext({terminalInspection:require("../src/server/terminal-inspection.cjs"),bangkokDate:()=>'2026-12-31',});vm.runInContext(source.match(/^function normalizeTerminal\([\s\S]*?^}/m)![0],ctx);
     for(const value of ['TGINT','TG Inter','TG International'])assert.equal(ctx.normalizeTerminal(value),'TGINT');
     assert.equal(ctx.normalizeTerminal('TG'),'TG');assert.equal(ctx.normalizeTerminal('BFS'),'BFS');
 });
@@ -94,7 +101,7 @@ test('retrying an active weighing preserves start timer without a second audit e
     const start=source.indexOf('    if (req.method === "POST" && pathname === "/api/outbound/weigh-start")');
     const end=source.indexOf('    if (req.method === "POST" && pathname === "/api/outbound/weight-dimension")',start);
     const job={houseNumber:'SIT-WEIGH',weighStartedAt:'2026-11-23T01:00:00Z'};let effects=0;
-    const ctx=vm.createContext({req:{method:'POST'},res:{},pathname:'/api/outbound/weigh-start',parseBody:async()=>({houseNumber:job.houseNumber}),readDb:()=>({}),requireSessionRole:()=>({id:'SIT'}),findJob:()=>job,workflowIntegrity:{terminal(){}},sendJson:(_r:unknown,code:number,body:unknown)=>({code,body}),nowIso:()=>{effects++;return 'changed';},writeDb:()=>{effects++;}});
+    const ctx=vm.createContext({terminalInspection:require("../src/server/terminal-inspection.cjs"),bangkokDate:()=>'2026-12-31',req:{method:'POST'},res:{},pathname:'/api/outbound/weigh-start',parseBody:async()=>({houseNumber:job.houseNumber}),readDb:()=>({}),requireSessionRole:()=>({id:'SIT'}),findJob:()=>job,workflowIntegrity:{terminal(){}},sendJson:(_r:unknown,code:number,body:unknown)=>({code,body}),nowIso:()=>{effects++;return 'changed';},writeDb:()=>{effects++;}});
     const result=await vm.runInContext('(async()=>{'+source.slice(start,end)+'})()',ctx);
     assert.equal(result.code,200);assert.equal(result.body.idempotent,true);assert.equal(job.weighStartedAt,'2026-11-23T01:00:00Z');assert.equal(effects,0);
 });

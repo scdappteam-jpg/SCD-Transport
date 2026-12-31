@@ -3,6 +3,7 @@ const receipts=require('./inbound-receipts.cjs');
 const outboundDriverLeg=require('./outbound-driver-leg.cjs');
 const outboundQc=require('./outbound-qc.cjs');
 const terminalReject=require('./terminal-reject.cjs');
+const terminalInspection=require('./terminal-inspection.cjs');
 const integrity=require('./workflow-integrity.cjs');
 const crypto=require('node:crypto');
 const driverHistory=require('./operations-driver-history.cjs');
@@ -99,6 +100,7 @@ function prepare(db,p,actor,at=new Date().toISOString()){
         else if(p.proof)evidence(p.proof);
         if(s==='weigh'&&finish&&(money(p.weight)===null||Number(p.weight)<=0||!text(p.dimension)))fail('ต้องมีน้ำหนักจริงมากกว่าศูนย์และ Dimension ของ Master');
         if(['xray','rexray'].includes(s)&&finish&&!['Passed','Hold','ReXRayRequired'].includes(p.result))fail('กรุณาระบุผล X-Ray');
+        if(s==='load'&&finish)terminalInspection.assertAnswered(db,jobs[0]);
         for(const j of jobs){
             if(!j.csConfirmed||j.csRejected||!receipts.house(j).complete)fail(`House ${j.houseNumber} ยังไม่ผ่าน CS หรือยอดรับ WH3`,409);
             if(j.readyForBilling||j.invoiceId)fail('Master นี้มีงานปิด Terminal หรือเข้าวางบิลแล้ว ต้องตรวจแก้ไขเฉพาะรายการ',409);

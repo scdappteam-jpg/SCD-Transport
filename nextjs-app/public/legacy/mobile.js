@@ -1095,6 +1095,7 @@ function renderOutboundWorkflow() {
     const closeNote = $("#closeBlockNote");
     if (closeBtn && closeNote) {
         const reason = !job.mawbNumber ? "ยังไม่มีเลข Master (MAWB) ให้แอดมินใส่ในใบงานหรือ Import Consol ก่อน จึงจะปิดงานได้"
+            : window.TerminalInspection && !window.TerminalInspection.answer(job) ? "ยังไม่ได้ตอบว่า Master นี้มีเปิดตรวจไหม เลือกแล้วกดบันทึกค่าเปิดตรวจก่อน"
             : job.pairScanRequired ? "Master หรือ Flight เปลี่ยนหลังผ่าน QC ให้หัวหน้า WH3 พนักงาน WH หรือ QC สแกนคู่ House + Master ก่อน จึงจะปิดงานได้" : "";
         closeNote.hidden = !reason;
         closeNote.textContent = reason;
