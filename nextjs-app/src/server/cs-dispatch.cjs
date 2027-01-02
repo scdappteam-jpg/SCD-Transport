@@ -12,6 +12,8 @@ function applyCsDetails(job, payload) {
 
 function assignment(db, payload) {
     if (!payload.driverId) return {};
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS domain service.
+    require('./start-at-wh3.cjs').assertPickupOpen(db, payload);
     const driver = (db.users || []).find(user => user.id === payload.driverId && user.role === 'Driver' && user.status !== 'Inactive');
     if (!driver) throw new Error('ไม่พบคนขับที่เปิดใช้งาน กรุณาเลือกใหม่');
     // Warehouse-Drivers do WH3 -> Terminal only (driver-group.cjs).

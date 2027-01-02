@@ -39,7 +39,8 @@ function same(kind, a, b) {
 
 const keyOf = job => String(job?.id || job?.houseNumber || "");
 const snapshot = job => Object.fromEntries(FIELDS.map(([key]) => [key, job[key] ?? ""]));
-const started = job => Boolean(job.csConfirmed || job.driverId || job.cargoIssuedAt || (job.status && job.status !== "Pending"));
+// Passed on its own because work starts at WH3: nobody has touched the job yet.
+const started = job => Boolean((job.csConfirmed && job.csConfirmedBy !== "StartAtWH3") || job.driverId || job.cargoIssuedAt || (job.status && job.status !== "Pending"));
 const isTestJob = job => /^sit[-_]/i.test(String(job.driverId || "")) || /^SIT/i.test(String(job.houseNumber || ""));
 
 function diff(before, job) {
@@ -129,10 +130,10 @@ const target = rows => rows.length === 1 ? { houseNumber: rows[0].houseNumber } 
 
 // The alerts to send for one import, for srs-alerts.notify.
 // Each message: what happened · what to do · which Masters, one per line.
-function alerts(report) {
+function alerts(report, startAtWh3 = false) {
     const out = [], file = fileLabel(report);
     if (report.newJobs.length) out.push({ kind: "Import-NewJobs", title: `งานใหม่ ${report.newJobs.length} House จาก ${file}`, severity: "info", roles: ROLES, ...target(report.newJobs),
-        message: `ต้องทำ: CS ตรวจและยืนยันงาน\n${byMaster(report.newJobs)}` });
+        message: `${startAtWh3 ? "รอของถึง WH3 แล้ว WH3 กดรับเข้าได้เลย" : "ต้องทำ: CS ตรวจและยืนยันงาน"}\n${byMaster(report.newJobs)}` });
     const urgent = report.changed.filter(c => c.inProgress);
     for (const c of urgent.slice(0, MAX_JOB_ALERTS)) out.push({ kind: "Import-ChangedInProgress", title: `งานที่เริ่มแล้วถูกแก้ใน ${file} · House ${c.houseNumber}`, severity: "danger", roles: ROLES,
         houseNumber: c.houseNumber, message: `ที่เปลี่ยน: ${changeText(c.changes)}${c.mawbNumber ? ` (Master ${c.mawbNumber})` : ""}\nต้องทำ: CS ตรวจและกดยืนยันการเปลี่ยน แจ้งคนขับ/คลังถ้าเกี่ยว` });

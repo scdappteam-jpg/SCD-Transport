@@ -339,6 +339,14 @@ function fieldOpsRoleAccess(role) {
     }};
 }
 
+// Work starts at WH3 (wh3-start.js): the CS queue and the pickup grouping are closed while it is on.
+const PICKUP_VIEWS = [ "cs-queue", "grouping" ];
+function startAtWh3On() { return typeof state !== "undefined" && state.dashboard?.startAtWh3 === true; }
+function viewClosed(view) { return startAtWh3On() && PICKUP_VIEWS.includes(view); }
+
+// The pages this role may open right now.
+function openWebViews(role) { return allowedWebViews(role).filter(view => !viewClosed(view)); }
+
 function allowedWebViews(role) {
     // Staff self-service period (server decides): own HR only.
     if (typeof state !== "undefined" && state.hrOnly && !["Admin","Executive","People_Viewer"].includes(role)) return ["hr"];
@@ -370,7 +378,7 @@ function applyWebRoleVisibility() {
     if (!isWebAuthenticated()) return;
     const user = currentWebUser();
     if (!user) return;
-    const allowed = allowedWebViews(user.role);
+    const allowed = openWebViews(user.role);
     // Staff self-service: hide the work shortcuts in the top bar and HR manager tools.
     document.body.classList.toggle("hr-only", allowed.length === 1 && allowed[0] === "hr");
     $$("[data-hr-manager]").forEach(button => button.hidden = !["Admin", "Executive"].includes(user.role));
@@ -1290,7 +1298,7 @@ function setView(view) {
     // workflow (for example CS opening the Cargo form).
     if (isWebAuthenticated()) {
         const user = currentWebUser();
-        const allowed = user ? allowedWebViews(user.role) : [];
+        const allowed = user ? openWebViews(user.role) : [];
         if (user && !allowed.includes(view)) {
             view = allowed[0] || "dashboard";
             toast("ไม่มีสิทธิ์เข้าถึงหน้านี้");
@@ -1344,7 +1352,7 @@ function applyRequestedWebView() {
     const requestedView = new URLSearchParams(window.location.search).get("view") || "";
     if (!pageCopy[requestedView]) return;
     const user = currentWebUser();
-    if (user && !allowedWebViews(user.role).includes(requestedView)) return;
+    if (user && !openWebViews(user.role).includes(requestedView)) return;
     setView(requestedView);
 }
 
@@ -2588,7 +2596,7 @@ function renderCtKpis() {
     const done = jobs.filter(j => doneStatuses.includes(j.status)).length;
     const risk = jobs.filter(isDashboardRiskJob).length;
     const awaitBill = jobs.filter(j => [ "ReadyForBilling", "PendingBillingReview" ].includes(j.status) || j.readyForBilling).length;
-    const noDriver = jobs.filter(j => !j.driverId && !doneStatuses.includes(j.status)).length;
+    const noDriver = startAtWh3On() ? 0 : jobs.filter(j => !j.driverId && !doneStatuses.includes(j.status)).length;
     const inProgress = Math.max(0, total - done - jobs.filter(j => j.status === "Pending").length);
     const kpis = [ {
         n: total,
@@ -2964,6 +2972,8 @@ function renderRoleHome() {
         box.innerHTML = "";
         return;
     }
+    cards = cards.filter(card => !viewClosed(card.v));
+    actions = actions.filter(([, view]) => !viewClosed(view));
     const riskJobs = jobs.filter(isDashboardRiskJob).slice(0, 5);
     const actionButtons = actions.map(([t, v]) => `<button type="button" onclick="setView('${v}')">${t}</button>`).join("") + (role === "Admin" ? `<details class="rh-admin-tools">
         <summary><i data-lucide="shield-alert" aria-hidden="true"></i><span>เครื่องมือ Admin</span><i data-lucide="chevron-down" aria-hidden="true"></i></summary>
@@ -3286,7 +3296,7 @@ function renderExecutiveSummary() {
     const flightCount = new Set(jobs.map(j => j.flightNo).filter(Boolean)).size;
     const topCustomer = countBy(jobs, j => j.customerName)[0];
     const topFlight = countBy(jobs, j => j.flightNo)[0];
-    const noDriver = jobs.filter(j => !j.driverId).length;
+    const noDriver = startAtWh3On() ? 0 : jobs.filter(j => !j.driverId).length;
     const billingReady = jobs.filter(j => j.readyForBilling || [ "ReadyForBilling", "PendingBillingReview", "InvoiceDrafted", "InvoiceSent" ].includes(j.status)).length;
     const completed = jobs.filter(j => [ "Completed", "Billed" ].includes(j.status)).length;
     const inMotion = jobs.filter(j => ![ "Pending", "Completed", "Billed" ].includes(j.status)).length;
@@ -3323,7 +3333,7 @@ function renderExecutiveSummary() {
         const pendingCsCount = jobs.filter(j => j.approvalStatus === "PendingCSApproval" || j.csApprovalRequired).length;
         const btnStyle = "padding:7px 12px;border:1px solid var(--border,#dbe4ef);border-radius:9px;background:#fff;font-size:12px;font-weight:600;cursor:pointer";
         const healthButtons = [];
-        if (pendingCsCount) healthButtons.push(`<button type="button" style="${btnStyle};color:#b45309;border-color:#fde68a;background:#fffbeb" onclick="setView('cs-queue')">ไปยืนยัน CS (${pendingCsCount})</button>`);
+        if (pendingCsCount && !startAtWh3On()) healthButtons.push(`<button type="button" style="${btnStyle};color:#b45309;border-color:#fde68a;background:#fffbeb" onclick="setView('cs-queue')">ไปยืนยัน CS (${pendingCsCount})</button>`);
         if (noDriver) healthButtons.push(`<button type="button" style="${btnStyle};color:#1d4ed8" onclick="setView('grouping')">ไปจัดกลุ่มงาน (${noDriver})</button>`);
         if (riskJobs.length) healthButtons.push(`<button type="button" style="${btnStyle};color:#b91c1c;border-color:#fecaca;background:#fef2f2" onclick="setView('orders')">ดูงานเสี่ยง (${riskJobs.length})</button>`);
         healthActionsEl.innerHTML = healthButtons.join("") || `<span style="font-size:12px;color:#16a34a;font-weight:600">ไม่มีงานค้างที่ต้องเร่ง</span>`;
@@ -3347,7 +3357,7 @@ function renderExecutiveSummary() {
         label: "อายุงาน 4+ วัน",
         value: `${agingRisk} งาน`,
         hint: "ควรตรวจ backlog"
-    } ];
+    } ].filter(item => item.icon !== "users" || !startAtWh3On());
     $("#execInsightList").innerHTML = insights.map(item => `\n    <button type="button" class="exec-insight ${item.cls}" onclick="setView('${item.cls === "risk" ? "alerts" : "orders"}')">\n      <i data-lucide="${item.icon}" aria-hidden="true"></i>\n      <span><b>${item.label}</b><em>${safeHtml(item.hint)}</em></span>\n      <strong>${safeHtml(item.value)}</strong>\n    </button>\n  `).join("");
 }
 
@@ -3600,7 +3610,7 @@ function renderProcessControlStrip() {
         view: "orders",
         hintTh: `ปิดแล้ว ${item.completed || 0} / เสี่ยง ${item.risks || 0} / SLA ${item.slaMinutes} นาที`,
         hintEn: `${item.completed || 0} closed / ${item.risks || 0} risk / SLA ${item.slaMinutes}m`
-    })) ];
+    })) ].filter(card => !viewClosed(card.view));
     // These counts come from the whole system, not the date range above: say so on the strip.
     box.innerHTML = `<p class="dash-scope-note">ตัวเลขชุดนี้นับ<strong>ทั้งระบบ</strong> ไม่ขึ้นกับช่วงวันที่ที่เลือกด้านบน</p>` + cards.map(card => `\n    <button type="button" class="process-control-card ${card.tone}" onclick="setView('${card.view}')">\n      <i data-lucide="${card.icon}" aria-hidden="true"></i>\n      <span>${labelPairHtml(card.th, card.en)}<em>${safeHtml(labelPair(card.hintTh, card.hintEn).main)}</em></span>\n      <strong>${card.value}</strong>\n    </button>\n  `).join("");
     if (window.lucide?.createIcons) window.lucide.createIcons();
@@ -4307,7 +4317,7 @@ function adminUnopenedJobs() {
     // absent from the next step. Put newest approvals first so the hand-off
     // from CS to Transport is always visible immediately.
     return operationalJobs()
-        .filter(job => job.csConfirmed && !job.cargoIssuedAt && job.status !== "Cancelled")
+        .filter(job => job.csConfirmed && !job.cargoIssuedAt && !job.arrivedWh3At && job.status !== "Cancelled")
         .sort((a, b) => new Date(b.csConfirmedAt || b.updatedAt || 0) - new Date(a.csConfirmedAt || a.updatedAt || 0));
 }
 
@@ -13669,9 +13679,9 @@ function bindEvents() {
         const waitCs = createdJobs.filter(j => !j.csConfirmed);
         const waitTruck = createdJobs.filter(j => j.csConfirmed && !j.cargoIssuedAt);
         if (resultEl && createdJobs[0]) {
-            resultEl.innerHTML = waitCs.length ? `<strong>${createdJobs[0].houseNumber}</strong>\n        <span class="cs-wait-badge">รอ CS ยืนยัน ${waitCs.length} งาน</span>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>` : waitTruck.length ? `<strong>${createdJobs[0].houseNumber}</strong>\n        <span class="cs-wait-badge">รอเลือกคนขับ ${waitTruck.length} งาน</span>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>` : `<strong>${createdJobs[0].houseNumber}</strong>\n        <button type="button" data-admin-result-print>พิมพ์ใบ Cargo / Print</button>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>`;
+            resultEl.innerHTML = waitCs.length ? `<strong>${createdJobs[0].houseNumber}</strong>\n        <span class="cs-wait-badge">รอ CS ยืนยัน ${waitCs.length} งาน</span>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>` : waitTruck.length && startAtWh3On() ? `<strong>${createdJobs[0].houseNumber}</strong>\n        <span class="cs-wait-badge">รอของถึง WH3 ${waitTruck.length} งาน</span>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>` : waitTruck.length ? `<strong>${createdJobs[0].houseNumber}</strong>\n        <span class="cs-wait-badge">รอเลือกคนขับ ${waitTruck.length} งาน</span>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>` : `<strong>${createdJobs[0].houseNumber}</strong>\n        <button type="button" data-admin-result-print>พิมพ์ใบ Cargo / Print</button>\n        <button type="button" data-admin-result-track>ดูสถานะ / Track</button>`;
         }
-        toast(waitCs.length ? `รับงานเข้าแล้ว ${createdJobs.length} งาน — ส่งเข้าคิวงาน Transport เพื่อติดตาม CS อนุมัติก่อนเปิดใบงาน` : waitTruck.length ? `เปิดงานแล้ว ${createdJobs.length} งาน — เลือกคนขับแล้วออกใบ Cargo ได้เลย` : createdJobs.length > 1 ? `เปิดงานกลุ่ม ${rows.length} งานแล้ว พร้อมพิมพ์ / Batch ready to print` : "เปิดงานแล้ว พร้อมพิมพ์ / Job ready to print");
+        toast(waitCs.length ? `รับงานเข้าแล้ว ${createdJobs.length} งาน — ส่งเข้าคิวงาน Transport เพื่อติดตาม CS อนุมัติก่อนเปิดใบงาน` : waitTruck.length && startAtWh3On() ? `เปิดงานแล้ว ${createdJobs.length} งาน — ของถึง WH3 แล้วให้คลังสแกนรับเข้าได้เลย` : waitTruck.length ? `เปิดงานแล้ว ${createdJobs.length} งาน — เลือกคนขับแล้วออกใบ Cargo ได้เลย` : createdJobs.length > 1 ? `เปิดงานกลุ่ม ${rows.length} งานแล้ว พร้อมพิมพ์ / Batch ready to print` : "เปิดงานแล้ว พร้อมพิมพ์ / Job ready to print");
     }));
     $("#importFlightBtn").addEventListener("click", event => runAction(event.currentTarget, async () => {
         openImportPreview("flight", $("#flightCsv").value, "Email / Flight Feed CSV");

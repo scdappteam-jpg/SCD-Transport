@@ -18,7 +18,7 @@ async function call(route: string, payload: Job, jobs: Job[]) {
   const find = (_db: unknown, h: string) => jobs.find(j => j.houseNumber === h);
   const context = vm.createContext({
     req: { method: "POST" }, res: {}, pathname: route, db, parseBody: async () => payload, requireSessionRole: () => ({ id: "T", name: "Transport" }),
-    adminCancel: require("../src/server/admin-cancel.cjs"), findJob: find, csDispatch: cs, nowIso: () => at, createAlert: async () => {}, writeDb: () => {},
+    adminCancel: require("../src/server/admin-cancel.cjs"), findJob: find, csDispatch: cs, startAtWh3: require("../src/server/start-at-wh3.cjs"), nowIso: () => at, createAlert: async () => {}, writeDb: () => {},
     normalizeJob: (j: Job) => j, mutationDashboard: () => ({}), normalizePickupItems: (r: unknown) => Array.isArray(r) ? r : [],
     upsertJob: (_db: unknown, p: Job) => { let j = find(db, String(p.houseNumber)); if (!j) { j = { houseNumber: p.houseNumber }; jobs.push(j); } return Object.assign(j, p, { pickupItems: [] }); },
     sendJson: (_r: unknown, status: number, body: Job) => ({ status, body })

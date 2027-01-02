@@ -126,6 +126,7 @@ const driverDock = require('../../public/legacy/driver-dock-core.js');
 const driverDockEvents = require('./driver-dock-events.cjs');
 const inboundAttachments = require('./inbound-attachments.cjs');
 const releaseDocuments = require('./release-documents.cjs');
+const startAtWh3 = require('./start-at-wh3.cjs');
 const currentFeedPolicy = require('./current-feed-policy.cjs');
 const masterRehearsal = require('./master-rehearsal.cjs');
 const customerMerge = require('./customer-merge.cjs');
@@ -2088,7 +2089,9 @@ function deriveApprovalFields(db, job, payload = {}) {
     const manualSource = payload.planSource || payload.sourceChannel || job.planSource || "ManualExtra";
     const isManualExtra = !inPlan && (payload.manualExtra === true || manualSource !== "LoadPlan");
     const afterFinalRound = !inPlan && (payload.afterFinalRound === true || planRound === "After16" || planRound === "หลัง 16:00" || bangkokHour(payload.createdAt || job.createdAt || now) >= 16);
-    const csConfirmed = inPlan ? true : Boolean(payload.csConfirmed ?? job.csConfirmed);
+    let csConfirmed = inPlan ? true : Boolean(payload.csConfirmed ?? job.csConfirmed);
+    // Work starts at WH3: no CS step, so a new job passes as it comes in.
+    if (!csConfirmed && startAtWh3.enabled(db) && startAtWh3.passCs(job, now)) csConfirmed = true;
     Object.assign(job, {
         workDate: workDate,
         planDate: workDate,
@@ -2274,6 +2277,7 @@ function buildDashboard(db) {
         noMiss: jobs.filter(job => job.mustNotMissFlight && !TERMINAL_REACHED_STATUSES.has(job.status)).length
     };
     return {
+        startAtWh3: startAtWh3.enabled(db),
         jobs: jobs,
         receiptMasters: [...inboundReceipts.overview(db.jobs || []).masters.values()],
         locations: db.locations,
@@ -4001,7 +4005,7 @@ async function sendConsolPlanAlerts(db, reports) {
 
 async function sendImportAlerts(db, reports) {
     for (const report of reports || []) {
-        for (const alert of importWatch.alerts(report)) {
+        for (const alert of importWatch.alerts(report, startAtWh3.enabled(db))) {
             try { await srsAlerts.notify(db, createAlert, alert); } catch (error) { console.warn("Import alert failed", error.message); }
         }
     }
@@ -4970,7 +4974,7 @@ async function handleApi(req, res, pathname) {
         return sendJson(res, 200, {
             users: viewer.role === peopleViewer.VIEWER_ROLE ? publicUsers(db).filter(user => user.id === viewer.id) : publicUsers(db),
             meetingSafety: db.meetingSafety || {enabled:false,geofencingEnabled:false},
-            dashboard: buildMobileDashboard(db, viewer)
+            dashboard: { ...buildMobileDashboard(db, viewer), startAtWh3: startAtWh3.enabled(db) }
         });
     }
     if (pathname === "/api/operations/control" && ["GET", "POST"].includes(req.method)) {
@@ -6328,7 +6332,7 @@ async function handleApi(req, res, pathname) {
         job.updatedAt = nowIso();
         const passed = csDispatch.passOpened(job, actor, job.updatedAt);
         if (passed && !csDispatch.hasTruck(job)) {
-            await createAlert(db, `งานใหม่รอเลือกคนขับ: ${job.houseNumber} (${job.customerName || "-"})`, "info");
+            if (!startAtWh3.enabled(db)) await createAlert(db, `งานใหม่รอเลือกคนขับ: ${job.houseNumber} (${job.customerName || "-"})`, "info");
             writeDb(db);
             return sendJson(res, 200, { ok: true, job: normalizeJob(job), ...mutationDashboard(req, db) });
         }
@@ -6364,7 +6368,7 @@ async function handleApi(req, res, pathname) {
         const payload = await parseBody(req);
         const preview = pathname.endsWith("/preview");
         let result;
-        try { result = cargoIssuePlan.apply(db, payload, actor.id, { preview }); }
+        try { startAtWh3.assertPickupOpen(db); result = cargoIssuePlan.apply(db, payload, actor.id, { preview }); }
         catch (error) { return sendJson(res, 409, { error: error.message }); }
         if (!preview && !result.replayed) {
             for (const job of result.jobs) logActivity(db, { userId: actor.id, houseNumber: job.houseNumber, activityType: "CargoIssued", driverId: job.driverId, vehiclePlate: job.vehiclePlate, requestId: payload.requestId });
@@ -6429,7 +6433,7 @@ async function handleApi(req, res, pathname) {
         }
         const issuedJobs = jobs.filter(job => job.csConfirmed && job.cargoIssuedAt);
         const noTruckJobs = jobs.length - pendingCsJobs.length - issuedJobs.length;
-        if (noTruckJobs) await createAlert(db, `งานใหม่ ${noTruckJobs} ใบ รอเลือกคนขับ`, "info");
+        if (noTruckJobs && !startAtWh3.enabled(db)) await createAlert(db, `งานใหม่ ${noTruckJobs} ใบ รอเลือกคนขับ`, "info");
         if (issuedJobs.length) {
             await createAlert(db, `Batch assigned and cargo forms ready: ${issuedJobs.length} jobs / ${[ payload.driverName || payload.driverId, ...[ ...rowDrivers.values() ].map(d => d.driverName) ].filter(Boolean).join(", ") || "-"}`, "info");
         }
@@ -6451,7 +6455,7 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, {
             error: "ไม่พบงาน House นี้"
         });
-        try { adminCancel.refuseCancelled([ job ]); }
+        try { adminCancel.refuseCancelled([ job ]); startAtWh3.assertPickupOpen(db, job); }
         catch (error) { return sendJson(res, error.statusCode || 409, { error: error.message }); }
         if (!job.csConfirmed) return sendJson(res, 409, {
             error: `งาน ${job.houseNumber} ยังไม่ผ่านการยืนยันจาก CS — กรุณาให้ CS Confirm ก่อนออกใบ Cargo`
@@ -7254,6 +7258,34 @@ async function handleApi(req, res, pathname) {
             jobs: jobs.map(normalizeJob)
         });
     }
+    // Start at WH3 (start-at-wh3.cjs): the switch, finding the goods that arrived, and recording the arrival.
+    if (pathname === "/api/inbound/start-mode") {
+        const actor = sessionUser(db, req);
+        if (!actor || ![ "Admin", "Executive", "WH3_TeamLeader" ].includes(actor.role)) return sendJson(res, 403, { error: "ไม่มีสิทธิ์ดูการตั้งค่านี้" });
+        if (req.method !== "POST") return sendJson(res, 200, startAtWh3.setting(db, actor));
+        try {
+            const result = startAtWh3.setEnabled(db, actor, (await parseBody(req)).enabled, nowIso());
+            logActivity(db, { userId: actor.id, activityType: result.enabled ? "StartAtWH3On" : "StartAtWH3Off" });
+            writeDb(db);
+            return sendJson(res, 200, { ok: true, ...result });
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+    }
+    if (pathname === "/api/inbound/start") {
+        if (req.method === "POST") { await refreshDbIfSharedStateChanged(); db = readDb(); }
+        const actor = requireSessionRole(db, req, startAtWh3.RECEIVERS);
+        if (!actor) return sendJson(res, 403, { error: "ไม่มีสิทธิ์รับของเข้า WH3" });
+        if (req.method !== "POST") return sendJson(res, 200, { ok: true, enabled: startAtWh3.enabled(db), ...startAtWh3.search(db, new URL(req.url, "http://localhost").searchParams.get("query")) });
+        try {
+            const at = nowIso(), result = startAtWh3.arrive(db, actor, await parseBody(req), at);
+            for (const job of result.started) logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: "GoodsArrivedWH3", endTime: at });
+            // EI brings the release document when the goods are at WH3, as before.
+            if (result.started.length) {
+                try { await srsAlerts.goodsAtWh3(db, createAlert, result.started); } catch (error) { console.warn("EI step 2 alert failed", error.message); }
+                writeDb(db);
+            }
+            return sendJson(res, 200, { ok: true, startedCount: result.started.length, jobs: result.jobs.map(normalizeJob) });
+        } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
+    }
     // Add Invoice photos or a truck's Cargo Pickup Form at any point before closing, without re-opening the job.
     if (req.method === "POST" && pathname === "/api/inbound/attach") {
         const payload = await parseBody(req);
@@ -7263,11 +7295,11 @@ async function handleApi(req, res, pathname) {
         if (!job) return sendJson(res, 404, { error: "ไม่พบงาน House นี้" });
         let result;
         try {
-            workflowIntegrity.inbound(job, 'documents');
+            workflowIntegrity.inbound(job, job.wh3StartAt ? 'attach' : 'documents');
             result = inboundAttachments.attach(job, payload, actor.id,
                 (fileType, files) => saveBase64Files(db, { houseNumber: job.houseNumber, fileType, files }).length, nowIso());
         } catch (error) { return sendJson(res, error.statusCode || 422, { error: error.message }); }
-        logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: result.kind === "pickup" ? "InboundPickupFormAttached" : "InboundInvoiceAttached", note: result.legId || "", endTime: nowIso() });
+        logActivity(db, { houseNumber: job.houseNumber, userId: actor.id, activityType: result.kind === "release" ? "ReleaseDocumentReceived" : result.kind === "pickup" ? "InboundPickupFormAttached" : "InboundInvoiceAttached", note: result.legId || "", endTime: nowIso() });
         writeDb(db);
         return sendJson(res, 200, { ok: true, ...result, job: normalizeJob(job) });
     }

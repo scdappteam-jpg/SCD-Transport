@@ -3,7 +3,10 @@
 // Cargo Pickup Form for their truck, so the form is kept per truck. Photos can
 // be added one at a time, at any point from the documents step until the
 // receipt is closed, without re-opening the receiving job.
+/* eslint-disable @typescript-eslint/no-require-imports -- CommonJS domain service. */
 "use strict";
+
+const startAtWh3 = require("./start-at-wh3.cjs");
 
 const HOUSE = "HOUSE";
 
@@ -34,17 +37,22 @@ function pickupStatus(job) {
 
 // The Pickup Form is covered when every truck's form is attached, or EI's confirmation was attached
 // in its place (a driver who lost the form). The phone asks for one of these at the documents step.
-function pickupCovered(job) { return pickupStatus(job).complete || Number(job.inboundEiEvidenceCount || 0) > 0; }
+// Goods that started at WH3 had no pickup driver, so there is no form to ask for; it can still be added.
+function pickupCovered(job) { return Boolean(job.wh3StartAt) || pickupStatus(job).complete || Number(job.inboundEiEvidenceCount || 0) > 0; }
 
 // Attach photos. kind: "invoice", "pickup" (needs legId for a split House) or "ei" (EI's confirmation
 // that replaces a lost Pickup Form).
 function attach(job, payload, actor, saveFiles, now) {
     if (job.inboundClosedAt) fail("ปิดงานรับเข้าแล้ว แนบเอกสารเพิ่มที่ขั้นนี้ไม่ได้", 409);
     const kind = String(payload.kind || "");
-    if (!["invoice", "pickup", "ei"].includes(kind)) fail("ต้องระบุชนิดเอกสาร: invoice, pickup หรือ ei");
+    if (!["invoice", "pickup", "ei", ...(job.wh3StartAt ? ["release"] : [])].includes(kind)) fail("ต้องระบุชนิดเอกสาร: invoice, pickup หรือ ei");
     const files = Array.isArray(payload.files) ? payload.files.filter(Boolean) : [];
     if (!files.length) fail("ต้องแนบรูปหรือไฟล์อย่างน้อย 1 ไฟล์");
     if (files.length > 10) fail("แนบได้ครั้งละไม่เกิน 10 ไฟล์");
+    if (kind === "release") {
+        startAtWh3.releaseAttached(job, saveFiles("ReleaseDocument", files), actor, now);
+        return { kind, count: job.releaseDocumentPhotoCount };
+    }
     if (kind === "invoice") {
         const saved = saveFiles("InboundDocument", files);
         job.inboundInvoicePhotoCount = Number(job.inboundInvoicePhotoCount || 0) + saved;
