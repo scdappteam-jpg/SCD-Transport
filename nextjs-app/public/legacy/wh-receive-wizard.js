@@ -50,11 +50,21 @@
     if (!job) return '';
     if (job.status === 'Cancelled' || job.csRejected) return 'งานถูกพักหรือยกเลิก ต้องให้ CS ตรวจก่อน';
     if (!job.arrivedWh3At) return 'รถยังไม่กดถึง WH3 ให้คนขับกด "ถึง WH3" ก่อน';
+    // Started at WH3 without a pickup driver: the release document is attached at the documents step itself.
+    if (job.wh3StartAt && key === 'docs') return '';
+    if (job.wh3StartAt && !job.releaseDocumentReceivedAt) return 'ยังไม่มีใบตรวจปล่อย กดย้อนกลับไปแนบที่ขั้นตรวจเอกสารก่อน';
     if (job.shipmentSource !== 'CustomerDirect' && !job.releaseDocumentReceivedAt) return 'ยังไม่มีใบตรวจปล่อย ให้คนขับแนบใบตรวจปล่อยก่อน';
     var hold = job.inboundHold;
     // A hold stops moving and closing; counting and asking for a correction still go on.
     if (hold && (hold.state === 'Open' || hold.state === 'Rejected') && (key === 'putaway' || key === 'close')) return 'งานถูกพัก: ' + (hold.reason || '') + ' รอหัวหน้าตรวจ';
     return '';
+  }
+
+  // Goods that started at WH3 had no pickup driver: the hints must not mention one.
+  function hintFor(job, step) {
+    if (job && job.wh3StartAt && step.key === 'docs') return 'แนบใบตรวจปล่อย แล้วเลือกว่าพบ Invoice / PO หรือไม่ กดบันทึก';
+    if (job && job.wh3StartAt && step.key === 'count') return 'ช่องด้านล่างใส่ยอดตามแผนไว้แล้ว นับของจริง ถ้าตรงกดยืนยัน ถ้าไม่ตรงกดแจ้งแก้ยอด';
+    return step.hint;
   }
 
   function indexOf(key) { for (var i = 0; i < STEPS.length; i++) if (STEPS[i].key === key) return i; return 0; }
@@ -66,7 +76,7 @@
     var by = function (j) { var t = at(j.nextTrip && j.nextTrip.unloadByAt); return t || Infinity; };
     return (list || []).slice().sort(function (a, b) { return atBay(a) - atBay(b) || by(a) - by(b) || at(a.arrivedWh3At) - at(b.arrivedWh3At); });
   }
-  var api = { STEPS: STEPS, stepFor: stepFor, blocker: blocker, indexOf: indexOf, orderWaiting: orderWaiting, ROLES: ['WH_Staff', 'WH3_TeamLeader'] };
+  var api = { STEPS: STEPS, stepFor: stepFor, blocker: blocker, hintFor: hintFor, pickupCovered: pickupCovered, indexOf: indexOf, orderWaiting: orderWaiting, ROLES: ['WH_Staff', 'WH3_TeamLeader'] };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.WhReceiveWizard = api;
   if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -186,24 +196,27 @@
     });
   }
   // The Pickup Form is needed at the documents step: every truck's form, or EI's confirmation in its place.
-  function pickupCovered(j) { return Boolean(j) && (pickupRows(j).every(function (r) { return r.count > 0; }) || Number(j.inboundEiEvidenceCount || 0) > 0); }
+  function pickupCovered(j) { return Boolean(j) && (Boolean(j.wh3StartAt) || pickupRows(j).every(function (r) { return r.count > 0; }) || Number(j.inboundEiEvidenceCount || 0) > 0); }
   var attachBusy = '';
   function renderAttach(j) {
     var boxes = document.querySelectorAll('#wwBody .ww-attach');
     if (!j || !boxes.length) return;
     var rows = pickupRows(j), inv = Number(j.inboundInvoicePhotoCount || 0), ei = Number(j.inboundEiEvidenceCount || 0);
-    var sig = j.houseNumber + '|' + inv + '|' + ei + '|' + attachBusy + '|' + rows.map(function (r) { return r.legId + ':' + r.count; }).join(',');
-    var html = '<div class="ww-card"><div class="ww-row"><span>Invoice / PO</span><b>' + (inv ? 'แนบแล้ว ' + inv + ' รูป ✓' : 'ยังไม่มีรูป') + '</b></div>' +
+    var rel = Number(j.releaseDocumentPhotoCount || 0);
+    var sig = j.houseNumber + '|' + rel + '|' + inv + '|' + ei + '|' + attachBusy + '|' + rows.map(function (r) { return r.legId + ':' + r.count; }).join(',');
+    var release = !j.wh3StartAt ? '' : '<div class="ww-card"><div class="ww-row"><span>ใบตรวจปล่อย (Permit)</span><b>' + (rel ? 'แนบแล้ว ' + rel + ' รูป ✓' : 'ต้องแนบ') + '</b></div>' +
+      '<button type="button" class="ww-add" data-kind="release"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'release' ? 'กำลังแนบ…' : '+ ถ่ายใบตรวจปล่อย') + '</button></div>';
+    var html = release + '<div class="ww-card"><div class="ww-row"><span>Invoice / PO</span><b>' + (inv ? 'แนบแล้ว ' + inv + ' รูป ✓' : 'ยังไม่มีรูป') + '</b></div>' +
       '<button type="button" class="ww-add" data-kind="invoice"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'invoice' ? 'กำลังแนบ…' : '+ เพิ่ม Invoice') + '</button></div>' +
-      '<div class="ww-card"><b>ใบ Cargo Pickup Form' + (rows.length > 1 ? ' (มา ' + rows.length + ' คัน ต้องแนบครบทุกคัน)' : ' (คนขับถือมา)') + '</b>' +
+      '<div class="ww-card"><b>ใบ Cargo Pickup Form' + (rows.length > 1 ? ' (มา ' + rows.length + ' คัน ต้องแนบครบทุกคัน)' : j.wh3StartAt ? ' (ถ้ามี)' : ' (คนขับถือมา)') + '</b>' +
       rows.map(function (r) {
         return '<div class="ww-row"><span>' + esc(r.label) + '</span><b>' + (r.count ? 'แนบแล้ว ' + r.count + ' รูป ✓' : 'ยังไม่แนบ') + '</b></div>' +
           '<button type="button" class="ww-add" data-kind="pickup" data-leg="' + esc(r.legId) + '"' + (attachBusy ? ' disabled' : '') + '>' +
           (attachBusy === 'pickup:' + r.legId ? 'กำลังแนบ…' : '+ แนบใบ Pickup' + (rows.length > 1 ? ' คันนี้' : '')) + '</button>';
       }).join('') + '</div>' +
       // A driver who lost the form: EI's confirmation is attached here instead.
-      '<div class="ww-card"><div class="ww-row"><span>ใบ Pickup หาย? หลักฐานยืนยันจาก EI</span><b>' + (ei ? 'แนบแล้ว ' + ei + ' รูป ✓' : 'ไม่มี') + '</b></div>' +
-      '<button type="button" class="ww-add" data-kind="ei"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'ei' ? 'กำลังแนบ…' : '+ แนบหลักฐานจาก EI แทนใบ Pickup') + '</button></div>';
+      (j.wh3StartAt ? '' : '<div class="ww-card"><div class="ww-row"><span>ใบ Pickup หาย? หลักฐานยืนยันจาก EI</span><b>' + (ei ? 'แนบแล้ว ' + ei + ' รูป ✓' : 'ไม่มี') + '</b></div>' +
+      '<button type="button" class="ww-add" data-kind="ei"' + (attachBusy ? ' disabled' : '') + '>' + (attachBusy === 'ei' ? 'กำลังแนบ…' : '+ แนบหลักฐานจาก EI แทนใบ Pickup') + '</button></div>');
     boxes.forEach(function (box) { if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = html; } });
   }
   // One photo (or a few) per press; each press adds to what is already attached.
@@ -342,6 +355,7 @@
       }];
       case 'docs': return ['บันทึกเอกสาร', function () {
         if (j && !pickupCovered(j)) return why(pickupRows(j).length > 1 ? 'แนบใบ Cargo Pickup Form ให้ครบทุกคันก่อน (ถ้าใบหาย แนบหลักฐานจาก EI แทน)' : 'แนบใบ Cargo Pickup Form ที่คนขับถือมาก่อน (ถ้าใบหาย แนบหลักฐานจาก EI แทน)');
+        if (j && j.wh3StartAt && !j.releaseDocumentReceivedAt) return why('แนบใบตรวจปล่อยก่อน');
         var b = $('docCheckBtn'); if (b && !b.disabled) b.click();
       }];
       case 'open': return ['เปิดงานรับเข้า', function () {
@@ -359,9 +373,9 @@
         return ['✓ ยอดตรง · ยืนยันรับ', function () {
           var save = document.querySelector('#inboundReceiptPanel [data-receipt-save]');
           if (!save) return why('ยังกรอกยอดไม่ได้ ดูข้อความในการ์ดด้านบน');
-          if (save.disabled) return why('ยังยืนยันยอดไม่ได้: ต้องให้คนขับกดลงสินค้าเสร็จ และเปิดรับเข้าก่อน');
+          if (save.disabled) return why(j && j.wh3StartAt ? 'ยังยืนยันยอดไม่ได้: ต้องเปิดรับเข้าก่อน' : 'ยังยืนยันยอดไม่ได้: ต้องให้คนขับกดลงสินค้าเสร็จ และเปิดรับเข้าก่อน');
           var diff = differsFromDriver(j);
-          if (diff) return why('ยอดที่กรอก (' + diff + ') ไม่ตรงกับที่คนขับนับ ถ้านับได้ไม่ตรงจริง ให้กด "นับได้ไม่ตรง… แจ้งแก้ยอด + แนบอินวอย" ด้านบน');
+          if (diff) return why('ยอดที่กรอก (' + diff + ') ไม่ตรงกับ' + (j && j.wh3StartAt ? 'ยอดตามแผน' : 'ที่คนขับนับ') + ' ถ้านับได้ไม่ตรงจริง ให้กด "นับได้ไม่ตรง… แจ้งแก้ยอด + แนบอินวอย" ด้านบน');
           save.click();
         }];
       }
@@ -482,7 +496,7 @@
   function prefillCounts(j) {
     var plan = plannedCounts(j);
     var head = $('wwDriver');
-    var src = j.packageCountsSource === 'DriverPickup' ? 'คนขับนับได้' : j.packageCountsSource === 'WH3Correction' ? 'ยอดที่อนุมัติแก้แล้ว' : 'ยอดตามแผน';
+    var src = j.packageCountsSource === 'DriverPickup' ? 'คนขับนับได้' : j.packageCountsSource === 'WH3Correction' ? 'ยอดที่อนุมัติแก้แล้ว' : j.packageCountsSource === 'WH3Arrival' ? 'ยอดที่แจ้งตอนของถึง' : 'ยอดตามแผน';
     var text = src + ': <b>' + esc(unitText(plan)) + '</b>';
     if (head && head.innerHTML !== text) head.innerHTML = text;
     document.querySelectorAll('#inboundReceiptPanel [data-receipt-unit]').forEach(function (input) {
@@ -570,8 +584,8 @@
       document.querySelectorAll('#wwBody .ww-step').forEach(function (s) { s.hidden = s.getAttribute('data-step') !== key; });
       $('wwBar').innerHTML = STEPS.map(function (s, i) { return '<i class="' + (i < idx ? 'd' : i === idx ? 'a' : '') + '"></i>'; }).join('');
       $('wwK').textContent = 'ขั้นที่ ' + (idx + 1) + ' จาก ' + STEPS.length;
-      $('wwTitle').textContent = info.title;
-      $('wwHint').textContent = info.hint;
+      $('wwTitle').textContent = j && j.wh3StartAt && key === 'docs' ? 'ตรวจเอกสาร' : info.title;
+      $('wwHint').textContent = key === 'scan' && window.Wh3Start && window.Wh3Start.active() ? 'ยิงเลข House หรือ Master ของที่มาถึง แล้วกด เปิดงานนี้' : hintFor(j, info);
       $('wwBackBtn').textContent = key === 'open' ? '← แก้เอกสาร' : '← สแกน House อื่น';
       $('wwBackBtn').style.visibility = key === 'scan' || key === 'done' ? 'hidden' : 'visible';
       // Put-away sends the Track type: keep the one the House already has, so QC approval stays valid.
@@ -593,6 +607,7 @@
     }
     $('wwHouse').innerHTML = key === 'scan' ? '' : houseCard(j);
     $('wwJobs').hidden = key !== 'scan';
+    if (key !== 'scan' && $('wh3StartBox')) $('wh3StartBox').hidden = true;
     if (key === 'scan') renderJobs(); else jobsSig = '';
     var block = key === 'scan' || key === 'done' ? '' : blocker(j, key);
     $('wwBlock').hidden = !block; $('wwBlock').textContent = block ? '⚠ ' + block : '';
@@ -620,7 +635,7 @@
     if (key === 'close' && j) {
       $('wwCloseInfo').innerHTML = '<div class="ww-card"><div class="ww-row"><span>Location</span><b>' + esc(j.warehouseLocation || j.locationId || '-') + '</b></div>' +
         '<div class="ww-row"><span>ยอดรับ</span><b>ยืนยันแล้ว ✓</b></div><div class="ww-row"><span>QC</span><b>ผ่าน ✓</b></div>' +
-        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : Number(j.inboundEiEvidenceCount || 0) > 0 ? 'ใช้หลักฐาน EI แทน ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
+        '<div class="ww-row"><span>ใบ Cargo Pickup Form</span><b>' + (function () { var r = pickupRows(j), miss = r.filter(function (x) { return !x.count; }).length; return !miss ? 'แนบครบแล้ว ✓' : j.wh3StartAt ? 'ไม่มี (ไม่บังคับ)' : Number(j.inboundEiEvidenceCount || 0) > 0 ? 'ใช้หลักฐาน EI แทน ✓' : r.length > 1 ? 'ยังขาด ' + miss + ' จาก ' + r.length + ' คัน แนบด้านล่าง' : 'ยังไม่แนบ แนบด้านล่าง'; })() + '</b></div></div>';
     }
     if (key === 'done') $('wwDone').innerHTML = j ? '<div class="ww-card"><b>' + esc(j.houseNumber) + ' รับเข้าเสร็จแล้ว ✓</b><small>Location ' + esc(j.warehouseLocation || j.locationId || '-') + '</small></div>' : '';
     // Once put away the next step is QC, which needs the size.

@@ -10,7 +10,8 @@ const whRoles=['Admin','WH3_TeamLeader','WH_Staff'];
 const roles=(actor,list)=>{if(!actor||!list.includes(actor.role))fail('ไม่มีสิทธิ์ดำเนินการรับเข้า',403);};
 const recorded=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 function assertUnloaded(job){
-    if(job.shipmentSource==='CustomerDirect')return;
+    // Received at WH3 without a pickup driver (start-at-wh3.cjs): no truck to unload in the system.
+    if(job.shipmentSource==='CustomerDirect'||job.wh3StartAt)return;
     const events=(job.driverDockHistory||[]).filter(e=>e.assignedAt===job.dockAssignedAt&&require('./dock-layout.cjs').isInboundBayId(e.bayId));
     const rows=['arrive','unload-start','unload-complete'].map(name=>events.find(e=>e.event===name));
     if(!recorded(job.dockAssignedAt)||rows.some(e=>!e||!recorded(e.at)||e.by!==job.driverId)||new Set(rows.map(e=>e.bayId)).size!==1||rows.some((e,i)=>Date.parse(e.at)<Date.parse(i?rows[i-1].at:job.dockAssignedAt))||Date.parse(rows[0].at)<Date.parse(job.arrivedWh3At)||!rows[2].evidenceFileIds?.length)fail('ต้องยืนยันเข้าท่า เริ่มลง และลงสินค้าเสร็จพร้อมหลักฐานของรอบ Dock ล่าสุดก่อนรับเข้าคลัง');
@@ -87,7 +88,7 @@ function snapshot(db,job){
     const qa=require('./warehouse-quality.cjs');
     let unloadError='',putawayError='';try{assertUnloaded(job);}catch(e){unloadError=e.message;}
     try{assertNotHeld(job);}catch(e){putawayError=e.message;}
-    const keys=['houseNumber','hawbNumber','onhandNumber','mawbNumber','customerName','invoiceNo','driverId','vehiclePlate','status','shipmentSource','arrivedWh3At','releaseDocumentReceivedAt','dockBayId','dockAssignedAt','dockArrivedAt','wh3UnloadStartedAt','wh3UnloadCompletedAt','inboundDocStatus','inboundDocumentCheckedAt','inboundOpenedAt','inboundEiConfirmedAt','inboundClosedAt','inboundClosedRevision','locationId','warehouseLocation','trackType','inboundHold','inboundInspection','inboundControlHistory','inboundControlRevision','tagInspection','qaApproval','inboundReceipt','updatedAt'];
+    const keys=['houseNumber','hawbNumber','onhandNumber','mawbNumber','customerName','invoiceNo','driverId','vehiclePlate','status','shipmentSource','arrivedWh3At','wh3StartAt','releaseDocumentReceivedAt','dockBayId','dockAssignedAt','dockArrivedAt','wh3UnloadStartedAt','wh3UnloadCompletedAt','inboundDocStatus','inboundDocumentCheckedAt','inboundOpenedAt','inboundEiConfirmedAt','inboundClosedAt','inboundClosedRevision','locationId','warehouseLocation','trackType','inboundHold','inboundInspection','inboundControlHistory','inboundControlRevision','tagInspection','qaApproval','inboundReceipt','updatedAt'];
     return {job:Object.fromEntries(keys.map(k=>[k,job[k]??null])),receipt:receipts.house(job),masterReceipt:receipts.overview(db.jobs||[]).masters.get(receipts.masterKey(job))||null,qaApproved:qa.approved(job),unloadError,holdError:putawayError,locations:locations(db).filter(l=>l.active!==false&&!['Closed','Blocked'].includes(l.status)).map(l=>({id:l.id,code:l.code||l.id,mapped:(db.warehouseMap?.locations||[]).includes(l),storageMode:(db.warehouseMap?.zones||[]).find(z=>z.id===l.zoneId)?.storageMode||'Fixed',status:l.status,occupiedBy:l.occupiedBy||[],currentHouseId:l.currentHouseId||'',maxLevels:l.maxLevels||1})),attachments:(db.attachments||[]).filter(f=>f.houseNumber===job.houseNumber).map(f=>({fileId:f.fileId,fileType:f.fileType,url:f.url||f.filePath||f.path})),dock:(db.dock?.bays||[]).filter(b=>dockVehicleGroup.contains(b,job.houseNumber)),geofencingEnabled:!!db.meetingSafety?.geofencingEnabled};
 }
 async function handle({db,actor,method,p={},query={},at,saveFiles}){

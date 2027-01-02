@@ -71,6 +71,7 @@ async function handle({db,actor,path,method,payload:p={},query={},at,saveFiles,a
         }else{
             if(p.shipmentSource!=='CustomerDirect'||p.receivedAtFrontDesk!==true||!String(p.customerName||'').trim()||!Number.isSafeInteger(Number(p.pieceCount))||Number(p.pieceCount)<1||!['CTN','PLT'].includes(p.packageType))fail('งานลูกค้ามาส่งเองต้องยืนยันถึงหน้าคลัง ชื่อลูกค้า จำนวนและหน่วยให้ครบ');
             job={id:crypto.randomUUID(),houseNumber:house,hawbNumber:house,customerName:String(p.customerName).trim(),shipmentSource:'CustomerDirect',pieceCount:Number(p.pieceCount),packageType:p.packageType,pickupDate:new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Bangkok',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(at)),destination:'WH3',routeType:'WH3',status:'PendingEI',csConfirmed:false,csApprovalRequired:true,arrivedWh3At:at,frontDeskReceivedAt:at,frontDeskReceivedBy:actor.id,createdAt:at,updatedAt:at};
+            if(require('./start-at-wh3.cjs').enabled(db))require('./start-at-wh3.cjs').passCs(job,at);
             db.jobs.push(job);
             if(policy.enabled){db.dock||={};db.dock.queue||=[];db.dock.queue.push({id:crypto.randomUUID(),houseNumber:house,queueType:'External',arrivedAt:at,createdAt:at,createdBy:actor.id});}
         }

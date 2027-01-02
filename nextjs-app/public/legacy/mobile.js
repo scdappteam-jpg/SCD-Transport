@@ -1137,6 +1137,11 @@ function applyScannedHouse(value, source = "scanner") {
 
 async function ensureJobForScan(house, detail) {
     const existing = findAnyJob(house);
+    // Work starts at WH3: a number that is not being received yet opens the "goods arrived" card (wh3-start.js).
+    if (window.Wh3Start?.active() && !existing?.arrivedWh3At) {
+        await window.Wh3Start.open(house);
+        return null;
+    }
     if (existing) return existing.houseNumber;
     const ok = window.confirm(
         `ไม่พบ House ${house} ในระบบ\n\nต้องการ "เพิ่มงานใหม่จากการสแกน" เพื่อทดลองกระบวนการเลยหรือไม่?\n(ข้อมูลลูกค้า/รายละเอียดเติมภายหลังได้ และงานจะเข้าคิวรอ CS ตามปกติ)`

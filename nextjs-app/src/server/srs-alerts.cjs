@@ -122,6 +122,12 @@ async function arrivedAirport(db, createAlert, jobs) {
         message: `สเต็ป 2: รถ ${plates(jobs)} ถึง WH3 แล้ว · House ${houseList(jobs)} · Shipping นำเอกสารไปยื่นตรวจปล่อย` });
 }
 
+// The same step when WH3 recorded the arrival itself (no pickup driver, start-at-wh3.cjs).
+async function goodsAtWh3(db, createAlert, jobs) {
+    return notify(db, createAlert, { kind: "EI-Step2", title: "ของถึง WH3", severity: "warning", roles: ["EI_Customer", "CS", "Admin"], houseNumber: jobs[0]?.houseNumber,
+        message: `ของถึง WH3 แล้ว · House ${houseList(jobs)} · Shipping นำเอกสารไปยื่นตรวจปล่อย` });
+}
+
 // Outbound: goods delivered to the terminal.
 async function arrivedTerminal(db, createAlert, job, terminal) {
     return notify(db, createAlert, { kind: "EI-Terminal", title: "ส่งถึง Terminal", severity: "info", roles: ["EI_Customer", "CS", "Admin"], houseNumber: job.houseNumber,
@@ -164,4 +170,4 @@ function forViewer(alerts, role) {
     return (alerts || []).filter(alert => !Array.isArray(alert.audience) || alert.audience.includes(role) || role === "Executive");
 }
 
-module.exports = { pickList, cargoTransferIssued, parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirportArea, arrivedAirport, arrivedTerminal, docsCompleted, holdOpened, reXray, forViewer };
+module.exports = { pickList, cargoTransferIssued, parseGps, distanceKm, wh3Point, etaToWh3, updateDriverEta, notify, leftFactory, arrivedAirportArea, arrivedAirport, goodsAtWh3, arrivedTerminal, docsCompleted, holdOpened, reXray, forViewer };
